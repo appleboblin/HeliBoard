@@ -478,4 +478,18 @@ class BopomofoControllerTest {
         assertEquals(0, suggestions.size)
         assertTrue(toolbar.isVisible)
     }
+
+    @Test fun backspacingTheWholeReadingLeavesNothingBehind() {
+        startBopomofo()
+        setText("你")
+
+        type("ㄋㄧ")
+        delete()
+        delete()
+
+        // the last symbol must go too, and the caret stays after the earlier text
+        assertEquals("你", text)
+        assertEquals("", composingText)
+        assertEquals(1, cursor)
+    }
 }

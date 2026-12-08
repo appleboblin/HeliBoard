@@ -272,6 +272,10 @@ class BopomofoController(
         }
         if (edit.composing.isNotEmpty()) {
             connection.setComposingText(edit.composing, 1)
+        } else if (edit.commit.isEmpty() && composingLength > 0) {
+            // Backspace removed the last reading symbol: nothing is committed and nothing
+            // stays composing, so the old reading itself must be removed from the field.
+            connection.setComposingText("", 1)
         }
         val selectionBase = compositionStart + edit.commit.length
         connection.setSelection(
