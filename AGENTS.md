@@ -28,9 +28,10 @@ The `upstream` remote (`HeliBorg/HeliBoard`) is fetch-only; its push URL is set 
 
 ## Building and testing
 
-- `nix develop` gives the toolchain (once `flake.nix` exists).
+- `nix develop` gives the toolchain: JDK 17 as `JAVA_HOME` for the build, JDK 21 as `JAVA21_HOME` for the unit tests, and the Android SDK with platform 37, build-tools and NDK 28.
 - `./gradlew assembleDebug` builds `app/build/outputs/apk/debug/`. The package is `helium314.keyboard.debug`, so it installs next to other keyboards.
-- `./gradlew testRunTestsUnitTest` runs the unit tests, as upstream's CI does.
+- `./gradlew -Dorg.gradle.java.home=$JAVA21_HOME :app:testDebugUnitTest` runs the unit tests. They need Java 21 because Robolectric is pinned to Android SDK 36.
+- The unit tests don't compile on upstream v4.3-beta2 (`InputTest.kt:101`), so until an upstream merge fixes that, a red test run doesn't count against a PR.
 
 ## Working agreement
 
