@@ -733,6 +733,7 @@ public class LatinIME extends InputMethodService implements
             // Now that the dummy subtype has a fixed id, we can easily avoid enabling it.
             return;
         }
+        subtype = SystemSubtypeSync.INSTANCE.fromAndroid(subtype); // fork: never keep Android's renamed copy
         InputMethodSubtype oldSubtype = mRichImm.getCurrentSubtype().getRawSubtype();
         if (subtype.equals(oldSubtype)) {
             // onStartInput may be called more than once, resulting in duplicate subtype switches

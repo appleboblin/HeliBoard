@@ -4,9 +4,11 @@ package helium314.keyboard.latin
 import android.app.KeyguardManager
 import android.view.inputmethod.EditorInfo
 import helium314.keyboard.ShadowInputMethodManager2
+import helium314.keyboard.ShadowInputMethodService
 import helium314.keyboard.latin.common.LocaleUtils.constructLocale
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.settings.SettingsSubtype
+import helium314.keyboard.latin.utils.SubtypeLocaleUtils.displayName
 import helium314.keyboard.latin.utils.SubtypeSettings
 import helium314.keyboard.latin.utils.SystemSubtypeSync
 import helium314.keyboard.latin.utils.mainLayoutNameOrQwerty
@@ -21,6 +23,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
@@ -28,7 +31,7 @@ import kotlin.test.assertTrue
  * switcher callback can compare equal to them and the existing switching code behaves as before.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(shadows = [ShadowInputMethodManager2::class])
+@Config(shadows = [ShadowInputMethodManager2::class, ShadowInputMethodService::class])
 class SystemSubtypeSyncTest {
     private val latinIME = Robolectric.setupService(LatinIME::class.java)
     private val shadow = shadowOf(RichInputMethodManager.getInstance().inputMethodManager)
@@ -61,6 +64,41 @@ class SystemSubtypeSyncTest {
         assertEquals(listOf(en, bopomofo), registered?.second) // HeliBoard's order
         assertEquals(listOf(en.hashCode(), bopomofo.hashCode()), enabled?.second)
         assertEquals(registered?.first, enabled?.first)
+    }
+
+    @Test
+    fun bopomofoIsListedInAndroidAsItsSpaceBarName() {
+        SubtypeSettings.addEnabledSubtype(latinIME.prefs(), en)
+        SubtypeSettings.addEnabledSubtype(latinIME.prefs(), bopomofo)
+        shadow.clearSubtypeRecordings()
+
+        SystemSubtypeSync.sync()
+
+        val (enForAndroid, bopomofoForAndroid) = shadow.additionalSubtypes!!.second
+        assertSame(en, enForAndroid) // other languages go to Android unchanged
+        assertEquals("繁體注音", bopomofoForAndroid.nameOverride.toString())
+        assertEquals(0, bopomofoForAndroid.nameResId) // Android only shows the override without one
+        // same identity, so Android's switcher callback still matches HeliBoard's subtype
+        assertEquals(bopomofo.hashCode(), bopomofoForAndroid.hashCode())
+        assertEquals(bopomofo, bopomofoForAndroid)
+        assertEquals(bopomofo.extraValue, bopomofoForAndroid.extraValue)
+        assertEquals(bopomofo.languageTag, bopomofoForAndroid.languageTag)
+    }
+
+    @Test
+    fun switchingFromAndroidKeepsHeliBoardsOwnSubtype() {
+        SubtypeSettings.addEnabledSubtype(latinIME.prefs(), en)
+        SubtypeSettings.addEnabledSubtype(latinIME.prefs(), bopomofo)
+        latinIME.switchToSubtype(en)
+
+        // Android's switcher button hands back the renamed copy
+        latinIME.onCurrentInputMethodSubtypeChanged(SystemSubtypeSync.forAndroid(bopomofo))
+
+        val current = RichInputMethodManager.getInstance().currentSubtype.rawSubtype
+        assertSame(bopomofo, current)
+        // the copy has no name resource; keeping it would cache a fallback name under the shared ID
+        assertEquals("Chinese, Traditional - Zhuyin", current.displayName())
+        assertEquals("Chinese, Traditional - Zhuyin", bopomofo.displayName())
     }
 
     @Test
