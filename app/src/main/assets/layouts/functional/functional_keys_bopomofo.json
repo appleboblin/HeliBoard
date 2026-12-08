@@ -3,6 +3,11 @@
 // Bopomofo (Da Qian) functional keys: the bottom rows from the FUTO
 // layouts/Chinese/zh_bopomofo*.yaml files. The symbol pages need their own
 // bottom row, so all keys are selected by keyboard state.
+// The ， popup follows Gboard's Zhuyin panel instead: 。 is the hint and the
+// default long-press key, and 7 columns keep the rows at 7/7/6. HeliBoard
+// drops a multi-row fixedColumnOrder, so autoColumnOrder is used; because
+// 。 has to come first for the hint, it is the first key of the bottom row
+// and ! is second (Gboard has ! first).
   [
     { "$": "keyboard_state_selector",
       "alphabet": { "label": "symbol_alpha", "type": "function", "width": 0.1 },
@@ -10,7 +15,19 @@
       "moreSymbols": { "label": "返回|!code/key_switch_alpha_symbol", "type": "function", "width": 0.1 }
     },
     { "$": "keyboard_state_selector",
-      "alphabet": { "label": "，", "popup": { "main": { "label": "," }, "relevant": [{ "label": "?" }] }, "width": 0.1 },
+      "alphabet": { "label": "，", "popup": {
+        "main": { "label": "。" },
+        "relevant": [
+          { "label": "!autoColumnOrder!7" },
+          { "label": "!hasLabels!" },
+          { "label": "!" }, { "label": "." }, { "label": "?" }, { "label": "、" },
+          { "label": "「" }, { "label": "」" },
+          { "label": "……" }, { "label": "『" }, { "label": "』" }, { "label": ":" },
+          { "label": ";" }, { "label": "XD" }, { "label": ":P" },
+          { "label": ":)" }, { "label": ":D" }, { "label": ":(" }, { "label": "^_^" },
+          { "label": "settings" }, { "label": "clipboard" }
+        ]
+      }, "width": 0.1 },
       "symbols": { "label": ",", "width": 0.1 },
       "moreSymbols": { "label": "<", "width": 0.1 }
     },

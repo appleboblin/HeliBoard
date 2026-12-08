@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package helium314.keyboard
 
+import android.graphics.Paint
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
 import androidx.core.content.edit
 import helium314.keyboard.keyboard.KeyboardElement
 import helium314.keyboard.keyboard.KeyboardId
 import helium314.keyboard.keyboard.KeyboardLayoutSet
+import helium314.keyboard.keyboard.PopupKeysKeyboard
 import helium314.keyboard.keyboard.internal.KeyboardParams
 import helium314.keyboard.keyboard.internal.keyboard_parser.KeyboardParser
 import helium314.keyboard.keyboard.internal.keyboard_parser.LayoutParser
@@ -181,7 +183,8 @@ class BopomofoLayoutTest {
         assertEquals(KeyCode.SYMBOL_ALPHA, row[0].mCode)
         assertEquals("，", row[1].mLabel)
         assertEquals('，'.code, row[1].mCode)
-        assertEquals(listOf(",", "?"), row[1].mPopupKeys?.map { it.mLabel })
+        assertEquals("。", row[1].mHintLabel)
+        assertEquals("。", row[1].mPopupKeys?.first()?.mLabel)
         assertEquals(KeyCode.EMOJI, row[2].mCode)
         assertEquals(Constants.CODE_SPACE, row[3].mCode)
         assertEquals("ㄦ", row[4].mLabel)
@@ -190,6 +193,64 @@ class BopomofoLayoutTest {
         assertEquals(listOf("-", "_"), row[4].mPopupKeys?.map { it.mLabel })
         assertEquals(KeyCode.DELETE, row[5].mCode)
         assertEquals(Constants.CODE_ENTER, row[6].mCode)
+    }
+
+    @Test fun commaKeyPopupMatchesGboard() {
+        val settings = settingsValues(numberRow = false, numberRowInSymbols = false)
+        val editorInfo = EditorInfo().apply { inputType = InputType.TYPE_CLASS_TEXT }
+        val keyboard = KeyboardLayoutSet.Builder(latinIME, editorInfo, settings)
+            .setSubtype(RichInputMethodSubtype.get(bopomofoSubtype))
+            .setKeyboardGeometry(1080, 800)
+            .build()
+            .getKeyboard(KeyboardElement.ALPHABET)
+        val key = keyboard.sortedKeys.first { it.label == "，" }
+
+        // tapping still types ，, and the hint is the default long-press key
+        assertEquals('，'.code, key.code)
+        assertEquals("。", key.hintLabel)
+        val popups = key.popupKeys!!
+        assertEquals("。", popups[0].mLabel)
+        assertEquals('。'.code, popups[0].mCode)
+
+        // the full popup, bottom row first as it is shown nearest the key
+        assertEquals(
+            listOf(
+                "。", "!", ".", "?", "、", "「", "」",
+                "……", "『", "』", ":", ";", "XD", ":P",
+                ":)", ":D", ":(", "^_^", null, null
+            ),
+            popups.map { it.mLabel }
+        )
+        assertEquals(listOf("settings", "clipboard"), popups.takeLast(2).map { it.mIconName })
+        assertEquals(KeyCode.SETTINGS, popups[18].mCode)
+        assertEquals(KeyCode.CLIPBOARD, popups[19].mCode)
+
+        // emoticons and …… type their whole text
+        assertEquals(
+            listOf("……", "XD", ":P", ":)", ":D", ":(", "^_^"),
+            popups.filter { it.mCode == KeyCode.MULTIPLE_CODE_POINTS }.map { it.mOutputText }
+        )
+
+        // the panel keeps this order in 7 columns, with the bottom row nearest the key
+        val popupKeyboard = PopupKeysKeyboard.Builder(latinIME, key, keyboard, false, 0, 0, Paint()).build()
+        val popupKeySpecs = popupKeyboard.sortedKeys.filterNot { it.isSpacer }
+        val rows = popupKeySpecs
+            .groupBy { it.y }
+            .toSortedMap(compareByDescending { it })
+            .values.map { row -> row.sortedBy { it.x }.map { it.label ?: it.iconName } }
+        assertEquals(
+            listOf(
+                listOf("。", "!", ".", "?", "、", "「", "」"),
+                listOf("……", "『", "』", ":", ";", "XD", ":P"),
+                listOf(":)", ":D", ":(", "^_^", "settings", "clipboard")
+            ),
+            rows
+        )
+
+        // long-press and release picks the key at the default position, which is 。
+        val bottomRow = popupKeySpecs.filter { it.y == popupKeySpecs.maxOf { key -> key.y } }.sortedBy { it.x }
+        val defaultX = popupKeyboard.defaultCoordX
+        assertEquals("。", bottomRow.first { defaultX >= it.x && defaultX < it.x + it.width }.label)
     }
 
     @Test fun bottomRowForSymbols() {
