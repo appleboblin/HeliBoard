@@ -39,7 +39,7 @@
       # app/src/test/resources/robolectric.properties pins Robolectric to
       # Android SDK 36, whose sandbox needs a Java 21 JVM. The build itself
       # asks for Java 17, so that stays the default: run the unit tests with
-      #   ./gradlew -Dorg.gradle.java.home=$JAVA21_HOME :app:test
+      #   JAVA_HOME=$JAVA21_HOME ./gradlew :app:test
       jdk21 = pkgs.jdk21;
     in
     {
