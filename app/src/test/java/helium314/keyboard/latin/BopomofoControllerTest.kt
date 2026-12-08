@@ -242,16 +242,50 @@ class BopomofoControllerTest {
         assertEquals(0, cursor)
     }
 
-    @Test fun enterCommitsTheRawReadingNotTheCandidate() {
+    @Test fun enterConvertsTheReadingToTheHighlightedCandidate() {
         startBopomofo()
 
         type("ㄋㄧˇ")
         codePoint(Constants.CODE_ENTER)
 
+        assertEquals("你", text)
+        assertEquals("", composingText)
+        assertEquals(1, cursor)
+    }
+
+    @Test fun shiftEnterCommitsTheRawReading() {
+        startBopomofo()
+
+        type("ㄋㄧˇ")
+        shiftEnter()
+
         assertEquals("ㄋㄧˇ", text)
         assertEquals("", composingText)
         assertEquals(3, cursor)
         assertEquals(0, suggestions.size)
+    }
+
+    @Test fun shiftEnterWithNothingComposingStillTypesANewLine() {
+        startBopomofo()
+        setText("你")
+
+        shiftEnter()
+
+        assertEquals("你\n", text)
+    }
+
+    private fun shiftEnter() {
+        latinIME.onEvent(
+            Event.createSoftwareKeypressEvent(
+                Event.NOT_A_CODE_POINT,
+                KeyCode.SHIFT_ENTER,
+                0,
+                Constants.NOT_A_COORDINATE,
+                Constants.NOT_A_COORDINATE,
+                false
+            )
+        )
+        idle()
     }
 
     @Test fun aPunctuationKeyFinishesTheCompositionFirst() {

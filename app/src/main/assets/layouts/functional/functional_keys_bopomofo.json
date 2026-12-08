@@ -8,6 +8,8 @@
 // drops a multi-row fixedColumnOrder, so autoColumnOrder is used; because
 // 。 has to come first for the hint, it is the first key of the bottom row
 // and ! is second (Gboard has ! first).
+// Enter converts the reading; its long-press key 注音 (Shift+Enter, -10005)
+// commits the raw Zhuyin instead, so typing raw Bopomofo is deliberate.
   [
     { "$": "keyboard_state_selector",
       "alphabet": { "label": "symbol_alpha", "type": "function", "width": 0.1 },
@@ -47,7 +49,9 @@
       "moreSymbols": { "label": "action", "width": 0.1 }
     },
     { "$": "keyboard_state_selector",
-      "alphabet": { "label": "action", "width": 0.1 }
+      "alphabet": { "label": "action", "popup": {
+        "main": { "label": "注音", "code": -10005 }
+      }, "width": 0.1 }
     }
   ]
 ]

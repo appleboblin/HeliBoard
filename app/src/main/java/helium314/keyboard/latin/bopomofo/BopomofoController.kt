@@ -131,6 +131,17 @@ class BopomofoController(
                 updateStrip()
                 return false
             }
+            if (event.keyCode == KeyCode.SHIFT_ENTER) {
+                // The deliberate raw commit: long-press Enter's 注音 key, or Shift+Enter on a
+                // hardware keyboard. With nothing composing, it is a normal Shift+Enter.
+                val edit = current.commitRaw()
+                if (edit != null) {
+                    applyEdit(edit)
+                    updateStrip()
+                    return true
+                }
+                return false
+            }
             finishBeforeLiteral()
             return false
         }
@@ -159,7 +170,8 @@ class BopomofoController(
             return false
         }
         if (codePoint == Constants.CODE_ENTER) {
-            val edit = current.commitRaw()
+            // Enter converts: the highlighted candidate, or the raw reading when there is none.
+            val edit = current.confirm()
             if (edit != null) {
                 applyEdit(edit)
                 updateStrip()

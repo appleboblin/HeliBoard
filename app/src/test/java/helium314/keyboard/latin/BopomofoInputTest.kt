@@ -170,15 +170,15 @@ class BopomofoInputTest {
         assertEquals("", composingText)
     }
 
-    @Test fun enterCommitsTheRawReading() {
+    @Test fun enterConvertsTheReading() {
         startBopomofo()
 
         type("ㄅㄚ")
         codePoint(Constants.CODE_ENTER)
 
-        assertEquals("ㄅㄚ", text)
+        assertEquals("把", text)
         assertEquals("", composingText)
-        assertEquals(2, cursor)
+        assertEquals(1, cursor)
     }
 
     @Test fun backspaceEditsTheReading() {
