@@ -1,0 +1,38 @@
+[
+// SPDX-License-Identifier: GPL-3.0-only
+// Bopomofo (Da Qian) shifted symbols page, ported from the FUTO layouts/Chinese/zh_bopomofo_symbols_shift.yaml
+  [
+    { "label": "~" },
+    { "label": "`" },
+    { "label": "|" },
+    { "label": "•" },
+    { "label": "√" },
+    { "label": "π" },
+    { "label": "÷" },
+    { "label": "×" },
+    { "label": "*" },
+    { "label": "§" }
+  ],
+  [
+    { "label": "£" },
+    { "label": "¢" },
+    { "label": "%", "popup": { "relevant": [{ "label": "‰" }] } },
+    { "label": "^" },
+    { "label": "°" },
+    { "label": "=" },
+    { "label": "{" },
+    { "label": "}" },
+    { "label": "\\" }
+  ],
+  [
+    { "label": "!icon/shift_key|!code/key_shift", "type": "function" },
+    { "label": "%", "popup": { "relevant": [{ "label": "‰" }] } },
+    { "label": "‘" },
+    { "label": "’" },
+    { "label": "™" },
+    { "label": "✓" },
+    { "label": "[" },
+    { "label": "]" },
+    { "label": "delete", "type": "function" }
+  ]
+]

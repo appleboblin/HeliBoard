@@ -12,6 +12,7 @@ import helium314.keyboard.compat.EditorInfoCompatUtils.imeActionName
 import helium314.keyboard.latin.CapsMode
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.RichInputMethodSubtype
+import helium314.keyboard.latin.common.Constants.Subtype.ExtraValue
 import helium314.keyboard.latin.utils.InputTypeUtils
 
 /**
@@ -51,8 +52,10 @@ data class KeyboardId(
         params.editorInfo.imeOptions,
         InputTypeUtils.getImeOptionsActionIdFromEditorInfo(params.editorInfo),
         params.deviceLocked,
-        params.settingsValues?.mShowsNumberRow ?: false,
-        params.settingsValues?.mShowsNumberRowInSymbols ?: false,
+        (params.settingsValues?.mShowsNumberRow ?: false)
+                && !params.subtype.hasExtraValue(ExtraValue.BUILT_IN_NUMBER_ROW),
+        (params.settingsValues?.mShowsNumberRowInSymbols ?: false)
+                && !params.subtype.hasExtraValue(ExtraValue.BUILT_IN_NUMBER_ROW),
         params.settingsValues?.isLanguageSwitchKeyEnabled ?: false,
         params.settingsValues?.mShowsEmojiKey ?: false,
         params.settingsValues?.mShowsDpadKey ?: false,

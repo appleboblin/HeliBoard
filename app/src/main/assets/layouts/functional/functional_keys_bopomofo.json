@@ -1,0 +1,37 @@
+[
+// SPDX-License-Identifier: GPL-3.0-only
+// Bopomofo (Da Qian) functional keys: the bottom rows from the FUTO
+// layouts/Chinese/zh_bopomofo*.yaml files. The symbol pages need their own
+// bottom row, so all keys are selected by keyboard state.
+  [
+    { "$": "keyboard_state_selector",
+      "alphabet": { "label": "symbol_alpha", "type": "function", "width": 0.1 },
+      "symbols": { "label": "返回|!code/key_switch_alpha_symbol", "type": "function", "width": 0.1 },
+      "moreSymbols": { "label": "返回|!code/key_switch_alpha_symbol", "type": "function", "width": 0.1 }
+    },
+    { "$": "keyboard_state_selector",
+      "alphabet": { "label": "，", "popup": { "main": { "label": "," }, "relevant": [{ "label": "?" }] }, "width": 0.1 },
+      "symbols": { "label": ",", "width": 0.1 },
+      "moreSymbols": { "label": "<", "width": 0.1 }
+    },
+    { "$": "keyboard_state_selector",
+      "alphabet": { "label": "emoji", "type": "function", "width": 0.1 },
+      "symbols": { "label": "12/34", "code": -205, "type": "function", "width": 0.1 },
+      "moreSymbols": { "label": "12/34", "code": -205, "type": "function", "width": 0.1 }
+    },
+    { "label": "space" },
+    { "$": "keyboard_state_selector",
+      "alphabet": { "label": "ㄦ", "popup": { "main": { "label": "-" }, "relevant": [{ "label": "_" }] }, "width": 0.1 },
+      "symbols": { "label": ".", "width": 0.1 },
+      "moreSymbols": { "label": ">", "width": 0.1 }
+    },
+    { "$": "keyboard_state_selector",
+      "alphabet": { "label": "delete", "type": "function", "width": 0.1 },
+      "symbols": { "label": "action", "width": 0.1 },
+      "moreSymbols": { "label": "action", "width": 0.1 }
+    },
+    { "$": "keyboard_state_selector",
+      "alphabet": { "label": "action", "width": 0.1 }
+    }
+  ]
+]
