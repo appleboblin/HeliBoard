@@ -3,7 +3,9 @@ package helium314.keyboard.latin
 
 import android.os.Looper
 import android.text.InputType
+import android.view.View
 import android.view.inputmethod.EditorInfo
+import androidx.core.view.isVisible
 import androidx.core.content.edit
 import helium314.keyboard.ShadowInputMethodManager2
 import helium314.keyboard.ShadowInputMethodService
@@ -15,6 +17,7 @@ import helium314.keyboard.latin.bopomofo.BopomofoEngine
 import helium314.keyboard.latin.common.Constants
 import helium314.keyboard.latin.common.LocaleUtils.constructLocale
 import helium314.keyboard.latin.inputlogic.InputLogic
+import helium314.keyboard.latin.suggestions.SuggestionStripView
 import helium314.keyboard.latin.utils.SubtypeSettings
 import helium314.keyboard.latin.utils.mainLayoutNameOrQwerty
 import helium314.keyboard.latin.utils.prefs
@@ -398,5 +401,25 @@ class BopomofoControllerTest {
         assertEquals("", composingText)
         assertEquals(2, cursor)
         assertEquals(listOf("嗎"), suggestions.map { it.word })
+    }
+
+    @Test fun candidatesHideAToolbarThatAutoShowOpened() {
+        // A real strip, as on the phone. "Auto show toolbar" opens the toolbar when a field
+        // starts; with auto-hide off (the default), English suggestions would leave it open.
+        val inputView = KeyboardSwitcher.getInstance().onCreateInputView(latinIME, true)
+        latinIME.updateSuggestionStripView(inputView)
+        val strip = inputView.findViewById<SuggestionStripView>(R.id.suggestion_strip_view)
+        val toolbar = strip.findViewById<View>(R.id.toolbar_container)
+        val candidates = strip.findViewById<View>(R.id.suggestions_strip)
+        startBopomofo()
+        strip.setToolbarVisibility(true)
+        assertTrue(toolbar.isVisible)
+        assertFalse(candidates.isVisible)
+
+        type("ㄋㄧˇ")
+
+        assertEquals("你", suggestions.getWord(0))
+        assertFalse(toolbar.isVisible)
+        assertTrue(candidates.isVisible)
     }
 }

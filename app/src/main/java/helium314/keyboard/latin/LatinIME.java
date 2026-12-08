@@ -1356,6 +1356,9 @@ public class LatinIME extends InputMethodService implements
             if (hasSuggestionStripView()) {
                 mSuggestionStripView.setSuggestions(suggestedWords,
                         mRichImm.getCurrentSubtype().isRtlSubtype());
+                // Bopomofo candidates are how a reading becomes text, so a toolbar opened by
+                // "Auto show toolbar" must not cover them, whatever the suggestion settings are.
+                if (!suggestedWords.isEmpty()) mSuggestionStripView.setToolbarVisibility(false);
             }
             AccessibilityUtils.Companion.getInstance().setAutoCorrection(suggestedWords);
             return;
