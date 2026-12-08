@@ -7,6 +7,7 @@
 package helium314.keyboard.latin;
 
 import android.app.AlertDialog;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.Configuration;
@@ -76,6 +77,7 @@ import helium314.keyboard.latin.utils.StatsUtilsManager;
 import helium314.keyboard.latin.utils.SubtypeLocaleUtils;
 import helium314.keyboard.latin.utils.SubtypeSettings;
 import helium314.keyboard.latin.utils.SubtypeState;
+import helium314.keyboard.latin.utils.SystemSubtypeSync;
 import helium314.keyboard.latin.utils.ToolbarMode;
 import helium314.keyboard.settings.SettingsActivity2;
 import kotlin.Unit;
@@ -502,6 +504,8 @@ public class LatinIME extends InputMethodService implements
         mReceiver.register(this);
 
         StatsUtils.onCreate(mSettings.getCurrent(), mRichImm);
+
+        SystemSubtypeSync.INSTANCE.sync();
     }
 
     private void loadSettings() {
@@ -752,6 +756,14 @@ public class LatinIME extends InputMethodService implements
     /** alias to onCurrentInputMethodSubtypeChanged with a better name, as it's also used for internal switching */
     public void switchToSubtype(InputMethodSubtype subtype) {
         onCurrentInputMethodSubtypeChanged(subtype);
+        // Android 14+ knows the subtype from SystemSubtypeSync, so keep its current language in step.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            try {
+                switchInputMethod(new ComponentName(this, LatinIME.class).flattenToShortString(), subtype);
+            } catch (RuntimeException e) {
+                Log.w(TAG, "could not tell Android about the subtype switch", e);
+            }
+        }
     }
 
     private void onStartInputInternal(EditorInfo editorInfo, boolean restarting) {
