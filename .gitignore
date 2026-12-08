@@ -1,7 +1,9 @@
 *.iml
 .idea
+.direnv
 .gradle
 .kotlin
+result
 local.properties
 .DS_Store
 Gemfile
