@@ -14,6 +14,7 @@ import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
 import helium314.keyboard.latin.bopomofo.BopomofoEngine
 import helium314.keyboard.latin.common.Constants
 import helium314.keyboard.latin.common.LocaleUtils.constructLocale
+import helium314.keyboard.latin.inputlogic.InputLogic
 import helium314.keyboard.latin.utils.SubtypeSettings
 import helium314.keyboard.latin.utils.mainLayoutNameOrQwerty
 import helium314.keyboard.latin.utils.prefs
@@ -67,6 +68,8 @@ class BopomofoControllerTest {
     private val composingText get() = ShadowInputMethodService.composingText
     private val cursor get() = ShadowInputMethodService.cursor
     private val suggestions get() = latinIME.mInputLogic.mSuggestedWords
+    private val composerReader = InputLogic::class.java.getDeclaredField("mWordComposer").apply { isAccessible = true }
+    private val composer get() = composerReader.get(latinIME.mInputLogic) as WordComposer
 
     @Before fun installFakeEngine() {
         BopomofoEngine.instanceForTesting = BopomofoEngine.forTesting(
@@ -323,5 +326,62 @@ class BopomofoControllerTest {
         assertEquals("你ㄅㄚ", text)
         assertEquals("ㄅㄚ", composingText)
         assertEquals(3, cursor)
+    }
+
+    @Test fun switchingToEnglishFinishesTheReadingAndReturnsToTheEnglishPath() {
+        startBopomofo()
+        type("ㄋㄧˇ")
+        assertEquals("你", suggestions.getWord(0))
+
+        val english = SubtypeSettings.getResourceSubtypesForLocale("en-US".constructLocale())
+            .first { it.mainLayoutNameOrQwerty() == "qwerty" }
+        latinIME.switchToSubtype(english)
+        idle()
+
+        // The subtype change ends input: the highlighted candidate is committed
+        // and no raw reading is left in the field.
+        assertEquals("你", text)
+        assertEquals("", composingText)
+        assertFalse(latinIME.mInputLogic.isBopomofoActive())
+
+        // A word touching the committed CJK character has no composing span on
+        // this path, so start the English word after a space, as on the phone.
+        codePoint(Constants.CODE_SPACE)
+        type("hello")
+
+        assertEquals("你 hello", text)
+        assertEquals("hello", composingText)
+        // English letters go through WordComposer again, not the Zhuyin session.
+        assertTrue(composer.isComposingWord)
+        assertEquals("hello", composer.typedWord)
+        // The strip is the normal one again, not the controller's candidates.
+        // This test environment loads no main dictionary, so it is empty.
+        assertFalse(latinIME.mInputLogic.isBopomofoStripSuggestions(suggestions))
+        assertTrue(suggestions.isEmpty())
+    }
+
+    @Test fun tappingANextWordAfterAPickCommitsIt() {
+        BopomofoEngine.instanceForTesting = BopomofoEngine.forTesting(
+            FakeLexicon(
+                readings = mapOf("ㄋㄧˇ" to listOf("你", "妳")),
+                next = mapOf("你" to listOf("好", "是"), "好" to listOf("嗎"))
+            ),
+            InMemoryUserDictionaryStore()
+        )
+        startBopomofo()
+
+        type("ㄋㄧˇ")
+        pick(0)
+        assertEquals("你", text)
+        assertEquals(listOf("好", "是", "的"), suggestions.map { it.word })
+
+        pick(0)
+
+        // The tap goes through pickNextWord with nothing composing: it commits
+        // the next word, not a candidate from an empty reading.
+        assertEquals("你好", text)
+        assertEquals("", composingText)
+        assertEquals(2, cursor)
+        assertEquals(listOf("嗎"), suggestions.map { it.word })
     }
 }
