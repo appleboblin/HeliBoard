@@ -1815,6 +1815,13 @@ public final class InputLogic {
      * @param settingsValues the current values of the settings.
      */
     public void restartSuggestionsOnWordTouchedByCursor(SettingsValues settingsValues) {
+        if (mBopomofoController.isActive()) {
+            // Bopomofo composes its own reading. Resuming suggestions here would put a composing
+            // region on the word at the cursor (a dictionary load after the subtype switch, a
+            // cursor move, a field start), and the first reading key would then replace that
+            // word instead of composing after it.
+            return;
+        }
         // HACK: We may want to special-case some apps that exhibit bad behavior in case of
         // recorrection. This is a temporary, stopgap measure that will be removed later.
         // TODO: remove this.

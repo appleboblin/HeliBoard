@@ -360,6 +360,21 @@ class BopomofoControllerTest {
         assertTrue(suggestions.isEmpty())
     }
 
+    @Test fun aComposingSpanAlreadyInTheFieldIsKeptAsText() {
+        startBopomofo()
+        setText("she and")
+        moveSelection(3)
+        // A composing span on "she", like one left by resumed suggestions.
+        ShadowInputMethodService.composingStart = 0
+        ShadowInputMethodService.composingEnd = 3
+
+        type("ㄋㄧˇ")
+
+        assertEquals("sheㄋㄧˇ and", text)
+        assertEquals("ㄋㄧˇ", composingText)
+        assertEquals(6, cursor)
+    }
+
     @Test fun tappingANextWordAfterAPickCommitsIt() {
         BopomofoEngine.instanceForTesting = BopomofoEngine.forTesting(
             FakeLexicon(

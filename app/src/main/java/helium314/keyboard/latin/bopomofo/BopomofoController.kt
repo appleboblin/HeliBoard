@@ -240,6 +240,12 @@ class BopomofoController(
     }
 
     private fun applyEdit(edit: SessionEdit) {
+        if (composingLength == 0) {
+            // No reading is composing yet, so any composing span in the field belongs to
+            // something else (for example resumed suggestions). Finishing it keeps its text
+            // in the field: the first setComposingText below must not replace it.
+            connection.finishComposingText()
+        }
         if (compositionStart < 0) {
             val cursor = connection.expectedSelectionStart
             compositionStart = if (cursor >= 0) cursor else 0
