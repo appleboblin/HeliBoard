@@ -26,6 +26,7 @@ import helium314.keyboard.latin.utils.AppsUtils
 import helium314.keyboard.latin.utils.FoldableUtils
 import helium314.keyboard.latin.utils.FoldableUtils.FoldableObserver
 import helium314.keyboard.latin.utils.Log
+import helium314.keyboard.latin.utils.SystemSubtypeSync
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -191,6 +192,7 @@ class StuffReceiver(latinIME: LatinIME) {
                 // dictionary and other data from credential-encrypted storage (with the onCreate()
                 // method).
                 if (Intent.ACTION_USER_UNLOCKED == action) {
+                    SystemSubtypeSync.sync() // changes before the first unlock don't survive it
                     val myPid = Process.myPid()
                     Log.i(TAG, "Killing my process: pid=$myPid")
                     Process.killProcess(myPid)

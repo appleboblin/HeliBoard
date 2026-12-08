@@ -38,6 +38,16 @@ object ShadowLocaleManagerCompat {
 // why doesn't the original ShadowInputMethodManager simply work?
 @Implements(InputMethodManager::class)
 class ShadowInputMethodManager2 : ShadowInputMethodManager() {
+    var additionalSubtypes: Pair<String, List<InputMethodSubtype>>? = null
+        private set
+    var explicitHashCodes: Pair<String, List<Int>>? = null
+        private set
+
+    fun clearSubtypeRecordings() {
+        additionalSubtypes = null
+        explicitHashCodes = null
+    }
+
     @Implementation
     override fun getInputMethodList() = listOf(
         if (BuildConfig.BUILD_TYPE == "debug" || BuildConfig.BUILD_TYPE == "debugNoMinify")
@@ -50,6 +60,16 @@ class ShadowInputMethodManager2 : ShadowInputMethodManager() {
     override fun getCurrentInputMethodSubtype() = InputMethodSubtype.InputMethodSubtypeBuilder()
         .setSubtypeLocale("en")
         .build()
+
+    @Implementation
+    fun setAdditionalInputMethodSubtypes(imeId: String, subtypes: Array<InputMethodSubtype>) {
+        additionalSubtypes = imeId to subtypes.toList()
+    }
+
+    @Implementation
+    fun setExplicitlyEnabledInputMethodSubtypes(imeId: String, hashCodes: IntArray) {
+        explicitHashCodes = imeId to hashCodes.toList()
+    }
 }
 
 @Implements(BinaryDictionaryUtils::class)

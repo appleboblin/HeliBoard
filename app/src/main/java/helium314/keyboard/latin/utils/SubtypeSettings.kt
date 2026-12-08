@@ -64,6 +64,7 @@ object SubtypeSettings {
             enabledSubtypes.add(newSubtype)
             enabledSubtypes.sortBy { it.locale().toLanguageTag() } // for consistent order
             RichInputMethodManager.getInstance().refreshSubtypeCaches()
+            SystemSubtypeSync.sync()
         }
     }
 
@@ -90,7 +91,10 @@ object SubtypeSettings {
             }
         }
         if (!enabledSubtypes.remove(subtype)) reloadEnabledSubtypes(context)
-        else RichInputMethodManager.getInstance().refreshSubtypeCaches()
+        else {
+            RichInputMethodManager.getInstance().refreshSubtypeCaches()
+            SystemSubtypeSync.sync()
+        }
         return true
     }
 
@@ -192,6 +196,7 @@ object SubtypeSettings {
         loadEnabledSubtypes(context)
         if (RichInputMethodManager.isInitialized())
             RichInputMethodManager.getInstance().refreshSubtypeCaches()
+        SystemSubtypeSync.sync()
     }
 
     fun createSettingsSubtypes(prefSubtypes: String): List<SettingsSubtype> =

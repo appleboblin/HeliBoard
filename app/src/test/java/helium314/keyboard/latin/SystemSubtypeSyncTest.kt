@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package helium314.keyboard.latin
+
+import helium314.keyboard.ShadowInputMethodManager2
+import helium314.keyboard.latin.common.LocaleUtils.constructLocale
+import helium314.keyboard.latin.settings.Settings
+import helium314.keyboard.latin.utils.SubtypeSettings
+import helium314.keyboard.latin.utils.SystemSubtypeSync
+import helium314.keyboard.latin.utils.mainLayoutNameOrQwerty
+import helium314.keyboard.latin.utils.prefs
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.util.Locale
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * Checks that [SystemSubtypeSync] hands Android the same subtypes HeliBoard uses, so that Android's
+ * switcher callback can compare equal to them and the existing switching code behaves as before.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(shadows = [ShadowInputMethodManager2::class])
+class SystemSubtypeSyncTest {
+    private val latinIME = Robolectric.setupService(LatinIME::class.java)
+    private val shadow = shadowOf(RichInputMethodManager.getInstance().inputMethodManager)
+        as ShadowInputMethodManager2
+    private val en = SubtypeSettings.getResourceSubtypesForLocale(Locale.US).first()
+    private val bopomofo = SubtypeSettings.getResourceSubtypesForLocale("zh-TW".constructLocale())
+        .first { it.mainLayoutNameOrQwerty() == "bopomofo" }
+
+    @BeforeTest
+    fun startWithoutEnabledSubtypes() {
+        latinIME.prefs().edit()
+            .putString(Settings.PREF_ENABLED_SUBTYPES, "")
+            .putString(Settings.PREF_ADDITIONAL_SUBTYPES, "")
+            .apply()
+        SubtypeSettings.reloadEnabledSubtypes(latinIME)
+        shadow.clearSubtypeRecordings()
+    }
+
+    @Test
+    fun syncRegistersEnabledSubtypesAndTheirHashCodes() {
+        SubtypeSettings.addEnabledSubtype(latinIME.prefs(), en)
+        SubtypeSettings.addEnabledSubtype(latinIME.prefs(), bopomofo)
+        shadow.clearSubtypeRecordings()
+
+        SystemSubtypeSync.sync()
+
+        val registered = shadow.additionalSubtypes
+        val enabled = shadow.explicitHashCodes
+        assertEquals(RichInputMethodManager.getInstance().inputMethodInfoOfThisIme.id, registered?.first)
+        assertEquals(listOf(en, bopomofo), registered?.second) // HeliBoard's order
+        assertEquals(listOf(en.hashCode(), bopomofo.hashCode()), enabled?.second)
+        assertEquals(registered?.first, enabled?.first)
+    }
+
+    @Test
+    fun syncWithNothingEnabledPassesAnEmptyList() {
+        SystemSubtypeSync.sync()
+
+        assertEquals(emptyList(), shadow.additionalSubtypes?.second)
+        assertEquals(emptyList(), shadow.explicitHashCodes?.second)
+    }
+
+    @Test
+    @Config(sdk = [33], shadows = [ShadowInputMethodManager2::class])
+    fun syncDoesNothingBelowAndroid14() {
+        SubtypeSettings.addEnabledSubtype(latinIME.prefs(), en)
+        shadow.clearSubtypeRecordings()
+
+        SystemSubtypeSync.sync()
+
+        assertNull(shadow.additionalSubtypes)
+        assertNull(shadow.explicitHashCodes)
+    }
+
+    @Test
+    fun addingALanguageSyncsWithSystem() {
+        SubtypeSettings.addEnabledSubtype(latinIME.prefs(), en)
+
+        assertEquals(listOf(en), shadow.additionalSubtypes?.second)
+        assertEquals(listOf(en.hashCode()), shadow.explicitHashCodes?.second)
+    }
+
+    @Test
+    fun removingALanguageSyncsWithSystem() {
+        SubtypeSettings.addEnabledSubtype(latinIME.prefs(), en)
+        SubtypeSettings.addEnabledSubtype(latinIME.prefs(), bopomofo)
+        shadow.clearSubtypeRecordings()
+
+        val removed = SubtypeSettings.removeEnabledSubtype(latinIME, bopomofo)
+
+        assertTrue(removed)
+        assertEquals(listOf(en), shadow.additionalSubtypes?.second)
+        assertEquals(listOf(en.hashCode()), shadow.explicitHashCodes?.second)
+    }
+
+    @Test
+    fun reloadingEnabledSubtypesSyncsWithSystem() {
+        SubtypeSettings.addEnabledSubtype(latinIME.prefs(), en)
+        SubtypeSettings.addEnabledSubtype(latinIME.prefs(), bopomofo)
+        shadow.clearSubtypeRecordings()
+
+        SubtypeSettings.reloadEnabledSubtypes(latinIME)
+
+        assertEquals(listOf(en, bopomofo), shadow.additionalSubtypes?.second)
+        assertEquals(listOf(en.hashCode(), bopomofo.hashCode()), shadow.explicitHashCodes?.second)
+    }
+}
