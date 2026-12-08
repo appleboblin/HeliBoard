@@ -284,7 +284,9 @@ class BopomofoController(
         connection.endBatchEdit()
 
         composingLength = edit.composing.length
-        if (composingLength == 0) compositionStart = -1
+        // A partial pick commits text in front of the rest of the reading, so the
+        // composition now starts after that text.
+        if (composingLength == 0) compositionStart = -1 else compositionStart += edit.commit.length
     }
 
     private fun updateStrip() {

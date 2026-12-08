@@ -1359,6 +1359,10 @@ public class LatinIME extends InputMethodService implements
                 // Bopomofo candidates are how a reading becomes text, so a toolbar opened by
                 // "Auto show toolbar" must not cover them, whatever the suggestion settings are.
                 if (!suggestedWords.isEmpty()) mSuggestionStripView.setToolbarVisibility(false);
+                // "Toolbar keys only" has no expand key, so bring its toolbar back once the
+                // controller has nothing to show.
+                else if (mSettings.getCurrent().mToolbarMode == ToolbarMode.TOOLBAR_KEYS)
+                    mSuggestionStripView.setToolbarVisibility(true);
             }
             AccessibilityUtils.Companion.getInstance().setAutoCorrection(suggestedWords);
             return;

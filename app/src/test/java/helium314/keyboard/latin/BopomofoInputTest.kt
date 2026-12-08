@@ -284,4 +284,22 @@ class BopomofoInputTest {
         assertEquals("hello", text)
         assertEquals("hello", composingText)
     }
+
+    @Test fun pickingPartOfTheReadingThenTheRestLeavesTheCursorAtTheEnd() {
+        startBopomofo()
+
+        type("ㄓㄜˋㄕˋ")
+        latinIME.pickSuggestionManually(suggestions.getInfo(suggestions.map { it.word }.indexOf("這")))
+        idle()
+
+        assertEquals("這ㄕˋ", text)
+        assertEquals("ㄕˋ", composingText)
+        assertEquals(3, cursor)
+
+        pickFirstCandidate()
+
+        assertEquals("這是", text)
+        assertEquals("", composingText)
+        assertEquals(2, cursor)
+    }
 }

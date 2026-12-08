@@ -21,6 +21,7 @@ import helium314.keyboard.latin.suggestions.SuggestionStripView
 import helium314.keyboard.latin.utils.SubtypeSettings
 import helium314.keyboard.latin.utils.mainLayoutNameOrQwerty
 import helium314.keyboard.latin.utils.prefs
+import helium314.keyboard.latin.settings.Settings
 import io.github.appleboblin.zhuyin.InMemoryUserDictionaryStore
 import io.github.appleboblin.zhuyin.ZhuyinLexicon
 import org.junit.After
@@ -455,5 +456,26 @@ class BopomofoControllerTest {
         assertEquals("你", suggestions.getWord(0))
         assertFalse(toolbar.isVisible)
         assertTrue(candidates.isVisible)
+    }
+
+    @Test fun toolbarKeysOnlyGetsItsToolbarBackWhenTheListEmpties() {
+        // "Toolbar keys only" has no expand key: hiding its toolbar for the candidates
+        // must not lose it for good.
+        latinIME.prefs().edit { putString(Settings.PREF_TOOLBAR_MODE, "TOOLBAR_KEYS") }
+        startBopomofo()
+        val inputView = KeyboardSwitcher.getInstance().onCreateInputView(latinIME, true)
+        latinIME.updateSuggestionStripView(inputView)
+        val strip = inputView.findViewById<SuggestionStripView>(R.id.suggestion_strip_view)
+        val toolbar = strip.findViewById<View>(R.id.toolbar_container)
+        strip.setToolbarVisibility(true)
+
+        type("ㄋㄧˇ")
+        assertFalse(toolbar.isVisible)
+
+        // a raw commit leaves no candidates and no next words
+        shiftEnter()
+        assertEquals("ㄋㄧˇ", text)
+        assertEquals(0, suggestions.size)
+        assertTrue(toolbar.isVisible)
     }
 }
