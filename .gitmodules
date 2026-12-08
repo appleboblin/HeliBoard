@@ -1,0 +1,3 @@
+[submodule "zhuyin-engine"]
+	path = zhuyin-engine
+	url = https://github.com/appleboblin/zhuyin-engine

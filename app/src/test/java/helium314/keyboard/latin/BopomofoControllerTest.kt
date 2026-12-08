@@ -1,0 +1,327 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package helium314.keyboard.latin
+
+import android.os.Looper
+import android.text.InputType
+import android.view.inputmethod.EditorInfo
+import androidx.core.content.edit
+import helium314.keyboard.ShadowInputMethodManager2
+import helium314.keyboard.ShadowInputMethodService
+import helium314.keyboard.ShadowLocaleManagerCompat
+import helium314.keyboard.event.Event
+import helium314.keyboard.keyboard.KeyboardSwitcher
+import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
+import helium314.keyboard.latin.bopomofo.BopomofoEngine
+import helium314.keyboard.latin.common.Constants
+import helium314.keyboard.latin.common.LocaleUtils.constructLocale
+import helium314.keyboard.latin.utils.SubtypeSettings
+import helium314.keyboard.latin.utils.mainLayoutNameOrQwerty
+import helium314.keyboard.latin.utils.prefs
+import io.github.appleboblin.zhuyin.InMemoryUserDictionaryStore
+import io.github.appleboblin.zhuyin.ZhuyinLexicon
+import org.junit.After
+import org.junit.Before
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/**
+ * Drives the controller through LatinIME and the field shadow, with a fake
+ * lexicon so each rule shows on its own.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(shadows = [
+    ShadowLocaleManagerCompat::class,
+    ShadowInputMethodManager2::class,
+    ShadowInputMethodService::class,
+    ShadowKeyboardSwitcher::class,
+    ShadowHandler::class,
+    ShadowFacilitator2::class,
+])
+class BopomofoControllerTest {
+    private class FakeLexicon(
+        private val readings: Map<String, List<String>>,
+        private val next: Map<String, List<String>> = emptyMap()
+    ) : ZhuyinLexicon {
+        override fun candidates(reading: String): List<String>? = readings[reading]
+
+        override fun prefixCandidates(prefix: String, limit: Int): List<String> = emptyList()
+
+        override fun isLegalBaseSyllable(syllable: String): Boolean = false
+
+        override fun nextWords(previous: String): List<String> = next[previous].orEmpty()
+    }
+
+    private val bopomofoSubtype = SubtypeSettings
+        .getResourceSubtypesForLocale("zh-TW".constructLocale())
+        .first { it.mainLayoutNameOrQwerty() == "bopomofo" }
+
+    private val latinIME = Robolectric.setupService(LatinIME::class.java)
+    private val text get() = ShadowInputMethodService.text
+    private val composingText get() = ShadowInputMethodService.composingText
+    private val cursor get() = ShadowInputMethodService.cursor
+    private val suggestions get() = latinIME.mInputLogic.mSuggestedWords
+
+    @Before fun installFakeEngine() {
+        BopomofoEngine.instanceForTesting = BopomofoEngine.forTesting(
+            FakeLexicon(
+                readings = mapOf(
+                    "ㄋ" to listOf("呢"),
+                    "ㄋㄧ" to listOf("尼"),
+                    "ㄋㄧˇ" to listOf("你", "妳", "擬"),
+                    "ㄅㄚ" to listOf("八", "把", "吧"),
+                    "ㄅㄚˉ" to listOf("八", "巴"),
+                    "ㄓㄜˋ" to listOf("這", "蔗"),
+                    "ㄓㄜˋㄕˋ" to listOf("這是")
+                )
+            ),
+            InMemoryUserDictionaryStore()
+        )
+    }
+
+    @After fun reset() {
+        ShadowInputMethodService.reset()
+        latinIME.prefs().edit { clear() }
+        SubtypeSettings.reloadEnabledSubtypes(latinIME)
+        BopomofoEngine.resetForTesting()
+    }
+
+    private fun idle() = shadowOf(Looper.getMainLooper()).idle()
+
+    private fun startBopomofo() {
+        ShadowInputMethodService.reset()
+        startInput()
+        latinIME.switchToSubtype(bopomofoSubtype)
+        idle()
+    }
+
+    private fun startInput() {
+        val editorInfo = EditorInfo().apply { inputType = InputType.TYPE_CLASS_TEXT }
+        latinIME.mHandler.onStartInput(editorInfo, false)
+        latinIME.mHandler.onStartInputView(editorInfo, false)
+        idle()
+    }
+
+    private fun setText(value: String) {
+        ShadowInputMethodService.text = value
+        ShadowInputMethodService.selectionStart = value.length
+        ShadowInputMethodService.selectionEnd = value.length
+        ShadowInputMethodService.composingStart = -1
+        ShadowInputMethodService.composingEnd = -1
+        startInput()
+        // Starting a field from this bare EditorInfo falls back to the default
+        // subtype; switch back to Bopomofo, as the real app's field would.
+        latinIME.switchToSubtype(bopomofoSubtype)
+        idle()
+    }
+
+    private fun type(reading: String) {
+        reading.forEach { symbol ->
+            latinIME.onEvent(Event.createEventForCodePointFromUnknownSource(symbol.code))
+            idle()
+        }
+    }
+
+    private fun codePoint(codePoint: Int) {
+        latinIME.onEvent(Event.createEventForCodePointFromUnknownSource(codePoint))
+        idle()
+    }
+
+    private fun delete() {
+        latinIME.onEvent(
+            Event.createSoftwareKeypressEvent(
+                Event.NOT_A_CODE_POINT,
+                KeyCode.DELETE,
+                0,
+                Constants.NOT_A_COORDINATE,
+                Constants.NOT_A_COORDINATE,
+                false
+            )
+        )
+        idle()
+    }
+
+    private fun pick(index: Int) {
+        latinIME.pickSuggestionManually(suggestions.getInfo(index))
+        idle()
+    }
+
+    private fun moveSelection(start: Int, end: Int = start) {
+        val oldStart = ShadowInputMethodService.selectionStart
+        val oldEnd = ShadowInputMethodService.selectionEnd
+        ShadowInputMethodService.selectionStart = start
+        ShadowInputMethodService.selectionEnd = end
+        latinIME.onUpdateSelection(
+            oldStart,
+            oldEnd,
+            start,
+            end,
+            ShadowInputMethodService.composingStart,
+            ShadowInputMethodService.composingEnd
+        )
+        idle()
+    }
+
+    @Test fun typingShowsTheCompositionCandidatesAndSelection() {
+        startBopomofo()
+
+        type("ㄋㄧˇ")
+
+        assertEquals("ㄋㄧˇ", text)
+        assertEquals("ㄋㄧˇ", composingText)
+        assertEquals(3, cursor)
+        assertEquals(3, suggestions.size)
+        assertEquals(listOf("你", "妳", "擬"), suggestions.map { it.word })
+        assertFalse(suggestions.willAutoCorrect)
+
+        pick(1)
+
+        assertEquals("妳", text)
+        assertEquals("", composingText)
+        assertEquals(1, cursor)
+    }
+
+    @Test fun spaceAddsTheFirstToneWhenTheLastSyllableHasNone() {
+        startBopomofo()
+
+        type("ㄅㄚ")
+        codePoint(Constants.CODE_SPACE)
+
+        assertEquals("ㄅㄚˉ", text)
+        assertEquals("ㄅㄚˉ", composingText)
+        // The engine also promotes the common neutral-tone particle 吧.
+        assertEquals(listOf("八", "巴", "吧"), suggestions.map { it.word })
+
+        pick(0)
+        assertEquals("八", text)
+        assertEquals("", composingText)
+    }
+
+    @Test fun spaceWithAFullReadingCyclesRatherThanCommitting() {
+        startBopomofo()
+
+        type("ㄋㄧˇ")
+        codePoint(Constants.CODE_SPACE)
+
+        assertEquals("ㄋㄧˇ", text)
+        assertEquals("ㄋㄧˇ", composingText)
+        assertEquals(3, cursor)
+        assertEquals(listOf("你", "妳", "擬"), suggestions.map { it.word })
+    }
+
+    @Test fun backspaceEditsTheReadingAndStopsAtItsStart() {
+        startBopomofo()
+
+        type("ㄋㄧˇ")
+        delete()
+        assertEquals("ㄋㄧ", text)
+        assertEquals("ㄋㄧ", composingText)
+        assertEquals(2, cursor)
+
+        delete()
+        assertEquals("ㄋ", text)
+        assertEquals("ㄋ", composingText)
+
+        // Deleting at the composition start is a no-op, not a field delete.
+        moveSelection(0)
+        delete()
+        assertEquals("ㄋ", text)
+        assertEquals("ㄋ", composingText)
+        assertEquals(0, cursor)
+    }
+
+    @Test fun enterCommitsTheRawReadingNotTheCandidate() {
+        startBopomofo()
+
+        type("ㄋㄧˇ")
+        codePoint(Constants.CODE_ENTER)
+
+        assertEquals("ㄋㄧˇ", text)
+        assertEquals("", composingText)
+        assertEquals(3, cursor)
+        assertEquals(0, suggestions.size)
+    }
+
+    @Test fun aPunctuationKeyFinishesTheCompositionFirst() {
+        startBopomofo()
+
+        type("ㄋㄧˇ")
+        type("，")
+
+        assertEquals("你，", text)
+        assertEquals("", composingText)
+        assertEquals(2, cursor)
+    }
+
+    @Test fun aSelectionInsideMovesTheCaretAndLeavingCommitsTheRawReading() {
+        startBopomofo()
+        setText("abc")
+        type("ㄋㄧˇ")
+
+        println("after type text=$text composing=${ShadowInputMethodService.composingText} cs=${ShadowInputMethodService.composingStart} ce=${ShadowInputMethodService.composingEnd} sel=${ShadowInputMethodService.selectionStart}..${ShadowInputMethodService.selectionEnd}")
+        moveSelection(4)
+        println("after move text=$text composing=${ShadowInputMethodService.composingText} cs=${ShadowInputMethodService.composingStart} ce=${ShadowInputMethodService.composingEnd} sel=${ShadowInputMethodService.selectionStart}..${ShadowInputMethodService.selectionEnd}")
+
+        assertEquals("abcㄋㄧˇ", text)
+        assertEquals("ㄋㄧˇ", composingText)
+        assertEquals(4, cursor)
+
+        moveSelection(1)
+
+        assertEquals("abcㄋㄧˇ", text)
+        assertEquals("", composingText)
+        assertEquals(1, cursor)
+    }
+
+    @Test fun aToneWithNothingComposingIsIgnored() {
+        startBopomofo()
+
+        type("ˇ")
+
+        assertEquals("", text)
+        assertEquals("", composingText)
+        assertEquals(0, suggestions.size)
+    }
+
+    @Test fun backspaceWithNothingComposingStillDeletesFieldText() {
+        startBopomofo()
+        setText("abc")
+
+        delete()
+
+        assertEquals("ab", text)
+        assertEquals(2, cursor)
+    }
+
+    @Test fun pickTheSecondCandidateCommitsIt() {
+        startBopomofo()
+
+        type("ㄓㄜˋ")
+        assertEquals("這", suggestions.getWord(0))
+
+        pick(1)
+
+        assertEquals("蔗", text)
+        assertEquals("", composingText)
+    }
+
+    @Test fun typingAfterACommitStartsAtTheCaret() {
+        startBopomofo()
+
+        type("ㄋㄧˇ")
+        pick(0)
+        assertEquals("你", text)
+
+        type("ㄅㄚ")
+
+        assertEquals("你ㄅㄚ", text)
+        assertEquals("ㄅㄚ", composingText)
+        assertEquals(3, cursor)
+    }
+}

@@ -40,6 +40,9 @@ import helium314.keyboard.latin.dictionary.history.UserHistoryDictionary
 import helium314.keyboard.latin.utils.getActivity
 import helium314.keyboard.settings.dialogs.ListPickerDialog
 import helium314.keyboard.settings.filePicker
+import helium314.keyboard.settings.SettingsDestination
+import helium314.keyboard.settings.SettingsWithoutKey
+import helium314.keyboard.latin.utils.NextScreenIcon
 import java.io.File
 import java.util.Locale
 
@@ -56,6 +59,7 @@ fun DebugScreen(
         DebugSettings.PREF_FORCE_NON_DISTINCT_MULTITOUCH,
         DebugSettings.PREF_SLIDING_KEY_INPUT_PREVIEW,
         DebugSettings.PREF_EXPORT_DICTIONARY,
+        SettingsWithoutKey.BOPOMOFO_TEST_FIELD,
     )
     SearchSettingsScreen(
         onClickBack = {
@@ -155,6 +159,12 @@ private fun createDebugSettings(context: Context) = listOf(
                 getItemName = { "${it.third.constructLocale().localizedDisplayName(ctx.resources)}: ${it.second}" }
             )
         }
+    },
+    Setting(context, SettingsWithoutKey.BOPOMOFO_TEST_FIELD, R.string.bopomofo_test_field_title) {
+        Preference(
+            name = it.title,
+            onClick = { SettingsDestination.navigateTo(SettingsDestination.BopomofoTest) }
+        ) { NextScreenIcon() }
     },
 )
 

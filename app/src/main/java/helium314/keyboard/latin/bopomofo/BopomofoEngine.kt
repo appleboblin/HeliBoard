@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package helium314.keyboard.latin.bopomofo
+
+import android.content.Context
+import io.github.appleboblin.zhuyin.BundledLexicon
+import io.github.appleboblin.zhuyin.UserDictionaryStore
+import io.github.appleboblin.zhuyin.ZhuyinLexicon
+import io.github.appleboblin.zhuyin.android.SqliteUserDictionaryStore
+import helium314.keyboard.latin.utils.Log
+import java.io.File
+import java.io.FileInputStream
+import java.nio.channels.FileChannel
+import java.nio.file.Files
+
+/**
+ * Process-wide holder for the Zhuyin dictionary and the user dictionary store.
+ *
+ * The dictionary and next-word table are bundled as assets. On first use they
+ * are extracted to `filesDir/zhuyin/<data version>/` and the dictionary is
+ * memory-mapped, so the 12 MB table stays off the heap. [BundledLexicon] loads
+ * the table and starts the next-word warmup itself.
+ *
+ * Tests inject a fake [ZhuyinLexicon] and an in-memory store with
+ * [BopomofoEngine] directly, or set [instanceForTesting].
+ */
+class BopomofoEngine private constructor(
+    val lexicon: ZhuyinLexicon,
+    val store: UserDictionaryStore?,
+    private val dictionaryChannel: FileChannel?
+) {
+
+    companion object {
+        private const val TAG = "BopomofoEngine"
+        private const val ASSET_DIR = "zhuyin"
+        private const val FILES_DIR = "zhuyin"
+        private const val DICTIONARY = "zhuyin_cedict.tsv"
+        private const val NEXT_WORDS = "next_word.tsv"
+        private const val MARKER = ".complete"
+
+        /**
+         * Bump when the bundled data changes. The directory name includes it,
+         * so an app update extracts the new files instead of reusing old ones.
+         */
+        const val DATA_VERSION = 1
+
+        /** Test hook: when set, [get] returns this engine instead of loading assets. */
+        @Volatile
+        var instanceForTesting: BopomofoEngine? = null
+
+        @Volatile
+        private var processInstance: BopomofoEngine? = null
+
+        fun get(context: Context): BopomofoEngine {
+            instanceForTesting?.let { return it }
+            processInstance?.let { return it }
+            return synchronized(this) {
+                processInstance ?: load(context.applicationContext).also { processInstance = it }
+            }
+        }
+
+        /** Creates an engine over a test lexicon and store. */
+        fun forTesting(
+            lexicon: ZhuyinLexicon,
+            store: UserDictionaryStore? = null
+        ): BopomofoEngine = BopomofoEngine(lexicon, store, null)
+
+        private fun load(context: Context): BopomofoEngine {
+            val directory = extractData(context)
+            val dictionary = File(directory, DICTIONARY)
+            val nextWords = File(directory, NEXT_WORDS)
+            val channel = FileInputStream(dictionary).channel
+            try {
+                val mapped = channel.map(FileChannel.MapMode.READ_ONLY, 0, channel.size())
+                val lexicon = BundledLexicon(mapped) {
+                    Files.newInputStream(nextWords.toPath())
+                }
+                val store = SqliteUserDictionaryStore(context, "bopomofo_user_dictionary.db")
+                Log.i(TAG, "Loaded ${dictionary.length()} byte dictionary from $directory")
+                return BopomofoEngine(lexicon, store, channel)
+            } catch (error: Throwable) {
+                channel.close()
+                throw error
+            }
+        }
+
+        /**
+         * Copies the data assets into the versioned directory once, then
+         * returns it. A marker written after the last copy means a killed
+         * first run extracts again rather than using half a dictionary.
+         */
+        private fun extractData(context: Context): File {
+            val directory = File(context.filesDir, "$FILES_DIR/v$DATA_VERSION")
+            val marker = File(directory, MARKER)
+            if (marker.isFile) return directory
+
+            directory.mkdirs()
+            for (name in listOf(DICTIONARY, NEXT_WORDS)) {
+                val target = File(directory, name)
+                val temporary = File(directory, "$name.tmp")
+                context.assets.open("$ASSET_DIR/$name").use { input ->
+                    temporary.outputStream().use { output -> input.copyTo(output) }
+                }
+                if (target.exists() && !target.delete()) {
+                    throw IllegalStateException("Cannot replace $target")
+                }
+                if (!temporary.renameTo(target)) {
+                    throw IllegalStateException("Cannot write $target")
+                }
+            }
+            marker.writeText(DATA_VERSION.toString())
+            return directory
+        }
+
+        /** Closes the process-wide engine and clears the test hook. Only for tests. */
+        fun resetForTesting() {
+            instanceForTesting = null
+            synchronized(this) {
+                processInstance?.store?.close()
+                processInstance = null
+            }
+        }
+    }
+}

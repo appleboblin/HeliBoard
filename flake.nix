@@ -24,12 +24,16 @@
       # AGP 9.1.1 asks for build-tools 36.0.0 by default; 37.0.0 matches
       # the platform.
       androidComposition = pkgs.androidenv.composeAndroidPackages {
-        platformVersions = [ "37" ];
+        # 36 and 37: the app compiles against 37, and the Robolectric tests and
+        # the emulator can use 36, which has a stable x86_64 system image.
+        platformVersions = [ "36" "37" ];
         buildToolsVersions = [ "36.0.0" "37.0.0" ];
         ndkVersions = [ "28.0.13004108" ];
         includeNDK = true;
-        includeEmulator = false;
-        includeSystemImages = false;
+        includeEmulator = true;
+        includeSystemImages = true;
+        systemImageTypes = [ "google_apis" ];
+        abiVersions = [ "x86_64" ];
         includeSources = false;
       };
 

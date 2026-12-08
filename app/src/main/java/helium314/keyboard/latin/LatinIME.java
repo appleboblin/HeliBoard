@@ -1350,6 +1350,16 @@ public class LatinIME extends InputMethodService implements
 
     @Override
     public void setSuggestions(final SuggestedWords suggestedWords) {
+        if (mInputLogic.isBopomofoActive()) {
+            if (!mInputLogic.isBopomofoStripSuggestions(suggestedWords)) return;
+            mInputLogic.setSuggestedWords(suggestedWords);
+            if (hasSuggestionStripView()) {
+                mSuggestionStripView.setSuggestions(suggestedWords,
+                        mRichImm.getCurrentSubtype().isRtlSubtype());
+            }
+            AccessibilityUtils.Companion.getInstance().setAutoCorrection(suggestedWords);
+            return;
+        }
         if (suggestedWords.isEmpty()) {
             // avoids showing clipboard suggestion when starting gesture typing
             // should be fine, as there will be another suggestion in a few ms
@@ -1401,6 +1411,7 @@ public class LatinIME extends InputMethodService implements
     // and there is a selection of text or it's the start of a line.
     @Override
     public void setNeutralSuggestionStrip() {
+        if (mInputLogic.isBopomofoActive()) return;
         final SettingsValues currentSettings = mSettings.getCurrent();
         if (tryShowClipboardSuggestion()) {
             // clipboard suggestion has been set

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Debug-only entry point for the Bopomofo test field, so the field can
+             be opened directly with adb without walking the settings screens. -->
+        <activity
+            android:name="helium314.keyboard.settings.BopomofoTestActivity"
+            android:theme="@style/platformActivityTheme"
+            android:windowSoftInputMode="adjustResize"
+            android:exported="true" />
+    </application>
+</manifest>
