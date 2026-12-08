@@ -3,6 +3,8 @@
 package helium314.keyboard.latin.utils
 
 import android.os.Build
+import android.view.inputmethod.InputMethodSubtype
+import android.view.inputmethod.InputMethodSubtype.InputMethodSubtypeBuilder
 import helium314.keyboard.latin.RichInputMethodManager
 
 /**
@@ -23,7 +25,7 @@ object SystemSubtypeSync {
         if (!RichInputMethodManager.isInitialized()) return
         try {
             val richImm = RichInputMethodManager.getInstance()
-            val subtypes = SubtypeSettings.getEnabledSubtypesWithoutLockFallback()
+            val subtypes = SubtypeSettings.getEnabledSubtypesWithoutLockFallback().map { forAndroid(it) }
             val imeId = richImm.inputMethodInfoOfThisIme.id
             val imm = richImm.inputMethodManager
             // Always pass the full list, so a removed language is removed from Android's list as well.
@@ -32,5 +34,28 @@ object SystemSubtypeSync {
         } catch (e: RuntimeException) {
             Log.w(TAG, "could not sync subtypes with Android", e)
         }
+    }
+
+    /**
+     * The subtype as Android should list it. Bopomofo gets its space-bar name (繁體注音) in Android's
+     * keyboard picker, while HeliBoard's settings keep the longer English name. The copy keeps the
+     * subtype ID, so Android's InputMethodSubtype.equals still matches HeliBoard's own subtype.
+     */
+    @Suppress("DEPRECATION") // InputMethodSubtype.locale, still the only way to copy the locale string
+    internal fun forAndroid(subtype: InputMethodSubtype): InputMethodSubtype {
+        if (subtype.mainLayoutName() != "bopomofo") return subtype
+        return InputMethodSubtypeBuilder()
+            .setSubtypeId(subtype.hashCode()) // hashCode() is the subtype ID when one is set
+            .setSubtypeNameResId(0) // Android uses the name override only without a name resource
+            .setSubtypeNameOverride(SubtypeLocaleUtils.getSubtypeLanguageDisplayName(subtype.locale()))
+            .setSubtypeIconResId(subtype.iconResId)
+            .setSubtypeLocale(subtype.locale)
+            .setLanguageTag(subtype.languageTag)
+            .setSubtypeMode(subtype.mode)
+            .setSubtypeExtraValue(subtype.extraValue)
+            .setIsAsciiCapable(subtype.isAsciiCapable)
+            .setIsAuxiliary(subtype.isAuxiliary)
+            .setOverridesImplicitlyEnabledSubtype(subtype.overridesImplicitlyEnabledSubtype())
+            .build()
     }
 }

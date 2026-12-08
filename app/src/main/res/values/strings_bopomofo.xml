@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 <resources>
-    <!-- %s is replaced with the locale display name, e.g. "Chinese (Taiwan)" -->
-    <string name="subtype_bopomofo">%s (Bopomofo)</string>
+    <!-- Name of the Bopomofo layout in the language settings and Android's keyboard picker.
+         A fixed name: it doesn't use the locale display name ("Chinese (Taiwan)"). -->
+    <string name="subtype_bopomofo" translatable="false">Chinese, Traditional - Zhuyin</string>
 </resources>

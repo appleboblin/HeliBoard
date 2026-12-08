@@ -21,6 +21,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
@@ -61,6 +62,25 @@ class SystemSubtypeSyncTest {
         assertEquals(listOf(en, bopomofo), registered?.second) // HeliBoard's order
         assertEquals(listOf(en.hashCode(), bopomofo.hashCode()), enabled?.second)
         assertEquals(registered?.first, enabled?.first)
+    }
+
+    @Test
+    fun bopomofoIsListedInAndroidAsItsSpaceBarName() {
+        SubtypeSettings.addEnabledSubtype(latinIME.prefs(), en)
+        SubtypeSettings.addEnabledSubtype(latinIME.prefs(), bopomofo)
+        shadow.clearSubtypeRecordings()
+
+        SystemSubtypeSync.sync()
+
+        val (enForAndroid, bopomofoForAndroid) = shadow.additionalSubtypes!!.second
+        assertSame(en, enForAndroid) // other languages go to Android unchanged
+        assertEquals("繁體注音", bopomofoForAndroid.nameOverride.toString())
+        assertEquals(0, bopomofoForAndroid.nameResId) // Android only shows the override without one
+        // same identity, so Android's switcher callback still matches HeliBoard's subtype
+        assertEquals(bopomofo.hashCode(), bopomofoForAndroid.hashCode())
+        assertEquals(bopomofo, bopomofoForAndroid)
+        assertEquals(bopomofo.extraValue, bopomofoForAndroid.extraValue)
+        assertEquals(bopomofo.languageTag, bopomofoForAndroid.languageTag)
     }
 
     @Test

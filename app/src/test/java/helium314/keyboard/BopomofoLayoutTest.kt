@@ -23,6 +23,7 @@ import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.settings.SettingsValues
 import helium314.keyboard.latin.utils.LayoutType
 import helium314.keyboard.latin.utils.POPUP_KEYS_LAYOUT
+import helium314.keyboard.latin.utils.SubtypeLocaleUtils.displayName
 import helium314.keyboard.latin.utils.SubtypeSettings
 import helium314.keyboard.latin.utils.mainLayoutNameOrQwerty
 import helium314.keyboard.latin.utils.prefs
@@ -101,6 +102,13 @@ class BopomofoLayoutTest {
         assertTrue(subtype.hasExtraValue(Constants.Subtype.ExtraValue.BUILT_IN_NUMBER_ROW))
         assertTrue(subtype.hasExtraValue(Constants.Subtype.ExtraValue.NO_SHIFT_KEY))
         assertFalse(bopomofoSubtype.isAsciiCapable)
+    }
+
+    @Test fun namesInSettingsAndOnSpaceBar() {
+        assertEquals("Chinese, Traditional - Zhuyin", bopomofoSubtype.displayName())
+        val subtype = RichInputMethodSubtype.get(bopomofoSubtype)
+        assertEquals("繁體注音", subtype.middleDisplayName)
+        assertEquals("繁體注音", subtype.fullDisplayName)
     }
 
     @Test fun lettersLayoutRows() {
