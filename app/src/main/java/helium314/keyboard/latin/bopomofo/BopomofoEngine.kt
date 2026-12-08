@@ -40,6 +40,10 @@ class BopomofoEngine private constructor(
         /**
          * Bump when the bundled data changes. The directory name includes it,
          * so an app update extracts the new files instead of reusing old ones.
+         *
+         * The files are generated from the `zhuyin-engine` submodule's `data/`
+         * at build time (see the CopyZhuyinAssets task in app/build.gradle.kts),
+         * so bump this together with any submodule pin that changes `data/`.
          */
         const val DATA_VERSION = 1
 
