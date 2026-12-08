@@ -37,9 +37,19 @@ object SystemSubtypeSync {
     }
 
     /**
+     * HeliBoard's own subtype for one that Android hands back (its switcher callback), so HeliBoard
+     * never keeps the renamed copy from [forAndroid]. That copy has no name resource, and HeliBoard's
+     * display-name cache would otherwise store a fallback name under the shared subtype ID.
+     */
+    fun fromAndroid(subtype: InputMethodSubtype): InputMethodSubtype =
+        SubtypeSettings.getEnabledSubtypesWithoutLockFallback().firstOrNull { it == subtype } ?: subtype
+
+    /**
      * The subtype as Android should list it. Bopomofo gets its space-bar name (繁體注音) in Android's
      * keyboard picker, while HeliBoard's settings keep the longer English name. The copy keeps the
      * subtype ID, so Android's InputMethodSubtype.equals still matches HeliBoard's own subtype.
+     * It copies only the fields HeliBoard sets today: a field added to the subtypes later (layout
+     * label, physical keyboard hint) has to be added here too.
      */
     @Suppress("DEPRECATION") // InputMethodSubtype.locale, still the only way to copy the locale string
     internal fun forAndroid(subtype: InputMethodSubtype): InputMethodSubtype {

@@ -177,7 +177,7 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
                 LANGUAGE_ON_SPACEBAR_TEXT_SHADOW_RADIUS_DISABLED);
         mLanguageOnSpacebarTextShadowColor = mainKeyboardViewAttr.getColor(
                 R.styleable.MainKeyboardView_languageOnSpacebarTextShadowColor, 0);
-        mLanguageOnSpacebarFinalAlpha = 0; // fork: fade the language name out fully, like Gboard
+        mLanguageOnSpacebarFinalAlpha = Color.alpha(mLanguageOnSpacebarTextColor);
         final int languageOnSpacebarFadeoutAnimatorResId = mainKeyboardViewAttr.getResourceId(
                 R.styleable.MainKeyboardView_languageOnSpacebarFadeoutAnimator, 0);
         final int altCodeKeyWhileTypingFadeoutAnimatorResId = mainKeyboardViewAttr.getResourceId(
@@ -282,6 +282,12 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
         invalidateKey(mSpaceKey);
     }
 
+    // fork: the language name fades out fully, like Gboard. A custom space-bar text (a setting)
+    // goes through the same fade and keeps upstream's dimmed end alpha, so it stays readable.
+    private int languageOnSpacebarEndAlpha() {
+        return Settings.getValues().mSpaceBarText.isEmpty() ? 0 : mLanguageOnSpacebarFinalAlpha;
+    }
+
     // fork: with Android's animations turned off, the fade-out animator jumps straight to its end and
     // the language name is never seen. Then fade it by hand, one step per frame, with the animator's
     // delay and duration: frame callbacks aren't affected by Android's animation scale.
@@ -296,7 +302,7 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
             final float done = duration <= 0 ? 1f
                     : Math.min(1f, (now - mLanguageOnSpacebarFadeStart) / (float) duration);
             final int from = Constants.Color.ALPHA_OPAQUE;
-            setLanguageOnSpacebarAnimAlpha(Math.round(from + (mLanguageOnSpacebarFinalAlpha - from) * done));
+            setLanguageOnSpacebarAnimAlpha(Math.round(from + (languageOnSpacebarEndAlpha() - from) * done));
             if (done < 1f) {
                 postOnAnimation(this);
             } else {
@@ -725,11 +731,12 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
                     postDelayed(mHideLanguageOnSpacebar, animator.getStartDelay());
                 } else {
                     mLanguageOnSpacebarHidePending = false;
+                    animator.setIntValues(Constants.Color.ALPHA_OPAQUE, languageOnSpacebarEndAlpha());
                     animator.start();
                 }
             } else {
                 if (!animator.isStarted() && !mLanguageOnSpacebarHidePending) {
-                    mLanguageOnSpacebarAnimAlpha = mLanguageOnSpacebarFinalAlpha;
+                    mLanguageOnSpacebarAnimAlpha = languageOnSpacebarEndAlpha();
                 }
             }
         }
@@ -843,6 +850,8 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
         if (keyboard == null) {
             return;
         }
+        // fork: fully faded out; return before the shared paint is changed (text scale, shadow)
+        if (mLanguageOnSpacebarAnimAlpha == 0) return;
         final int width = key.getWidth();
         final int height = key.getHeight();
         paint.setTextAlign(Align.CENTER);
@@ -857,7 +866,6 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
         }
         else
             spaceText = layoutLanguageOnSpacebar(paint, keyboard.mId.getSubtype(), width);
-        if (mLanguageOnSpacebarAnimAlpha == 0) return; // fork: faded out, don't leave a text shadow
         paint.setTypeface(KeyboardTypeface.resolve(spaceText, Typeface.DEFAULT));
         // Draw language text with shadow
         final float descent = paint.descent();
