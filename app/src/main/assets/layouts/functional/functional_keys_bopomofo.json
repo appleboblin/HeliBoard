@@ -19,7 +19,6 @@
         "main": { "label": "。" },
         "relevant": [
           { "label": "!autoColumnOrder!7" },
-          { "label": "!hasLabels!" },
           { "label": "!" }, { "label": "." }, { "label": "?" }, { "label": "、" },
           { "label": "「" }, { "label": "」" },
           { "label": "……" }, { "label": "『" }, { "label": "』" }, { "label": ":" },
