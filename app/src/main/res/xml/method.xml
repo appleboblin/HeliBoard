@@ -1198,6 +1198,15 @@
         android:isAsciiCapable="true"
     />
     <subtype android:icon="@drawable/ic_ime_switcher"
+        android:label="@string/subtype_bopomofo"
+        android:subtypeId="0x6a7b0f04"
+        android:imeSubtypeLocale="zh_TW"
+        android:languageTag="zh-TW"
+        android:imeSubtypeMode="keyboard"
+        android:imeSubtypeExtraValue="KeyboardLayoutSet=MAIN:bopomofo|SYMBOLS:bopomofo_symbols|MORE_SYMBOLS:bopomofo_symbols_shift|FUNCTIONAL:functional_keys_bopomofo,BuiltInNumberRow,NoShiftKey,PopupOrder=layout:true,HintOrder=layout:true,EmojiCapable"
+        android:isAsciiCapable="false"
+    />
+    <subtype android:icon="@drawable/ic_ime_switcher"
         android:label="@string/subtype_no_language"
         android:subtypeId="0xa239ebad"
         android:imeSubtypeLocale="zz"

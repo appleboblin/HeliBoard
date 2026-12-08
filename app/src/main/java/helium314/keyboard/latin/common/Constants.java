@@ -95,6 +95,9 @@ public final class Constants {
             /** Overrides the general "localized number row" setting */
             public static final String LOCALIZED_NUMBER_ROW = "LocalizedNumberRow";
 
+            /** Indicates that the layout has its own number / Zhuyin row, so no number row is added */
+            public static final String BUILT_IN_NUMBER_ROW = "BuiltInNumberRow";
+
             private ExtraValue() {
                 // This utility class is not publicly instantiable.
             }

@@ -1,0 +1,40 @@
+[
+// SPDX-License-Identifier: GPL-3.0-only
+// Bopomofo (Da Qian) symbols page, ported from the FUTO layouts/Chinese/zh_bopomofo_symbols.yaml
+// The shift key is part of this layout so it sits in the third row like in FUTO.
+  [
+    { "label": "1" },
+    { "label": "2" },
+    { "label": "3" },
+    { "label": "4" },
+    { "label": "5" },
+    { "label": "6" },
+    { "label": "7" },
+    { "label": "8" },
+    { "label": "9" },
+    { "label": "0" }
+  ],
+  [
+    { "label": "@" },
+    { "label": "#" },
+    { "label": "$" },
+    { "label": "_" },
+    { "label": "&" },
+    { "label": "-", "popup": { "relevant": [{ "label": "–" }, { "label": "—" }, { "label": "·" }] } },
+    { "label": "+" },
+    { "label": "(" },
+    { "label": ")" },
+    { "label": "/" }
+  ],
+  [
+    { "label": "!icon/shift_key|!code/key_shift", "type": "function" },
+    { "label": "、" },
+    { "label": "“" },
+    { "label": "”" },
+    { "label": ":" },
+    { "label": ";" },
+    { "label": "!" },
+    { "label": "?" },
+    { "label": "delete", "type": "function" }
+  ]
+]

@@ -1,0 +1,54 @@
+[
+// SPDX-License-Identifier: GPL-3.0-only
+// Bopomofo (Da Qian) layout, ported from the FUTO layouts/Chinese/zh_bopomofo.yaml
+// The Zhuyin top row is always shown; the number-row setting must not add another row.
+// Every key types its Zhuyin symbol; popup keys type the literal Latin key and its shifted form.
+  [
+    { "label": "ㄅ", "popup": { "main": { "label": "1" }, "relevant": [{ "label": "!" }] }, "labelFlags": 65536 },
+    { "label": "ㄉ", "popup": { "main": { "label": "2" }, "relevant": [{ "label": "@" }] }, "labelFlags": 65536 },
+    { "label": "ˇ", "popup": { "main": { "label": "3" }, "relevant": [{ "label": "#" }] }, "labelFlags": 65536 },
+    { "label": "ˋ", "popup": { "main": { "label": "4" }, "relevant": [{ "label": "$" }] }, "labelFlags": 65536 },
+    { "label": "ㄓ", "popup": { "main": { "label": "5" }, "relevant": [{ "label": "%" }] }, "labelFlags": 65536 },
+    { "label": "ˊ", "popup": { "main": { "label": "6" }, "relevant": [{ "label": "^" }] }, "labelFlags": 65536 },
+    { "label": "˙", "popup": { "main": { "label": "7" }, "relevant": [{ "label": "&" }] }, "labelFlags": 65536 },
+    { "label": "ㄚ", "popup": { "main": { "label": "8" }, "relevant": [{ "label": "*" }] }, "labelFlags": 65536 },
+    { "label": "ㄞ", "popup": { "main": { "label": "9" }, "relevant": [{ "label": "(" }] }, "labelFlags": 65536 },
+    { "label": "ㄢ", "popup": { "main": { "label": "0" }, "relevant": [{ "label": ")" }] }, "labelFlags": 65536 }
+  ],
+  [
+    { "label": "ㄆ", "popup": { "main": { "label": "q" }, "relevant": [{ "label": "Q" }] }, "labelFlags": 65536 },
+    { "label": "ㄊ", "popup": { "main": { "label": "w" }, "relevant": [{ "label": "W" }] }, "labelFlags": 65536 },
+    { "label": "ㄍ", "popup": { "main": { "label": "e" }, "relevant": [{ "label": "E" }] }, "labelFlags": 65536 },
+    { "label": "ㄐ", "popup": { "main": { "label": "r" }, "relevant": [{ "label": "R" }] }, "labelFlags": 65536 },
+    { "label": "ㄔ", "popup": { "main": { "label": "t" }, "relevant": [{ "label": "T" }] }, "labelFlags": 65536 },
+    { "label": "ㄗ", "popup": { "main": { "label": "y" }, "relevant": [{ "label": "Y" }] }, "labelFlags": 65536 },
+    { "label": "ㄧ", "popup": { "main": { "label": "u" }, "relevant": [{ "label": "U" }] }, "labelFlags": 65536 },
+    { "label": "ㄛ", "popup": { "main": { "label": "i" }, "relevant": [{ "label": "I" }] }, "labelFlags": 65536 },
+    { "label": "ㄟ", "popup": { "main": { "label": "o" }, "relevant": [{ "label": "O" }] }, "labelFlags": 65536 },
+    { "label": "ㄣ", "popup": { "main": { "label": "p" }, "relevant": [{ "label": "P" }] }, "labelFlags": 65536 }
+  ],
+  [
+    { "label": "ㄇ", "popup": { "main": { "label": "a" }, "relevant": [{ "label": "A" }] }, "labelFlags": 65536 },
+    { "label": "ㄋ", "popup": { "main": { "label": "s" }, "relevant": [{ "label": "S" }] }, "labelFlags": 65536 },
+    { "label": "ㄎ", "popup": { "main": { "label": "d" }, "relevant": [{ "label": "D" }] }, "labelFlags": 65536 },
+    { "label": "ㄑ", "popup": { "main": { "label": "f" }, "relevant": [{ "label": "F" }] }, "labelFlags": 65536 },
+    { "label": "ㄕ", "popup": { "main": { "label": "g" }, "relevant": [{ "label": "G" }] }, "labelFlags": 65536 },
+    { "label": "ㄘ", "popup": { "main": { "label": "h" }, "relevant": [{ "label": "H" }] }, "labelFlags": 65536 },
+    { "label": "ㄨ", "popup": { "main": { "label": "j" }, "relevant": [{ "label": "J" }] }, "labelFlags": 65536 },
+    { "label": "ㄜ", "popup": { "main": { "label": "k" }, "relevant": [{ "label": "K" }] }, "labelFlags": 65536 },
+    { "label": "ㄠ", "popup": { "main": { "label": "l" }, "relevant": [{ "label": "L" }] }, "labelFlags": 65536 },
+    { "label": "ㄤ", "popup": { "main": { "label": ";" }, "relevant": [{ "label": ":" }] }, "labelFlags": 65536 }
+  ],
+  [
+    { "label": "ㄈ", "popup": { "main": { "label": "z" }, "relevant": [{ "label": "Z" }] }, "labelFlags": 65536 },
+    { "label": "ㄌ", "popup": { "main": { "label": "x" }, "relevant": [{ "label": "X" }] }, "labelFlags": 65536 },
+    { "label": "ㄏ", "popup": { "main": { "label": "c" }, "relevant": [{ "label": "C" }] }, "labelFlags": 65536 },
+    { "label": "ㄒ", "popup": { "main": { "label": "v" }, "relevant": [{ "label": "V" }] }, "labelFlags": 65536 },
+    { "label": "ㄖ", "popup": { "main": { "label": "b" }, "relevant": [{ "label": "B" }] }, "labelFlags": 65536 },
+    { "label": "ㄙ", "popup": { "main": { "label": "n" }, "relevant": [{ "label": "N" }] }, "labelFlags": 65536 },
+    { "label": "ㄩ", "popup": { "main": { "label": "m" }, "relevant": [{ "label": "M" }] }, "labelFlags": 65536 },
+    { "label": "ㄝ", "popup": { "main": { "label": "," }, "relevant": [{ "label": "<" }] }, "labelFlags": 65536 },
+    { "label": "ㄡ", "popup": { "main": { "label": "." }, "relevant": [{ "label": ">" }] }, "labelFlags": 65536 },
+    { "label": "ㄥ", "popup": { "main": { "label": "/" }, "relevant": [{ "label": "?" }] }, "labelFlags": 65536 }
+  ]
+]
