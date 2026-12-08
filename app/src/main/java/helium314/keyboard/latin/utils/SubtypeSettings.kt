@@ -33,6 +33,10 @@ object SubtypeSettings {
         else enabled + SettingsSubtype.fallbackSubtype.toAdditionalSubtype()
     }
 
+    /** @return the enabled subtypes without the lock screen fallback that [getEnabledSubtypes] adds
+     *  for HeliBoard's own switching. Android's subtype list must not get that fallback. */
+    fun getEnabledSubtypesWithoutLockFallback(): List<InputMethodSubtype> = enabledSubtypes
+
     fun isEnabled(subtype: InputMethodSubtype?): Boolean = subtype in enabledSubtypes || subtype in getDefaultEnabledSubtypes()
 
     fun getAllAvailableSubtypes(): List<InputMethodSubtype> =

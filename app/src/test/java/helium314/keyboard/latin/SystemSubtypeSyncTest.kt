@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package helium314.keyboard.latin
 
+import android.app.KeyguardManager
+import android.view.inputmethod.EditorInfo
 import helium314.keyboard.ShadowInputMethodManager2
 import helium314.keyboard.latin.common.LocaleUtils.constructLocale
 import helium314.keyboard.latin.settings.Settings
+import helium314.keyboard.latin.settings.SettingsSubtype
 import helium314.keyboard.latin.utils.SubtypeSettings
 import helium314.keyboard.latin.utils.SystemSubtypeSync
 import helium314.keyboard.latin.utils.mainLayoutNameOrQwerty
@@ -58,6 +61,30 @@ class SystemSubtypeSyncTest {
         assertEquals(listOf(en, bopomofo), registered?.second) // HeliBoard's order
         assertEquals(listOf(en.hashCode(), bopomofo.hashCode()), enabled?.second)
         assertEquals(registered?.first, enabled?.first)
+    }
+
+    @Test
+    fun syncLeavesOutTheLockScreenFallbackSubtype() {
+        // A process started while the lock screen is showing adds a fallback subtype for HeliBoard's
+        // own switching. Android's list must not get it, or it stays there after the first unlock.
+        shadowOf(latinIME.getSystemService(KeyguardManager::class.java)).setIsDeviceLocked(true)
+        Settings.getInstance().loadSettings(
+            latinIME,
+            Locale.US,
+            InputAttributes(EditorInfo(), false, latinIME.packageName)
+        )
+        assertTrue(Settings.getValues().mIsLocked)
+        SubtypeSettings.addEnabledSubtype(latinIME.prefs(), en)
+        shadow.clearSubtypeRecordings()
+        val fallback = SettingsSubtype.fallbackSubtype.toAdditionalSubtype()
+        assertTrue(fallback in SubtypeSettings.getEnabledSubtypes()) // the lock screen path is active
+
+        SystemSubtypeSync.sync()
+
+        assertTrue(fallback !in shadow.additionalSubtypes?.second.orEmpty())
+        assertTrue(fallback.hashCode() !in shadow.explicitHashCodes?.second.orEmpty())
+        assertEquals(listOf(en), shadow.additionalSubtypes?.second)
+        assertEquals(listOf(en.hashCode()), shadow.explicitHashCodes?.second)
     }
 
     @Test

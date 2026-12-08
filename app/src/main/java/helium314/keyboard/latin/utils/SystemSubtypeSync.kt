@@ -15,14 +15,15 @@ import helium314.keyboard.latin.RichInputMethodManager
 object SystemSubtypeSync {
     private val TAG = SystemSubtypeSync::class.simpleName
 
-    /** Does nothing below Android 14, where subtypes can only be declared in XML. */
+    /** Does nothing below Android 14: setExplicitlyEnabledInputMethodSubtypes is Android 14+, and
+     *  without it Android doesn't enable subtypes registered with setAdditionalInputMethodSubtypes. */
     @Suppress("DEPRECATION") // the only API that adds subtypes at runtime, and the one checked on Android 17
     fun sync() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
         if (!RichInputMethodManager.isInitialized()) return
         try {
             val richImm = RichInputMethodManager.getInstance()
-            val subtypes = SubtypeSettings.getEnabledSubtypes()
+            val subtypes = SubtypeSettings.getEnabledSubtypesWithoutLockFallback()
             val imeId = richImm.inputMethodInfoOfThisIme.id
             val imm = richImm.inputMethodManager
             // Always pass the full list, so a removed language is removed from Android's list as well.
