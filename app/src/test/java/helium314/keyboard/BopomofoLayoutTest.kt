@@ -201,6 +201,9 @@ class BopomofoLayoutTest {
         assertEquals(listOf("-", "_"), row[4].mPopupKeys?.map { it.mLabel })
         assertEquals(KeyCode.DELETE, row[5].mCode)
         assertEquals(Constants.CODE_ENTER, row[6].mCode)
+        // long-press Enter's first key commits the raw reading (Shift+Enter)
+        assertEquals("注音", row[6].mPopupKeys?.first()?.mLabel)
+        assertEquals(KeyCode.SHIFT_ENTER, row[6].mPopupKeys?.first()?.mCode)
     }
 
     @Test fun commaKeyPopupMatchesGboard() {

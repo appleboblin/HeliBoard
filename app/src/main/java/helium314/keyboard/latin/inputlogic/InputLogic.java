@@ -46,6 +46,7 @@ import helium314.keyboard.latin.NgramContext;
 import helium314.keyboard.latin.RichInputConnection;
 import helium314.keyboard.latin.SingleDictionaryFacilitator;
 import helium314.keyboard.latin.WordComposer;
+import helium314.keyboard.latin.bopomofo.BopomofoController;
 import helium314.keyboard.latin.common.Constants;
 import helium314.keyboard.latin.common.InputPointers;
 import helium314.keyboard.latin.common.StringUtils;
@@ -113,6 +114,7 @@ public final class InputLogic {
     // This has package visibility so it can be accessed from InputLogicHandler.
     /* package */ final WordComposer mWordComposer;
     public final RichInputConnection mConnection;
+    private final BopomofoController mBopomofoController;
     private final RecapitalizeStatus mRecapitalizeStatus = new RecapitalizeStatus();
 
     private int mDeleteCount;
@@ -146,6 +148,7 @@ public final class InputLogic {
         mSuggestionStripViewAccessor = suggestionStripViewAccessor;
         mWordComposer = new WordComposer();
         mConnection = new RichInputConnection(latinIME);
+        mBopomofoController = new BopomofoController(latinIME, mConnection, suggestionStripViewAccessor);
         mInputLogicHandler = new InputLogicHandler(mLatinIME.mHandler, this);
         mSuggest = new Suggest(dictionaryFacilitator);
         mDictionaryFacilitator = dictionaryFacilitator;
@@ -181,6 +184,7 @@ public final class InputLogic {
         mInputLogicHandler.reset();
         mConnection.requestCursorUpdates(true, true);
         setInlineEmojiSearchAction(false);
+        mBopomofoController.startInput(settingsValues);
     }
 
     /**
@@ -214,6 +218,7 @@ public final class InputLogic {
      * Clean up the input logic after input is finished.
      */
     public void finishInput() {
+        mBopomofoController.finishInput();
         if (mWordComposer.isComposingWord()) {
             mConnection.finishComposingText();
             StatsUtils.onWordCommitUserTyped(mWordComposer.getTypedWord(), mWordComposer.isBatchMode());
@@ -235,6 +240,9 @@ public final class InputLogic {
      */
     public InputTransaction onTextInput(SettingsValues settingsValues, Event event, CapsMode keyboardCapsMode, LatinIME.UIHandler handler) {
         String rawText = event.getTextToCommit().toString();
+        if (mBopomofoController.isActive()) {
+            mBopomofoController.finishBeforeLiteral();
+        }
         InputTransaction inputTransaction = new InputTransaction(settingsValues, event,
                 SystemClock.uptimeMillis(), mSpaceState,
                 getActualCapsMode(settingsValues, keyboardCapsMode));
@@ -283,6 +291,15 @@ public final class InputLogic {
     // interface
     public InputTransaction onPickSuggestionManually(SettingsValues settingsValues, SuggestedWordInfo suggestionInfo,
             CapsMode keyboardCapsMode, LatinIME.UIHandler handler) {
+        if (mBopomofoController.isActive()) {
+            Event event = Event.createSuggestionPickedEvent(suggestionInfo);
+            InputTransaction inputTransaction = new InputTransaction(settingsValues, event,
+                    SystemClock.uptimeMillis(), mSpaceState, keyboardCapsMode);
+            mBopomofoController.pickSuggestion(suggestionInfo);
+            inputTransaction.setDidAffectContents();
+            inputTransaction.requireShiftUpdate(InputTransaction.SHIFT_UPDATE_NOW);
+            return inputTransaction;
+        }
         if (isInlineEmojiSearchAction()) {
             deleteTextReplacedByEmoji();
         }
@@ -390,6 +407,10 @@ public final class InputLogic {
      */
     public boolean onUpdateSelection(int oldSelStart, int oldSelEnd, int newSelStart,
              int newSelEnd, int composingSpanStart, int composingSpanEnd, SettingsValues settingsValues) {
+        if (mBopomofoController.isActive()) {
+            return mBopomofoController.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart,
+                    newSelEnd, composingSpanStart, composingSpanEnd);
+        }
         boolean expectCursorMove = mightBeExpectedCursorMove(); // reset the timer
         if (mConnection.isBelatedExpectedUpdate(oldSelStart, newSelStart, oldSelEnd, newSelEnd, composingSpanStart, composingSpanEnd)) {
             // return whether we expect a user-initiated explicit cursor move (i.e. not as result of other input, but e.g. space swipe)
@@ -478,6 +499,15 @@ public final class InputLogic {
     public InputTransaction onCodeInput(SettingsValues settingsValues, @NonNull Event event,
             CapsMode keyboardCapsMode, LatinIME.UIHandler handler) {
         mJustRevertedACommit = false;
+
+        if (mBopomofoController.isActive() && mBopomofoController.handleCodeInput(event)) {
+            InputTransaction inputTransaction = new InputTransaction(settingsValues, event,
+                    SystemClock.uptimeMillis(), mSpaceState,
+                    getActualCapsMode(settingsValues, keyboardCapsMode));
+            inputTransaction.setDidAffectContents();
+            inputTransaction.requireShiftUpdate(InputTransaction.SHIFT_UPDATE_NOW);
+            return inputTransaction;
+        }
 
         if (GestureDataGatheringKt.useBackgroundGathering && mConnection.hasSelection())
             BackgroundGatheringCache.INSTANCE.onEditSelection(mConnection.getSelectedText(0), mConnection.getTextBeforeCursor(40, 0), mConnection.getTextAfterCursor(40, 0));
@@ -624,6 +654,10 @@ public final class InputLogic {
     // TODO: on the long term, this method should become private, but it will be difficult.
     // Especially, how do we deal with InputMethodService.onDisplayCompletions?
     public void setSuggestedWords(final SuggestedWords suggestedWords) {
+        if (mBopomofoController.isActive()
+                && !mBopomofoController.ownsStripSuggestions(suggestedWords)) {
+            return;
+        }
         if (!suggestedWords.isEmpty()) {
             final SuggestedWordInfo suggestedWordInfo;
             if (suggestedWords.getWillAutoCorrect()) {
@@ -644,6 +678,16 @@ public final class InputLogic {
             final CharSequence textWithUnderline = getTextWithUnderline(mWordComposer.getTypedWord());
             setComposingTextInternal(textWithUnderline, 1);
         }
+    }
+
+    /** Whether the Bopomofo controller currently owns input for this subtype. */
+    public boolean isBopomofoActive() {
+        return mBopomofoController.isActive();
+    }
+
+    /** Whether these are the controller's own strip suggestions, not dictionary ones. */
+    public boolean isBopomofoStripSuggestions(final SuggestedWords suggestedWords) {
+        return mBopomofoController.ownsStripSuggestions(suggestedWords);
     }
 
     /**
@@ -1562,7 +1606,10 @@ public final class InputLogic {
             final InputTransaction inputTransaction) {
         // Check the setting, the typed character and the countdown. If any of the conditions is
         // not fulfilled, return false.
+        // Bopomofo: two spaces stay two spaces. An English ". " never belongs in Chinese text,
+        // and 。 is on the punctuation keys.
         if (!inputTransaction.getSettingsValues().mUseDoubleSpacePeriod
+                || isBopomofoActive()
                 || Constants.CODE_SPACE != event.getCodePoint()
                 || !isDoubleSpacePeriodCountdownActive(inputTransaction)) {
             return false;
@@ -1703,6 +1750,7 @@ public final class InputLogic {
     }
 
     public void performUpdateSuggestionStripSync(SettingsValues settingsValues, InputStyle inputStyle) {
+        if (mBopomofoController.isActive()) return;
         long startTimeMillis = 0;
         if (DebugFlags.DEBUG_ENABLED) {
             startTimeMillis = SystemClock.elapsedRealtime();
@@ -1770,6 +1818,13 @@ public final class InputLogic {
      * @param settingsValues the current values of the settings.
      */
     public void restartSuggestionsOnWordTouchedByCursor(SettingsValues settingsValues) {
+        if (mBopomofoController.isActive()) {
+            // Bopomofo composes its own reading. Resuming suggestions here would put a composing
+            // region on the word at the cursor (a dictionary load after the subtype switch, a
+            // cursor move, a field start), and the first reading key would then replace that
+            // word instead of composing after it.
+            return;
+        }
         // HACK: We may want to special-case some apps that exhibit bad behavior in case of
         // recorrection. This is a temporary, stopgap measure that will be removed later.
         // TODO: remove this.

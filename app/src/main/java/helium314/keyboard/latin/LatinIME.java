@@ -1350,6 +1350,25 @@ public class LatinIME extends InputMethodService implements
 
     @Override
     public void setSuggestions(final SuggestedWords suggestedWords) {
+        if (mInputLogic.isBopomofoActive()) {
+            if (!mInputLogic.isBopomofoStripSuggestions(suggestedWords)) return;
+            mInputLogic.setSuggestedWords(suggestedWords);
+            if (hasSuggestionStripView()) {
+                final boolean toolbarKeysOnly = mSettings.getCurrent().mToolbarMode == ToolbarMode.TOOLBAR_KEYS;
+                // "Toolbar keys only" has no expand key of its own. While the candidates or next
+                // words hide its toolbar, show the expand key so the user can get the toolbar back.
+                mSuggestionStripView.setSuggestions(suggestedWords,
+                        mRichImm.getCurrentSubtype().isRtlSubtype(),
+                        toolbarKeysOnly && !suggestedWords.isEmpty());
+                // Bopomofo candidates are how a reading becomes text, so a toolbar opened by
+                // "Auto show toolbar" must not cover them, whatever the suggestion settings are.
+                if (!suggestedWords.isEmpty()) mSuggestionStripView.setToolbarVisibility(false);
+                // Once the controller has nothing to show, "Toolbar keys only" gets its toolbar back.
+                else if (toolbarKeysOnly) mSuggestionStripView.setToolbarVisibility(true);
+            }
+            AccessibilityUtils.Companion.getInstance().setAutoCorrection(suggestedWords);
+            return;
+        }
         if (suggestedWords.isEmpty()) {
             // avoids showing clipboard suggestion when starting gesture typing
             // should be fine, as there will be another suggestion in a few ms
@@ -1401,6 +1420,7 @@ public class LatinIME extends InputMethodService implements
     // and there is a selection of text or it's the start of a line.
     @Override
     public void setNeutralSuggestionStrip() {
+        if (mInputLogic.isBopomofoActive()) return;
         final SettingsValues currentSettings = mSettings.getCurrent();
         if (tryShowClipboardSuggestion()) {
             // clipboard suggestion has been set

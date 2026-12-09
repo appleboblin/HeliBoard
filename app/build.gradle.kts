@@ -1,5 +1,43 @@
 import com.android.build.api.variant.ApplicationVariant
 
+/**
+ * Copies the Zhuyin data from the `zhuyin-engine` submodule into the app's
+ * assets at build time. The tables are ~12 MB; keeping one copy in the engine
+ * and generating `assets/zhuyin/` from it avoids committing them twice and
+ * keeps the app's copy from drifting when the submodule is bumped. The engine
+ * checkout is already required by `includeBuild` in `settings.gradle`.
+ */
+abstract class CopyZhuyinAssets : DefaultTask() {
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val dataDirectory: DirectoryProperty
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val licenseFile: RegularFileProperty
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val noticeFile: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val outputDirectory: DirectoryProperty
+
+    @TaskAction
+    fun copyAssets() {
+        val target = outputDirectory.get().asFile.resolve("zhuyin")
+        target.deleteRecursively()
+        target.mkdirs()
+        // Every file in the engine's data/ is shipped: the two tables and the
+        // data licences. The engine's LICENSE and NOTICE follow as well.
+        dataDirectory.get().asFile.listFiles().orEmpty().forEach { source ->
+            source.copyTo(File(target, source.name), overwrite = true)
+        }
+        licenseFile.get().asFile.copyTo(File(target, "ZHUYIN_ENGINE_LICENSE.txt"), overwrite = true)
+        noticeFile.get().asFile.copyTo(File(target, "NOTICE"), overwrite = true)
+    }
+}
+
 plugins {
     id("com.android.application")
     kotlin("plugin.serialization") version "2.4.0"
@@ -34,6 +72,7 @@ android {
             isShrinkResources = false
             isDebuggable = false
             isJniDebuggable = false
+            matchingFallbacks += listOf("release")
         }
         debug {
             // "normal" debug has minify for smaller APK to fit the GitHub 25 MB limit when zipped
@@ -45,6 +84,7 @@ android {
         create("runTests") { // build variant for running tests on CI that skips tests known to fail
             isMinifyEnabled = false
             isJniDebuggable = false
+            matchingFallbacks += listOf("debug")
         }
         create("debugNoMinify") { // for faster builds in IDE
             isDebuggable = true
@@ -52,6 +92,7 @@ android {
             isJniDebuggable = false
             signingConfig = signingConfigs.getByName("debug")
             applicationIdSuffix = ".debug"
+            matchingFallbacks += listOf("debug")
             //isDefault = true // would be nice as default, but breaks unit test handling in Android Studio
         }
 
@@ -115,7 +156,22 @@ android {
     }
 }
 
+androidComponents.onVariants { variant ->
+    val copyZhuyinAssets = tasks.register<CopyZhuyinAssets>(
+        "generate${variant.name.replaceFirstChar { it.uppercase() }}ZhuyinAssets"
+    ) {
+        dataDirectory.set(rootProject.layout.projectDirectory.dir("zhuyin-engine/data"))
+        licenseFile.set(rootProject.layout.projectDirectory.file("zhuyin-engine/LICENSE"))
+        noticeFile.set(rootProject.layout.projectDirectory.file("zhuyin-engine/NOTICE"))
+        outputDirectory.set(layout.buildDirectory.dir("generated/zhuyinAssets/${variant.name}"))
+    }
+    variant.sources.assets?.addGeneratedSourceDirectory(copyZhuyinAssets, CopyZhuyinAssets::outputDirectory)
+}
+
 dependencies {
+    // Zhuyin engine, built from the zhuyin-engine git submodule (see settings.gradle).
+    implementation("io.github.appleboblin.zhuyin:android")
+
     // androidx
     implementation("androidx.core:core-ktx:1.17.0") // 1.18.0 requires minSdk 23
     implementation("androidx.recyclerview:recyclerview:1.4.0")
