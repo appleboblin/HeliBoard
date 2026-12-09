@@ -2,7 +2,7 @@
 
 This is the owner's fork of [HeliBoard](https://github.com/HeliBorg/HeliBoard). The goal is one keyboard app for English and Zhuyin, with the Zhuyin engine from `appleboblin/zhuyin-engine` (`~/github/zhuyin-engine`).
 
-The plan, its phases and the issues for each phase live in the owner's planning repo, `~/github/futo-bopomofo`: read `docs/heliboard/PLAN.md` there before design work. Day-to-day bugs and tasks for the keyboard are issues in this repo.
+The plan, its phases and the issues for each phase live in the owner's planning repo, `appleboblin/zhuyin-keyboard` (`~/github/zhuyin-keyboard`): read `docs/heliboard/PLAN.md` there before design work. Day-to-day bugs and tasks for the keyboard are issues in this repo.
 
 ## Upstream
 
