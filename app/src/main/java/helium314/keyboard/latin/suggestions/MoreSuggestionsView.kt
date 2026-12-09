@@ -115,14 +115,14 @@ class MoreSuggestionsView @JvmOverloads constructor(
 
     internal fun show(
         suggestedWords: SuggestedWords, fromIndex: Int, container: View,
-        layoutHelper: SuggestionStripLayoutHelper, parentView: View
+        layoutHelper: SuggestionStripLayoutHelper, parentView: View, inReadingOrder: Boolean = false
     ): Boolean {
         val maxWidth = parentView.width - container.paddingLeft - container.paddingRight
         val parentKeyboard = mainKeyboardView.keyboard ?: return false
         val keyboard = moreSuggestionsBuilder.layout(
             suggestedWords, fromIndex, maxWidth,
             (maxWidth * layoutHelper.mMinMoreSuggestionsWidth).toInt(),
-            layoutHelper.maxMoreSuggestionsRow, parentKeyboard
+            layoutHelper.maxMoreSuggestionsRow, parentKeyboard, inReadingOrder
         ).build()
         setKeyboard(keyboard)
         container.measure(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)

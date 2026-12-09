@@ -37,6 +37,8 @@ public final class MoreSuggestions extends Keyboard {
         private final int[] mNumColumnsInRow = new int[SuggestedWords.MAX_SUGGESTIONS];
         private static final int MAX_COLUMNS_IN_ROW = 3;
         private int mNumRows;
+        // Bopomofo's list reads left to right in each row, like its strip.
+        private boolean mInReadingOrder;
         public Drawable mDivider;
         public int mDividerWidth;
 
@@ -126,6 +128,7 @@ public final class MoreSuggestions extends Keyboard {
 
         public int getColumnNumber(final int index) {
             final int columnOrder = mColumnOrders[index];
+            if (mInReadingOrder) return columnOrder;
             final int numColumn = getNumColumnInRow(index);
             return COLUMN_ORDER_TO_NUMBER[numColumn - 1][columnOrder];
         }
@@ -178,7 +181,8 @@ public final class MoreSuggestions extends Keyboard {
 
         public Builder layout(final SuggestedWords suggestedWords, final int fromIndex,
                 final int maxWidth, final int minWidth, final int maxRow,
-                final Keyboard parentKeyboard) {
+                final Keyboard parentKeyboard, final boolean inReadingOrder) {
+            mParams.mInReadingOrder = inReadingOrder;
             final int xmlId = R.xml.kbd_suggestions_pane_template;
             mParams.mId = parentKeyboard.mId;
             readAttributes(xmlId);

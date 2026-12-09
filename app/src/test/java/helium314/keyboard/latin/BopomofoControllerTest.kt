@@ -620,4 +620,37 @@ class BopomofoControllerTest {
         strip.setSuggestions(list, false, true)
         assertEquals(listOf("one", "two", "three"), stripWords(strip))
     }
+
+    @Test fun theMoreCandidatesPopupReadsLeftToRight() {
+        BopomofoEngine.instanceForTesting = BopomofoEngine.forTesting(
+            FakeLexicon(readings = mapOf("ㄋㄧˇ" to listOf("你", "妳", "擬", "旎", "薿", "伱"))),
+            InMemoryUserDictionaryStore()
+        )
+        val strip = realStrip()
+        // a phone-width strip, so the popup lays the three out in one row as on the phone
+        strip.measure(
+            View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        )
+        strip.layout(0, 0, 1080, strip.measuredHeight)
+        startBopomofo()
+        type("ㄋㄧˇ")
+        assertEquals(listOf("你", "妳", "擬"), stripWords(strip))
+
+        val list = strip.findViewById<android.view.ViewGroup>(R.id.suggestions_strip)
+        (0 until list.childCount).map { list.getChildAt(it) }
+            .filterIsInstance<android.widget.TextView>()
+            .first { it.text.isNotEmpty() }
+            .performLongClick()
+        idle()
+
+        assertTrue(strip.isShowingMoreSuggestionPanel)
+        val popup = SuggestionStripView::class.java.getDeclaredField("moreSuggestionsView")
+            .apply { isAccessible = true }.get(strip) as helium314.keyboard.keyboard.KeyboardView
+        val keys = popup.keyboard!!.sortedKeys.filter { !it.label.isNullOrEmpty() }
+        assertEquals(1, keys.map { it.y }.distinct().size, "the three share one row")
+        val row = keys.sortedBy { it.x }.map { it.label }
+        // the 4th, 5th and 6th candidates, most likely on the left
+        assertEquals(listOf("旎", "薿", "伱"), row)
+    }
 }

@@ -440,7 +440,8 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             return false
         }
         if (!moreSuggestionsView.show(
-                suggestedWords, startIndexOfMoreSuggestions, moreSuggestionsContainer, layoutHelper, this
+                suggestedWords, startIndexOfMoreSuggestions, moreSuggestionsContainer, layoutHelper, this,
+                bopomofoList
         ))
             return false
         for (i in 0..<startIndexOfMoreSuggestions) {
@@ -479,7 +480,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             suggestedWords.typedWordInfo, suggestedWords.typedWordValid, suggestedWords.willAutoCorrect,
             suggestedWords.isObsoleteSuggestions, suggestedWords.inputStyle, suggestedWords.sequenceNumber
         )
-        setSuggestions(newSuggestedWords, direction != 1)
+        setSuggestions(newSuggestedWords, direction != 1, bopomofoList)
         suggestionsStrip.isVisible = true
 
         // Show the toolbar if no suggestions are left and the "Auto show toolbar" setting is enabled
