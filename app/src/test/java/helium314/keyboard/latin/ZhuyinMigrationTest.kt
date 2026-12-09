@@ -64,6 +64,10 @@ class ZhuyinMigrationTest {
     fun migrationKeepsTheEnabledSubtypeTheLearnedWordsAndTheSavedChoices() {
         oldDatabase.writeDatabase("learned words")
         oldDatabase.wal().writeText("uncheckpointed")
+        // On a phone these values are there before the app starts. Written while it runs, the
+        // additional subtypes would make Settings reload the enabled ones, and outside debug mode
+        // that drops the old layout before the migration sees it. Backup restore stops it too.
+        Settings.getInstance().stopListener()
         prefs.edit {
             putString(Settings.PREF_ENABLED_SUBTYPES, oldSubtype)
             putString(Settings.PREF_SELECTED_SUBTYPE, oldSubtype)
@@ -78,6 +82,7 @@ class ZhuyinMigrationTest {
             putString(Settings.PREF_LAYOUT_PREFIX + LayoutType.FUNCTIONAL.name, "functional_keys_bopomofo")
             putString(Settings.PREF_LAYOUT_PREFIX + LayoutType.NUMBER.name, "number")
         }
+        Settings.getInstance().startListener()
 
         ZhuyinMigration.migrate(context)
 

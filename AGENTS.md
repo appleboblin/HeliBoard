@@ -7,7 +7,7 @@ The plan, its phases and the issues for each phase live in the owner's planning 
 ## Upstream
 
 - Never open PRs, issues or comments on `HeliBorg/HeliBoard`. Its `AI_USAGE.md` prohibits AI-generated PRs and issues. Anything offered upstream is written by the owner.
-- **Stay mergeable.** Upstream changes often, and every edit to an upstream file can conflict on each merge. Put new code in new files, keep edits to upstream files to a few lines in a few places, and leave upstream's own files (`AI_USAGE.md`, `CONTRIBUTING.md`, `fastlane/`, workflows) as they are.
+- **Stay mergeable.** Upstream changes often, and every edit to an upstream file can conflict on each merge. Put new code in new files, keep edits to upstream files to a few lines in a few places, and leave upstream's own files (`AI_USAGE.md`, `CONTRIBUTING.md`, `fastlane/`) as they are. The workflows are the exception: they're set up for the fork's CI (below).
 - New source files carry an SPDX header like upstream's: `// SPDX-License-Identifier: GPL-3.0-only`. Code brought in from zhuyin-engine keeps its Apache-2.0 header.
 
 ### Branches
@@ -31,7 +31,7 @@ The `upstream` remote (`HeliBorg/HeliBoard`) is fetch-only; its push URL is set 
 - `nix develop` gives the toolchain: JDK 17 as `JAVA_HOME` for the build, JDK 21 as `JAVA21_HOME` for the unit tests, and the Android SDK with platform 37, build-tools and NDK 28.
 - `./gradlew assembleDebug` builds `app/build/outputs/apk/debug/`. The package is `helium314.keyboard.debug`, so it installs next to other keyboards.
 - `./gradlew -Dorg.gradle.java.home=$JAVA21_HOME :app:testDebugUnitTest` runs the unit tests. They need Java 21 because Robolectric is pinned to Android SDK 36.
-- The unit tests don't compile on upstream v4.3-beta2 (`InputTest.kt:101`), so until an upstream merge fixes that, a red test run doesn't count against a PR.
+- CI runs on every PR into `zhuyin` (`.github/workflows/build-test-auto.yml`): it checks out the engine submodule and runs `:app:testRunTestsUnitTest`, which skips the tests upstream marks as known to fail, and leaves out `XLinkTest`, which only checks upstream's web links. A PR needs it green. The engine's own tests run in the zhuyin-engine repo's CI.
 
 ## Working agreement
 

@@ -1,30 +1,31 @@
 name: Test build
-# builds only for a single abi and does not produce an APK
+# Runs the app's unit tests, which build the zhuyin-engine submodule, on every PR into the fork's zhuyin branch.
+# The engine's own tests run in the zhuyin-engine repo's CI.
 
 on:
-# disabled on push: when I push to non-main, I do a PR anyway
-#  push:
-    # don't run on main. I noticed I often don't push commits to avoid unnecessary workflow runs
-#    branches-ignore: [ main ]
-#    paths:
-#      - 'app/**'
   pull_request:
-    paths:
-      - 'app/src/main/java**'
+    branches: [ zhuyin ]
   workflow_dispatch:
 
 jobs:
   build:
 
     runs-on: ubuntu-latest
+    timeout-minutes: 45
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
 
+      # Robolectric's Android 36 sandbox needs Gradle on Java 21; the engine's toolchain needs Java 17.
+      # The last version listed becomes JAVA_HOME, as in the flake's dev shell.
       - name: Set up JDK
         uses: actions/setup-java@v4
         with:
-          java-version: '17'
+          java-version: |
+            21
+            17
           distribution: 'temurin'
 
       - uses: gradle/actions/setup-gradle@v3
@@ -32,8 +33,14 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Build with Gradle
-        run: ./gradlew testRunTestsUnitTest
+      # runTests skips the tests upstream marks as known to fail. AGP 9 only makes unit tests for
+      # the debug build type unless told otherwise.
+      - name: Run unit tests
+        run: >
+          ./gradlew -Dorg.gradle.java.home="$JAVA_HOME_21_X64"
+          -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false
+          --init-script .github/ci/unit-tests.gradle
+          :app:testRunTestsUnitTest
 
       - name: Archive reports for failed job
         uses: actions/upload-artifact@v4
