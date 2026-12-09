@@ -479,6 +479,44 @@ class BopomofoControllerTest {
         assertTrue(toolbar.isVisible)
     }
 
+    @Test fun toolbarKeysOnlyCanGetItsToolbarBackWhileNextWordsShow() {
+        // After a pick, next words keep the list from emptying, so the toolbar
+        // only comes back through the expand key.
+        BopomofoEngine.instanceForTesting = BopomofoEngine.forTesting(
+            FakeLexicon(
+                readings = mapOf("ㄋㄧˇ" to listOf("你", "妳")),
+                next = mapOf("你" to listOf("好", "是"))
+            ),
+            InMemoryUserDictionaryStore()
+        )
+        latinIME.prefs().edit { putString(Settings.PREF_TOOLBAR_MODE, "TOOLBAR_KEYS") }
+        startBopomofo()
+        val inputView = KeyboardSwitcher.getInstance().onCreateInputView(latinIME, true)
+        latinIME.updateSuggestionStripView(inputView)
+        val strip = inputView.findViewById<SuggestionStripView>(R.id.suggestion_strip_view)
+        val toolbar = strip.findViewById<View>(R.id.toolbar_container)
+        val list = strip.findViewById<View>(R.id.suggestions_strip)
+        val expandKey = strip.findViewById<View>(R.id.suggestions_strip_toolbar_key)
+        assertTrue(toolbar.isVisible)
+        assertFalse(expandKey.isVisible)
+
+        type("ㄋㄧˇ")
+        pick(0)
+        assertEquals("你", text)
+        assertEquals("好", suggestions.getWord(0))
+        assertFalse(toolbar.isVisible)
+        assertTrue(expandKey.isVisible)
+
+        expandKey.performClick()
+        assertTrue(toolbar.isVisible)
+        assertFalse(list.isVisible)
+
+        // and back to the next words
+        expandKey.performClick()
+        assertFalse(toolbar.isVisible)
+        assertTrue(list.isVisible)
+    }
+
     @Test fun backspacingTheWholeReadingLeavesNothingBehind() {
         startBopomofo()
         setText("你")

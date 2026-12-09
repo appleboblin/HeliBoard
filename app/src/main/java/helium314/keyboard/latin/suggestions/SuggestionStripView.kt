@@ -239,7 +239,16 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         toolbarExpandKey.scaleX = (if (toolbarVisible) -1f else 1f) * direction
     }
 
-    fun setSuggestions(suggestions: SuggestedWords, isRtlLanguage: Boolean) {
+    /** Whether "Toolbar keys only" mode shows the expand key with the current suggestions. */
+    private var expandableInToolbarKeysMode = false
+
+    /**
+     * [expandableInToolbarKeysMode]: in "Toolbar keys only" mode, show the expand key with these
+     * suggestions. Bopomofo uses it, since its candidates and next words have to hide the toolbar.
+     */
+    @JvmOverloads
+    fun setSuggestions(suggestions: SuggestedWords, isRtlLanguage: Boolean, expandableInToolbarKeysMode: Boolean = false) {
+        this.expandableInToolbarKeysMode = expandableInToolbarKeysMode
         clear()
         setRtl(isRtlLanguage)
         suggestedWords = suggestions
@@ -509,6 +518,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         val settingsValues = Settings.getValues()
 
         val toolbarIsExpandable = settingsValues.mToolbarMode == ToolbarMode.EXPANDABLE
+                || (settingsValues.mToolbarMode == ToolbarMode.TOOLBAR_KEYS && expandableInToolbarKeysMode)
         if (settingsValues.mIncognitoModeEnabled) {
             toolbarExpandKey.setImageDrawable(incognitoIcon)
             toolbarExpandKey.isVisible = true

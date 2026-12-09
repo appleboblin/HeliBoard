@@ -1354,15 +1354,17 @@ public class LatinIME extends InputMethodService implements
             if (!mInputLogic.isBopomofoStripSuggestions(suggestedWords)) return;
             mInputLogic.setSuggestedWords(suggestedWords);
             if (hasSuggestionStripView()) {
+                final boolean toolbarKeysOnly = mSettings.getCurrent().mToolbarMode == ToolbarMode.TOOLBAR_KEYS;
+                // "Toolbar keys only" has no expand key of its own. While the candidates or next
+                // words hide its toolbar, show the expand key so the user can get the toolbar back.
                 mSuggestionStripView.setSuggestions(suggestedWords,
-                        mRichImm.getCurrentSubtype().isRtlSubtype());
+                        mRichImm.getCurrentSubtype().isRtlSubtype(),
+                        toolbarKeysOnly && !suggestedWords.isEmpty());
                 // Bopomofo candidates are how a reading becomes text, so a toolbar opened by
                 // "Auto show toolbar" must not cover them, whatever the suggestion settings are.
                 if (!suggestedWords.isEmpty()) mSuggestionStripView.setToolbarVisibility(false);
-                // "Toolbar keys only" has no expand key, so bring its toolbar back once the
-                // controller has nothing to show.
-                else if (mSettings.getCurrent().mToolbarMode == ToolbarMode.TOOLBAR_KEYS)
-                    mSuggestionStripView.setToolbarVisibility(true);
+                // Once the controller has nothing to show, "Toolbar keys only" gets its toolbar back.
+                else if (toolbarKeysOnly) mSuggestionStripView.setToolbarVisibility(true);
             }
             AccessibilityUtils.Companion.getInstance().setAutoCorrection(suggestedWords);
             return;
