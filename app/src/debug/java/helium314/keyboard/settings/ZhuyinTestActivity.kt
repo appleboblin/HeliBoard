@@ -6,16 +6,16 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import helium314.keyboard.latin.utils.Theme
-import helium314.keyboard.settings.screens.BopomofoTestScreen
+import helium314.keyboard.settings.screens.ZhuyinTestScreen
 
-/** Debug-only host for [BopomofoTestScreen], launchable directly with adb. */
-class BopomofoTestActivity : ComponentActivity() {
+/** Debug-only host for [ZhuyinTestScreen], launchable directly with adb. */
+class ZhuyinTestActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
             Theme {
-                BopomofoTestScreen { finish() }
+                ZhuyinTestScreen { finish() }
             }
         }
     }

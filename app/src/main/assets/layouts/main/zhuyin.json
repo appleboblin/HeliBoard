@@ -1,6 +1,6 @@
 [
 // SPDX-License-Identifier: GPL-3.0-only
-// Bopomofo (Da Qian) layout, ported from the FUTO layouts/Chinese/zh_bopomofo.yaml
+// Zhuyin (Da Qian) layout, ported from the FUTO Chinese Zhuyin layout.
 // The Zhuyin top row is always shown; the number-row setting must not add another row.
 // Every key types its Zhuyin symbol; popup keys type the literal Latin key and its shifted form.
   [

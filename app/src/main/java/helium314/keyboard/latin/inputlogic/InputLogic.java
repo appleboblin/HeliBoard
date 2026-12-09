@@ -47,7 +47,7 @@ import helium314.keyboard.latin.NgramContext;
 import helium314.keyboard.latin.RichInputConnection;
 import helium314.keyboard.latin.SingleDictionaryFacilitator;
 import helium314.keyboard.latin.WordComposer;
-import helium314.keyboard.latin.bopomofo.BopomofoController;
+import helium314.keyboard.latin.zhuyin.ZhuyinController;
 import helium314.keyboard.latin.common.Constants;
 import helium314.keyboard.latin.common.InputPointers;
 import helium314.keyboard.latin.common.StringUtils;
@@ -115,7 +115,7 @@ public final class InputLogic {
     // This has package visibility so it can be accessed from InputLogicHandler.
     /* package */ final WordComposer mWordComposer;
     public final RichInputConnection mConnection;
-    private final BopomofoController mBopomofoController;
+    private final ZhuyinController mZhuyinController;
     private final RecapitalizeStatus mRecapitalizeStatus = new RecapitalizeStatus();
 
     private int mDeleteCount;
@@ -149,7 +149,7 @@ public final class InputLogic {
         mSuggestionStripViewAccessor = suggestionStripViewAccessor;
         mWordComposer = new WordComposer();
         mConnection = new RichInputConnection(latinIME);
-        mBopomofoController = new BopomofoController(latinIME, mConnection, suggestionStripViewAccessor);
+        mZhuyinController = new ZhuyinController(latinIME, mConnection, suggestionStripViewAccessor);
         mInputLogicHandler = new InputLogicHandler(mLatinIME.mHandler, this);
         mSuggest = new Suggest(dictionaryFacilitator);
         mDictionaryFacilitator = dictionaryFacilitator;
@@ -185,7 +185,7 @@ public final class InputLogic {
         mInputLogicHandler.reset();
         mConnection.requestCursorUpdates(true, true);
         setInlineEmojiSearchAction(false);
-        mBopomofoController.startInput(settingsValues);
+        mZhuyinController.startInput(settingsValues);
     }
 
     /**
@@ -219,7 +219,7 @@ public final class InputLogic {
      * Clean up the input logic after input is finished.
      */
     public void finishInput() {
-        mBopomofoController.finishInput();
+        mZhuyinController.finishInput();
         if (mWordComposer.isComposingWord()) {
             mConnection.finishComposingText();
             StatsUtils.onWordCommitUserTyped(mWordComposer.getTypedWord(), mWordComposer.isBatchMode());
@@ -241,8 +241,8 @@ public final class InputLogic {
      */
     public InputTransaction onTextInput(SettingsValues settingsValues, Event event, CapsMode keyboardCapsMode, LatinIME.UIHandler handler) {
         String rawText = event.getTextToCommit().toString();
-        if (mBopomofoController.isActive()) {
-            mBopomofoController.finishBeforeLiteral();
+        if (mZhuyinController.isActive()) {
+            mZhuyinController.finishBeforeLiteral();
         }
         InputTransaction inputTransaction = new InputTransaction(settingsValues, event,
                 SystemClock.uptimeMillis(), mSpaceState,
@@ -292,11 +292,11 @@ public final class InputLogic {
     // interface
     public InputTransaction onPickSuggestionManually(SettingsValues settingsValues, SuggestedWordInfo suggestionInfo,
             CapsMode keyboardCapsMode, LatinIME.UIHandler handler) {
-        if (mBopomofoController.isActive()) {
+        if (mZhuyinController.isActive()) {
             Event event = Event.createSuggestionPickedEvent(suggestionInfo);
             InputTransaction inputTransaction = new InputTransaction(settingsValues, event,
                     SystemClock.uptimeMillis(), mSpaceState, keyboardCapsMode);
-            mBopomofoController.pickSuggestion(suggestionInfo);
+            mZhuyinController.pickSuggestion(suggestionInfo);
             inputTransaction.setDidAffectContents();
             inputTransaction.requireShiftUpdate(InputTransaction.SHIFT_UPDATE_NOW);
             return inputTransaction;
@@ -408,9 +408,9 @@ public final class InputLogic {
      */
     public boolean onUpdateSelection(int oldSelStart, int oldSelEnd, int newSelStart,
              int newSelEnd, int composingSpanStart, int composingSpanEnd, SettingsValues settingsValues) {
-        if (mBopomofoController.isActive()) {
-            // The field holds no Bopomofo composition: the reading lives in the keyboard's
-            // reading box. A cursor move is the user's, so keep the composition; when it is
+        if (mZhuyinController.isActive()) {
+            // The field holds no Zhuyin composition: the reading lives in the keyboard's
+            // composition box. A cursor move is the user's, so keep the composition; when it is
             // finished it commits at the new cursor. Never reset or resume suggestions here.
             final boolean expectCursorMove = mightBeExpectedCursorMove(); // reset the timer
             if (mConnection.isBelatedExpectedUpdate(oldSelStart, newSelStart, oldSelEnd, newSelEnd,
@@ -422,7 +422,7 @@ public final class InputLogic {
             // next-word context that belonged to the old cursor; a reading in the box stays.
             mConnection.resetCachesUponCursorMoveAndReturnSuccess(newSelStart, newSelEnd,
                     false /* shouldFinishComposition */);
-            mBopomofoController.onCursorMoved();
+            mZhuyinController.onCursorMoved();
             return true;
         }
         boolean expectCursorMove = mightBeExpectedCursorMove(); // reset the timer
@@ -514,7 +514,7 @@ public final class InputLogic {
             CapsMode keyboardCapsMode, LatinIME.UIHandler handler) {
         mJustRevertedACommit = false;
 
-        if (mBopomofoController.isActive() && mBopomofoController.handleCodeInput(event)) {
+        if (mZhuyinController.isActive() && mZhuyinController.handleCodeInput(event)) {
             InputTransaction inputTransaction = new InputTransaction(settingsValues, event,
                     SystemClock.uptimeMillis(), mSpaceState,
                     getActualCapsMode(settingsValues, keyboardCapsMode));
@@ -668,8 +668,8 @@ public final class InputLogic {
     // TODO: on the long term, this method should become private, but it will be difficult.
     // Especially, how do we deal with InputMethodService.onDisplayCompletions?
     public void setSuggestedWords(final SuggestedWords suggestedWords) {
-        if (mBopomofoController.isActive()
-                && !mBopomofoController.ownsStripSuggestions(suggestedWords)) {
+        if (mZhuyinController.isActive()
+                && !mZhuyinController.ownsStripSuggestions(suggestedWords)) {
             return;
         }
         if (!suggestedWords.isEmpty()) {
@@ -694,19 +694,19 @@ public final class InputLogic {
         }
     }
 
-    /** Whether the Bopomofo controller currently owns input for this subtype. */
-    public boolean isBopomofoActive() {
-        return mBopomofoController.isActive();
+    /** Whether the Zhuyin controller currently owns input for this subtype. */
+    public boolean isZhuyinActive() {
+        return mZhuyinController.isActive();
     }
 
-    /** Gives the Bopomofo controller the input view it draws the reading box in. */
-    public void setBopomofoInputView(final View view) {
-        mBopomofoController.setInputView(view);
+    /** Gives the Zhuyin controller the input view it draws the composition box in. */
+    public void setZhuyinInputView(final View view) {
+        mZhuyinController.setInputView(view);
     }
 
     /** Whether these are the controller's own strip suggestions, not dictionary ones. */
-    public boolean isBopomofoStripSuggestions(final SuggestedWords suggestedWords) {
-        return mBopomofoController.ownsStripSuggestions(suggestedWords);
+    public boolean isZhuyinStripSuggestions(final SuggestedWords suggestedWords) {
+        return mZhuyinController.ownsStripSuggestions(suggestedWords);
     }
 
     /**
@@ -1625,10 +1625,10 @@ public final class InputLogic {
             final InputTransaction inputTransaction) {
         // Check the setting, the typed character and the countdown. If any of the conditions is
         // not fulfilled, return false.
-        // Bopomofo: two spaces stay two spaces. An English ". " never belongs in Chinese text,
+        // Zhuyin: two spaces stay two spaces. An English ". " never belongs in Chinese text,
         // and 。 is on the punctuation keys.
         if (!inputTransaction.getSettingsValues().mUseDoubleSpacePeriod
-                || isBopomofoActive()
+                || isZhuyinActive()
                 || Constants.CODE_SPACE != event.getCodePoint()
                 || !isDoubleSpacePeriodCountdownActive(inputTransaction)) {
             return false;
@@ -1769,7 +1769,7 @@ public final class InputLogic {
     }
 
     public void performUpdateSuggestionStripSync(SettingsValues settingsValues, InputStyle inputStyle) {
-        if (mBopomofoController.isActive()) return;
+        if (mZhuyinController.isActive()) return;
         long startTimeMillis = 0;
         if (DebugFlags.DEBUG_ENABLED) {
             startTimeMillis = SystemClock.elapsedRealtime();
@@ -1837,8 +1837,8 @@ public final class InputLogic {
      * @param settingsValues the current values of the settings.
      */
     public void restartSuggestionsOnWordTouchedByCursor(SettingsValues settingsValues) {
-        if (mBopomofoController.isActive()) {
-            // Bopomofo composes its own reading. Resuming suggestions here would put a composing
+        if (mZhuyinController.isActive()) {
+            // Zhuyin composes its own reading. Resuming suggestions here would put a composing
             // region on the word at the cursor (a dictionary load after the subtype switch, a
             // cursor move, a field start), and the first reading key would then replace that
             // word instead of composing after it.

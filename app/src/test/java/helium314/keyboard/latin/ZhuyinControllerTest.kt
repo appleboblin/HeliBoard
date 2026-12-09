@@ -16,7 +16,7 @@ import helium314.keyboard.ShadowLocaleManagerCompat
 import helium314.keyboard.event.Event
 import helium314.keyboard.keyboard.KeyboardSwitcher
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
-import helium314.keyboard.latin.bopomofo.BopomofoEngine
+import helium314.keyboard.latin.zhuyin.ZhuyinEngine
 import helium314.keyboard.latin.common.ColorType
 import helium314.keyboard.latin.common.Constants
 import helium314.keyboard.latin.common.LocaleUtils.constructLocale
@@ -44,7 +44,7 @@ import kotlin.test.assertTrue
 /**
  * Drives the controller through LatinIME and the field shadow, with a fake
  * lexicon so each rule shows on its own. The field must never hold the
- * composition: the reading is checked in the reading box above the strip.
+ * composition: the reading is checked in the composition box above the strip.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(shadows = [
@@ -55,9 +55,9 @@ import kotlin.test.assertTrue
     ShadowHandler::class,
     ShadowFacilitator2::class,
 ])
-class BopomofoControllerTest {
+class ZhuyinControllerTest {
     private companion object {
-        const val READING_BOX_TAG = "bopomofo_reading_box"
+        const val COMPOSITION_BOX_TAG = "zhuyin_composition_box"
     }
 
     private class FakeLexicon(
@@ -73,9 +73,9 @@ class BopomofoControllerTest {
         override fun nextWords(previous: String): List<String> = next[previous].orEmpty()
     }
 
-    private val bopomofoSubtype = SubtypeSettings
+    private val zhuyinSubtype = SubtypeSettings
         .getResourceSubtypesForLocale("zh-TW".constructLocale())
-        .first { it.mainLayoutNameOrQwerty() == "bopomofo" }
+        .first { it.mainLayoutNameOrQwerty() == "zhuyin" }
 
     private val latinIME = Robolectric.setupService(LatinIME::class.java)
     private val text get() = ShadowInputMethodService.text
@@ -86,7 +86,7 @@ class BopomofoControllerTest {
     private val composer get() = composerReader.get(latinIME.mInputLogic) as WordComposer
 
     @Before fun installFakeEngine() {
-        BopomofoEngine.instanceForTesting = BopomofoEngine.forTesting(
+        ZhuyinEngine.instanceForTesting = ZhuyinEngine.forTesting(
             FakeLexicon(
                 readings = mapOf(
                     "ㄋ" to listOf("呢"),
@@ -108,25 +108,25 @@ class BopomofoControllerTest {
         ShadowInputMethodService.reset()
         latinIME.prefs().edit { clear() }
         SubtypeSettings.reloadEnabledSubtypes(latinIME)
-        BopomofoEngine.resetForTesting()
+        ZhuyinEngine.resetForTesting()
     }
 
     private fun idle() = shadowOf(Looper.getMainLooper()).idle()
 
-    /** A real input view, so the controller has somewhere to attach the reading box. */
+    /** A real input view, so the controller has somewhere to attach the composition box. */
     private fun createInputView(): View {
         val inputView = KeyboardSwitcher.getInstance().onCreateInputView(latinIME, true)
         latinIME.setInputView(inputView)
         return inputView
     }
 
-    private fun readingBox(inputView: View): TextView? =
-        inputView.findViewWithTag(READING_BOX_TAG)
+    private fun compositionBox(inputView: View): TextView? =
+        inputView.findViewWithTag(COMPOSITION_BOX_TAG)
 
-    private fun startBopomofo() {
+    private fun startZhuyin() {
         ShadowInputMethodService.reset()
         startInput()
-        latinIME.switchToSubtype(bopomofoSubtype)
+        latinIME.switchToSubtype(zhuyinSubtype)
         idle()
     }
 
@@ -145,8 +145,8 @@ class BopomofoControllerTest {
         ShadowInputMethodService.composingEnd = -1
         startInput()
         // Starting a field from this bare EditorInfo falls back to the default
-        // subtype; switch back to Bopomofo, as the real app's field would.
-        latinIME.switchToSubtype(bopomofoSubtype)
+        // subtype; switch back to Zhuyin, as the real app's field would.
+        latinIME.switchToSubtype(zhuyinSubtype)
         idle()
     }
 
@@ -205,7 +205,7 @@ class BopomofoControllerTest {
 
     @Test fun typingShowsTheCompositionCandidatesAndSelection() {
         val inputView = createInputView()
-        startBopomofo()
+        startZhuyin()
 
         type("ㄋㄧˇ")
 
@@ -213,11 +213,11 @@ class BopomofoControllerTest {
         assertEquals("", text)
         assertEquals("", composingText)
         assertEquals(0, cursor)
-        val box = assertNotNull(readingBox(inputView))
+        val box = assertNotNull(compositionBox(inputView))
         assertTrue(box.isVisible)
         assertEquals("ㄋㄧˇ", box.text.toString())
         assertEquals(
-            latinIME.getString(R.string.bopomofo_reading_box_description, "ㄋㄧˇ"),
+            latinIME.getString(R.string.zhuyin_composition_box_description, "ㄋㄧˇ"),
             box.contentDescription.toString()
         )
         assertEquals(
@@ -238,19 +238,19 @@ class BopomofoControllerTest {
 
     @Test fun theFieldNeverHoldsTheReadingWhileTyping() {
         val inputView = createInputView()
-        startBopomofo()
+        startZhuyin()
 
         type("ㄓㄜˋㄕˋ")
 
         assertEquals("", text)
         assertEquals("", composingText)
         assertEquals(-1, ShadowInputMethodService.composingStart)
-        assertEquals("ㄓㄜˋㄕˋ", assertNotNull(readingBox(inputView)).text.toString())
+        assertEquals("ㄓㄜˋㄕˋ", assertNotNull(compositionBox(inputView)).text.toString())
     }
 
-    @Test fun aPartialPickStaysInTheReadingBoxUntilTheRestIsPicked() {
+    @Test fun aPartialPickStaysInTheCompositionBoxUntilTheRestIsPicked() {
         val inputView = createInputView()
-        startBopomofo()
+        startZhuyin()
 
         type("ㄓㄜˋㄕˋ")
         pickWord("這")
@@ -258,7 +258,7 @@ class BopomofoControllerTest {
         // The pick converts the first syllable but commits nothing to the field.
         assertEquals("", text)
         assertEquals("", composingText)
-        val box = assertNotNull(readingBox(inputView))
+        val box = assertNotNull(compositionBox(inputView))
         assertEquals("這ㄕˋ", box.text.toString())
         // The converted part is styled differently from the reading still being typed.
         val converted = (box.text as Spannable).getSpans(0, 1, StyleSpan::class.java)
@@ -273,9 +273,9 @@ class BopomofoControllerTest {
         assertEquals(-1, ShadowInputMethodService.composingStart)
     }
 
-    @Test fun backspaceUndoesTheNewestPickInTheReadingBox() {
+    @Test fun backspaceUndoesTheNewestPickInTheCompositionBox() {
         val inputView = createInputView()
-        startBopomofo()
+        startZhuyin()
 
         type("ㄓㄜˋㄕˋ")
         pickWord("這")
@@ -284,7 +284,7 @@ class BopomofoControllerTest {
         // The pick is undone in the box; the field was never touched.
         assertEquals("", text)
         assertEquals("", composingText)
-        val box = assertNotNull(readingBox(inputView))
+        val box = assertNotNull(compositionBox(inputView))
         assertEquals("ㄓㄜˋㄕˋ", box.text.toString())
         val converted = (box.text as Spannable).getSpans(0, box.text.length, StyleSpan::class.java)
         assertEquals(0, converted.size)
@@ -295,12 +295,12 @@ class BopomofoControllerTest {
 
     @Test fun backspaceAfterAPartialPickAndTypingUndoesThePickInsteadOfGettingStuck() {
         val inputView = createInputView()
-        startBopomofo()
+        startZhuyin()
 
         type("ㄓㄜˋㄕˋ")
         pickWord("這")
         type("ㄏ")
-        val box = assertNotNull(readingBox(inputView))
+        val box = assertNotNull(compositionBox(inputView))
         assertEquals("這ㄕˋㄏ", box.text.toString())
 
         delete()
@@ -322,7 +322,7 @@ class BopomofoControllerTest {
     }
 
     @Test fun doubleSpaceAfterChineseTypesTwoSpacesNotAPeriod() {
-        startBopomofo()
+        startZhuyin()
 
         type("ㄋㄧˇ")
         pick(0)
@@ -335,14 +335,14 @@ class BopomofoControllerTest {
 
     @Test fun spaceAddsTheFirstToneWhenTheLastSyllableHasNone() {
         val inputView = createInputView()
-        startBopomofo()
+        startZhuyin()
 
         type("ㄅㄚ")
         codePoint(Constants.CODE_SPACE)
 
         assertEquals("", text)
         assertEquals("", composingText)
-        assertEquals("ㄅㄚˉ", assertNotNull(readingBox(inputView)).text.toString())
+        assertEquals("ㄅㄚˉ", assertNotNull(compositionBox(inputView)).text.toString())
         // The engine also promotes the common neutral-tone particle 吧.
         assertEquals(listOf("八", "巴", "吧"), suggestions.map { it.word })
 
@@ -353,7 +353,7 @@ class BopomofoControllerTest {
 
     @Test fun spaceWithAFullReadingCyclesRatherThanCommitting() {
         val inputView = createInputView()
-        startBopomofo()
+        startZhuyin()
 
         type("ㄋㄧˇ")
         codePoint(Constants.CODE_SPACE)
@@ -361,36 +361,36 @@ class BopomofoControllerTest {
         assertEquals("", text)
         assertEquals("", composingText)
         assertEquals(0, cursor)
-        assertEquals("ㄋㄧˇ", assertNotNull(readingBox(inputView)).text.toString())
+        assertEquals("ㄋㄧˇ", assertNotNull(compositionBox(inputView)).text.toString())
         assertEquals(listOf("你", "妳", "擬"), suggestions.map { it.word })
     }
 
     @Test fun backspaceEditsTheReadingAndStopsAtItsStart() {
         val inputView = createInputView()
-        startBopomofo()
+        startZhuyin()
 
         type("ㄋㄧˇ")
         delete()
         assertEquals("", text)
         assertEquals("", composingText)
-        assertEquals("ㄋㄧ", assertNotNull(readingBox(inputView)).text.toString())
+        assertEquals("ㄋㄧ", assertNotNull(compositionBox(inputView)).text.toString())
 
         delete()
         assertEquals("", text)
-        assertEquals("ㄋ", assertNotNull(readingBox(inputView)).text.toString())
+        assertEquals("ㄋ", assertNotNull(compositionBox(inputView)).text.toString())
 
         // Backspace keeps deleting the reading (the field cursor no longer moves the
         // reading caret); the field itself is never touched.
         delete()
         assertEquals("", text)
         assertEquals("", composingText)
-        assertEquals("", assertNotNull(readingBox(inputView)).text.toString())
-        assertFalse(assertNotNull(readingBox(inputView)).isVisible)
+        assertEquals("", assertNotNull(compositionBox(inputView)).text.toString())
+        assertFalse(assertNotNull(compositionBox(inputView)).isVisible)
     }
 
     @Test fun enterConvertsTheReadingToTheHighlightedCandidate() {
         val inputView = createInputView()
-        startBopomofo()
+        startZhuyin()
 
         type("ㄋㄧˇ")
         assertEquals("", text)
@@ -400,11 +400,11 @@ class BopomofoControllerTest {
         assertEquals("你", text)
         assertEquals("", composingText)
         assertEquals(1, cursor)
-        assertFalse(assertNotNull(readingBox(inputView)).isVisible)
+        assertFalse(assertNotNull(compositionBox(inputView)).isVisible)
     }
 
     @Test fun shiftEnterCommitsTheRawReading() {
-        startBopomofo()
+        startZhuyin()
 
         type("ㄋㄧˇ")
         assertEquals("", text)
@@ -418,7 +418,7 @@ class BopomofoControllerTest {
     }
 
     @Test fun shiftEnterWithNothingComposingStillTypesANewLine() {
-        startBopomofo()
+        startZhuyin()
         setText("你")
 
         shiftEnter()
@@ -442,7 +442,7 @@ class BopomofoControllerTest {
 
     @Test fun aPunctuationKeyFinishesTheCompositionFirst() {
         val inputView = createInputView()
-        startBopomofo()
+        startZhuyin()
 
         type("ㄋㄧˇ")
         type("，")
@@ -450,23 +450,23 @@ class BopomofoControllerTest {
         assertEquals("你，", text)
         assertEquals("", composingText)
         assertEquals(2, cursor)
-        assertFalse(assertNotNull(readingBox(inputView)).isVisible)
+        assertFalse(assertNotNull(compositionBox(inputView)).isVisible)
     }
 
     @Test fun aCursorMoveWhileComposingKeepsTheReadingAndFinishingCommitsAtTheNewCursor() {
         val inputView = createInputView()
-        startBopomofo()
+        startZhuyin()
         setText("abc")
         type("ㄋㄧˇ")
 
         assertEquals("abc", text)
-        assertEquals("ㄋㄧˇ", assertNotNull(readingBox(inputView)).text.toString())
+        assertEquals("ㄋㄧˇ", assertNotNull(compositionBox(inputView)).text.toString())
 
         // The user moves the field cursor while the reading is in the box.
         moveSelection(1)
         assertEquals("abc", text)
         assertEquals("", composingText)
-        assertEquals("ㄋㄧˇ", assertNotNull(readingBox(inputView)).text.toString())
+        assertEquals("ㄋㄧˇ", assertNotNull(compositionBox(inputView)).text.toString())
 
         // Finishing commits at the field's cursor, not at an old composition start.
         codePoint(Constants.CODE_ENTER)
@@ -474,18 +474,18 @@ class BopomofoControllerTest {
         assertEquals("a你bc", text)
         assertEquals("", composingText)
         assertEquals(2, cursor)
-        assertFalse(assertNotNull(readingBox(inputView)).isVisible)
+        assertFalse(assertNotNull(compositionBox(inputView)).isVisible)
     }
 
     @Test fun movingTheCursorAfterAPickForgetsTheNextWords() {
-        BopomofoEngine.instanceForTesting = BopomofoEngine.forTesting(
+        ZhuyinEngine.instanceForTesting = ZhuyinEngine.forTesting(
             FakeLexicon(
                 readings = mapOf("ㄋㄧˇ" to listOf("你", "妳")),
                 next = mapOf("你" to listOf("好", "是"))
             ),
             InMemoryUserDictionaryStore()
         )
-        startBopomofo()
+        startZhuyin()
         setText("abc")
         type("ㄋㄧˇ")
         pick(0)
@@ -501,7 +501,7 @@ class BopomofoControllerTest {
     }
 
     @Test fun backspaceAfterACursorMoveDeletesTheWholeCharacterBeforeIt() {
-        startBopomofo()
+        startZhuyin()
         setText("a😀b")
 
         // The cursor moves to just after the emoji, without anything composing.
@@ -515,7 +515,7 @@ class BopomofoControllerTest {
 
     @Test fun focusLossCommitsTheReadingAtTheCursorAndHidesTheBox() {
         val inputView = createInputView()
-        startBopomofo()
+        startZhuyin()
 
         type("ㄋㄧˇ")
         assertEquals("", text)
@@ -525,11 +525,11 @@ class BopomofoControllerTest {
 
         assertEquals("你", text)
         assertEquals("", composingText)
-        assertFalse(assertNotNull(readingBox(inputView)).isVisible)
+        assertFalse(assertNotNull(compositionBox(inputView)).isVisible)
     }
 
     @Test fun aToneWithNothingComposingIsIgnored() {
-        startBopomofo()
+        startZhuyin()
 
         type("ˇ")
 
@@ -539,7 +539,7 @@ class BopomofoControllerTest {
     }
 
     @Test fun backspaceWithNothingComposingStillDeletesFieldText() {
-        startBopomofo()
+        startZhuyin()
         setText("abc")
 
         delete()
@@ -549,7 +549,7 @@ class BopomofoControllerTest {
     }
 
     @Test fun pickTheSecondCandidateCommitsIt() {
-        startBopomofo()
+        startZhuyin()
 
         type("ㄓㄜˋ")
         assertEquals("這", suggestions.getWord(0))
@@ -562,7 +562,7 @@ class BopomofoControllerTest {
 
     @Test fun typingAfterACommitStartsAtTheCaret() {
         val inputView = createInputView()
-        startBopomofo()
+        startZhuyin()
 
         type("ㄋㄧˇ")
         pick(0)
@@ -573,11 +573,11 @@ class BopomofoControllerTest {
         assertEquals("你", text)
         assertEquals("", composingText)
         assertEquals(1, cursor)
-        assertEquals("ㄅㄚ", assertNotNull(readingBox(inputView)).text.toString())
+        assertEquals("ㄅㄚ", assertNotNull(compositionBox(inputView)).text.toString())
     }
 
     @Test fun switchingToEnglishFinishesTheReadingAndReturnsToTheEnglishPath() {
-        startBopomofo()
+        startZhuyin()
         type("ㄋㄧˇ")
         assertEquals("你", suggestions.getWord(0))
         assertEquals("", text)
@@ -591,7 +591,7 @@ class BopomofoControllerTest {
         // at the cursor and no raw reading is left in the field.
         assertEquals("你", text)
         assertEquals("", composingText)
-        assertFalse(latinIME.mInputLogic.isBopomofoActive())
+        assertFalse(latinIME.mInputLogic.isZhuyinActive())
 
         // A word touching the committed CJK character has no composing span on
         // this path, so start the English word after a space, as on the phone.
@@ -605,13 +605,13 @@ class BopomofoControllerTest {
         assertEquals("hello", composer.typedWord)
         // The strip is the normal one again, not the controller's candidates.
         // This test environment loads no main dictionary, so it is empty.
-        assertFalse(latinIME.mInputLogic.isBopomofoStripSuggestions(suggestions))
+        assertFalse(latinIME.mInputLogic.isZhuyinStripSuggestions(suggestions))
         assertTrue(suggestions.isEmpty())
     }
 
     @Test fun aComposingSpanAlreadyInTheFieldIsKeptAsText() {
         val inputView = createInputView()
-        startBopomofo()
+        startZhuyin()
         setText("she and")
         moveSelection(3)
         // A composing span on "she", like one left by resumed suggestions.
@@ -623,7 +623,7 @@ class BopomofoControllerTest {
         assertEquals("she and", text)
         assertEquals("", composingText)
         assertEquals(3, cursor)
-        assertEquals("ㄋㄧˇ", assertNotNull(readingBox(inputView)).text.toString())
+        assertEquals("ㄋㄧˇ", assertNotNull(compositionBox(inputView)).text.toString())
 
         pick(0)
 
@@ -633,14 +633,14 @@ class BopomofoControllerTest {
     }
 
     @Test fun tappingANextWordAfterAPickCommitsIt() {
-        BopomofoEngine.instanceForTesting = BopomofoEngine.forTesting(
+        ZhuyinEngine.instanceForTesting = ZhuyinEngine.forTesting(
             FakeLexicon(
                 readings = mapOf("ㄋㄧˇ" to listOf("你", "妳")),
                 next = mapOf("你" to listOf("好", "是"), "好" to listOf("嗎"))
             ),
             InMemoryUserDictionaryStore()
         )
-        startBopomofo()
+        startZhuyin()
 
         type("ㄋㄧˇ")
         pick(0)
@@ -664,7 +664,7 @@ class BopomofoControllerTest {
         val strip = inputView.findViewById<SuggestionStripView>(R.id.suggestion_strip_view)
         val toolbar = strip.findViewById<View>(R.id.toolbar_container)
         val candidates = strip.findViewById<View>(R.id.suggestions_strip)
-        startBopomofo()
+        startZhuyin()
         strip.setToolbarVisibility(true)
         assertTrue(toolbar.isVisible)
         assertFalse(candidates.isVisible)
@@ -681,7 +681,7 @@ class BopomofoControllerTest {
         // "Toolbar keys only" has no expand key: hiding its toolbar for the candidates
         // must not lose it for good.
         latinIME.prefs().edit { putString(Settings.PREF_TOOLBAR_MODE, "TOOLBAR_KEYS") }
-        startBopomofo()
+        startZhuyin()
         val inputView = createInputView()
         val strip = inputView.findViewById<SuggestionStripView>(R.id.suggestion_strip_view)
         val toolbar = strip.findViewById<View>(R.id.toolbar_container)
@@ -700,7 +700,7 @@ class BopomofoControllerTest {
     @Test fun toolbarKeysOnlyCanGetItsToolbarBackWhileNextWordsShow() {
         // After a pick, next words keep the list from emptying, so the toolbar
         // only comes back through the expand key.
-        BopomofoEngine.instanceForTesting = BopomofoEngine.forTesting(
+        ZhuyinEngine.instanceForTesting = ZhuyinEngine.forTesting(
             FakeLexicon(
                 readings = mapOf("ㄋㄧˇ" to listOf("你", "妳")),
                 next = mapOf("你" to listOf("好", "是"))
@@ -708,7 +708,7 @@ class BopomofoControllerTest {
             InMemoryUserDictionaryStore()
         )
         latinIME.prefs().edit { putString(Settings.PREF_TOOLBAR_MODE, "TOOLBAR_KEYS") }
-        startBopomofo()
+        startZhuyin()
         val inputView = createInputView()
         val strip = inputView.findViewById<SuggestionStripView>(R.id.suggestion_strip_view)
         val toolbar = strip.findViewById<View>(R.id.toolbar_container)
@@ -738,7 +738,7 @@ class BopomofoControllerTest {
     }
 
     @Test fun backspacingTheWholeReadingLeavesNothingBehind() {
-        startBopomofo()
+        startZhuyin()
         setText("你")
 
         type("ㄋㄧ")
@@ -753,7 +753,7 @@ class BopomofoControllerTest {
 
     @Test fun theSelectedCandidateIsBrighterThanTheRest() {
         val strip = realStrip()
-        startBopomofo()
+        startZhuyin()
 
         type("ㄋㄧˇ")
 
@@ -770,7 +770,7 @@ class BopomofoControllerTest {
     @Test fun spaceMovesTheSelectedCandidateThroughTheStrip() {
         val inputView = createInputView()
         val strip = inputView.findViewById<SuggestionStripView>(R.id.suggestion_strip_view)
-        startBopomofo()
+        startZhuyin()
 
         type("ㄋㄧˇ")
         assertEquals("你", highlightedWord(strip))
@@ -780,7 +780,7 @@ class BopomofoControllerTest {
         // Space cycles rather than committing; the reading stays in the box.
         assertEquals("", text)
         assertEquals("", composingText)
-        assertEquals("ㄋㄧˇ", assertNotNull(readingBox(inputView)).text.toString())
+        assertEquals("ㄋㄧˇ", assertNotNull(compositionBox(inputView)).text.toString())
         assertEquals("妳", highlightedWord(strip))
 
         codePoint(Constants.CODE_SPACE)
@@ -793,13 +793,13 @@ class BopomofoControllerTest {
     }
 
     @Test fun spacePastTheLastVisibleCandidateScrollsTheStrip() {
-        BopomofoEngine.instanceForTesting = BopomofoEngine.forTesting(
+        ZhuyinEngine.instanceForTesting = ZhuyinEngine.forTesting(
             FakeLexicon(readings = mapOf("ㄋㄧˇ" to listOf("你", "妳", "擬", "旎", "薿", "伱"))),
             InMemoryUserDictionaryStore()
         )
         val inputView = createInputView()
         val strip = inputView.findViewById<SuggestionStripView>(R.id.suggestion_strip_view)
-        startBopomofo()
+        startZhuyin()
 
         type("ㄋㄧˇ")
         assertEquals(listOf("你", "妳", "擬"), stripWords(strip))
@@ -812,7 +812,7 @@ class BopomofoControllerTest {
 
         assertEquals(listOf("妳", "擬", "旎"), stripWords(strip))
         assertEquals("旎", highlightedWord(strip))
-        assertEquals("ㄋㄧˇ", assertNotNull(readingBox(inputView)).text.toString())
+        assertEquals("ㄋㄧˇ", assertNotNull(compositionBox(inputView)).text.toString())
         assertEquals("", text)
 
         // One more keeps the highlight visible and brings in the next candidate.
@@ -829,13 +829,13 @@ class BopomofoControllerTest {
     @Test fun spaceKeepsTheSelectionVisiblePastTheStripsEighteenEntries() {
         val candidates = "一二三四五六七八九十甲乙丙丁戊己庚辛壬癸子丑寅卯辰"
             .map { it.toString() }
-        BopomofoEngine.instanceForTesting = BopomofoEngine.forTesting(
+        ZhuyinEngine.instanceForTesting = ZhuyinEngine.forTesting(
             FakeLexicon(readings = mapOf("ㄋㄧˇ" to candidates)),
             InMemoryUserDictionaryStore()
         )
         val inputView = createInputView()
         val strip = inputView.findViewById<SuggestionStripView>(R.id.suggestion_strip_view)
-        startBopomofo()
+        startZhuyin()
 
         type("ㄋㄧˇ")
         // The engine starts on the first candidate; 20 spaces select the 21st.
@@ -845,14 +845,14 @@ class BopomofoControllerTest {
         // already shown and still ends with the selected one.
         assertEquals(listOf("壬", "癸", "子"), stripWords(strip))
         assertEquals("子", highlightedWord(strip))
-        assertEquals("ㄋㄧˇ", assertNotNull(readingBox(inputView)).text.toString())
+        assertEquals("ㄋㄧˇ", assertNotNull(compositionBox(inputView)).text.toString())
         assertEquals("", text)
     }
 
     @Test fun enterCommitsTheSelectedCandidate() {
         val inputView = createInputView()
         val strip = inputView.findViewById<SuggestionStripView>(R.id.suggestion_strip_view)
-        startBopomofo()
+        startZhuyin()
 
         type("ㄋㄧˇ")
         codePoint(Constants.CODE_SPACE)
@@ -863,13 +863,13 @@ class BopomofoControllerTest {
         assertEquals("妳", text)
         assertEquals("", composingText)
         assertEquals(1, cursor)
-        assertFalse(assertNotNull(readingBox(inputView)).isVisible)
+        assertFalse(assertNotNull(compositionBox(inputView)).isVisible)
     }
 
     @Test fun punctuationFinishesWithTheSelectedCandidate() {
         val inputView = createInputView()
         val strip = inputView.findViewById<SuggestionStripView>(R.id.suggestion_strip_view)
-        startBopomofo()
+        startZhuyin()
 
         type("ㄋㄧˇ")
         codePoint(Constants.CODE_SPACE)
@@ -881,13 +881,13 @@ class BopomofoControllerTest {
         assertEquals("擬，", text)
         assertEquals("", composingText)
         assertEquals(2, cursor)
-        assertFalse(assertNotNull(readingBox(inputView)).isVisible)
+        assertFalse(assertNotNull(compositionBox(inputView)).isVisible)
     }
 
     @Test fun aDigitFinishesWithTheSelectedCandidate() {
         val inputView = createInputView()
         val strip = inputView.findViewById<SuggestionStripView>(R.id.suggestion_strip_view)
-        startBopomofo()
+        startZhuyin()
 
         type("ㄋㄧˇ")
         codePoint(Constants.CODE_SPACE)
@@ -898,12 +898,12 @@ class BopomofoControllerTest {
         assertEquals("妳1", text)
         assertEquals("", composingText)
         assertEquals(2, cursor)
-        assertFalse(assertNotNull(readingBox(inputView)).isVisible)
+        assertFalse(assertNotNull(compositionBox(inputView)).isVisible)
     }
 
     @Test fun tappingACandidateStillPicksTheTappedOneAfterSpace() {
         val strip = realStrip()
-        startBopomofo()
+        startZhuyin()
 
         type("ㄋㄧˇ")
         codePoint(Constants.CODE_SPACE)
@@ -919,7 +919,7 @@ class BopomofoControllerTest {
     }
 
     @Test fun nextWordsHaveNoSelectedCandidate() {
-        BopomofoEngine.instanceForTesting = BopomofoEngine.forTesting(
+        ZhuyinEngine.instanceForTesting = ZhuyinEngine.forTesting(
             FakeLexicon(
                 readings = mapOf("ㄋㄧˇ" to listOf("你", "妳")),
                 next = mapOf("你" to listOf("好", "是"))
@@ -928,7 +928,7 @@ class BopomofoControllerTest {
         )
         val inputView = createInputView()
         val strip = inputView.findViewById<SuggestionStripView>(R.id.suggestion_strip_view)
-        startBopomofo()
+        startZhuyin()
 
         type("ㄋㄧˇ")
         assertEquals("你", highlightedWord(strip))
@@ -944,7 +944,7 @@ class BopomofoControllerTest {
     }
 
     @Test fun punctuationAfterAPickClearsTheNextWords() {
-        BopomofoEngine.instanceForTesting = BopomofoEngine.forTesting(
+        ZhuyinEngine.instanceForTesting = ZhuyinEngine.forTesting(
             FakeLexicon(
                 readings = mapOf("ㄋㄧˇ" to listOf("你", "妳")),
                 next = mapOf("你" to listOf("好", "是"))
@@ -953,7 +953,7 @@ class BopomofoControllerTest {
         )
         val inputView = createInputView()
         val strip = inputView.findViewById<SuggestionStripView>(R.id.suggestion_strip_view)
-        startBopomofo()
+        startZhuyin()
 
         type("ㄋㄧˇ")
         pick(0)
@@ -988,7 +988,7 @@ class BopomofoControllerTest {
 
     @Test fun candidatesReadLeftToRightMostLikelyFirst() {
         val strip = realStrip()
-        startBopomofo()
+        startZhuyin()
 
         type("ㄋㄧˇ")
 
@@ -1004,7 +1004,7 @@ class BopomofoControllerTest {
     }
 
     @Test fun nextWordsReadLeftToRightMostLikelyFirst() {
-        BopomofoEngine.instanceForTesting = BopomofoEngine.forTesting(
+        ZhuyinEngine.instanceForTesting = ZhuyinEngine.forTesting(
             FakeLexicon(
                 readings = mapOf("ㄋㄧˇ" to listOf("你", "妳")),
                 next = mapOf("你" to listOf("好", "是"))
@@ -1012,7 +1012,7 @@ class BopomofoControllerTest {
             InMemoryUserDictionaryStore()
         )
         val strip = realStrip()
-        startBopomofo()
+        startZhuyin()
 
         type("ㄋㄧˇ")
         pick(0)
@@ -1051,7 +1051,7 @@ class BopomofoControllerTest {
     }
 
     @Test fun theMoreCandidatesPopupReadsLeftToRight() {
-        BopomofoEngine.instanceForTesting = BopomofoEngine.forTesting(
+        ZhuyinEngine.instanceForTesting = ZhuyinEngine.forTesting(
             FakeLexicon(readings = mapOf("ㄋㄧˇ" to listOf("你", "妳", "擬", "旎", "薿", "伱"))),
             InMemoryUserDictionaryStore()
         )
@@ -1062,7 +1062,7 @@ class BopomofoControllerTest {
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
         )
         strip.layout(0, 0, 1080, strip.measuredHeight)
-        startBopomofo()
+        startZhuyin()
         type("ㄋㄧˇ")
         assertEquals(listOf("你", "妳", "擬"), stripWords(strip))
 

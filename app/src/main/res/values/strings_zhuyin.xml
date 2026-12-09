@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<resources>
+    <!-- Name of the Zhuyin layout in the language settings and Android's keyboard picker.
+         A fixed name: it doesn't use the locale display name ("Chinese (Taiwan)"). -->
+    <string name="subtype_zhuyin" translatable="false">Chinese, Traditional - Zhuyin</string>
+    <!-- Debug-only field for the Zhuyin phone checks. -->
+    <string name="zhuyin_test_field_title" translatable="false">Zhuyin test field</string>
+    <string name="zhuyin_test_field_description" translatable="false">Type with the Zhuyin keyboard. The text it receives is shown below.</string>
+    <string name="zhuyin_test_field_empty" translatable="false">No text yet</string>
+    <string name="zhuyin_test_field_composition" translatable="false">Composition: %1$s</string>
+    <string name="zhuyin_test_field_cursor" translatable="false">Selection: %1$d–%2$d</string>
+    <string name="zhuyin_test_field_clear" translatable="false">Clear</string>
+    <!-- Spoken description of the composition box above the keyboard. -->
+    <string name="zhuyin_composition_box_description" translatable="false">Composition: %1$s</string>
+</resources>

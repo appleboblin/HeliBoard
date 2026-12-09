@@ -239,22 +239,22 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         toolbarExpandKey.scaleX = (if (toolbarVisible) -1f else 1f) * direction
     }
 
-    /** Whether the current suggestions are Bopomofo's own list: its candidates or next words. */
-    private var bopomofoList = false
+    /** Whether the current suggestions are Zhuyin's own list: its candidates or next words. */
+    private var zhuyinList = false
 
     /**
-     * [bopomofoList]: these are Bopomofo's candidates or next words. They are laid out in
+     * [zhuyinList]: these are Zhuyin's candidates or next words. They are laid out in
      * reading order, most likely first, and in "Toolbar keys only" mode they show the expand key,
      * since they have to hide the toolbar.
      */
     @JvmOverloads
-    fun setSuggestions(suggestions: SuggestedWords, isRtlLanguage: Boolean, bopomofoList: Boolean = false) {
-        this.bopomofoList = bopomofoList
+    fun setSuggestions(suggestions: SuggestedWords, isRtlLanguage: Boolean, zhuyinList: Boolean = false) {
+        this.zhuyinList = zhuyinList
         clear()
         setRtl(isRtlLanguage)
         suggestedWords = suggestions
         startIndexOfMoreSuggestions = layoutHelper.layoutAndReturnStartIndexOfMoreSuggestions(
-            context, suggestedWords, suggestionsStrip, this, bopomofoList
+            context, suggestedWords, suggestionsStrip, this, zhuyinList
         )
         isExternalSuggestionVisible = false
         updateKeys()
@@ -441,7 +441,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         }
         if (!moreSuggestionsView.show(
                 suggestedWords, startIndexOfMoreSuggestions, moreSuggestionsContainer, layoutHelper, this,
-                bopomofoList
+                zhuyinList
         ))
             return false
         for (i in 0..<startIndexOfMoreSuggestions) {
@@ -481,7 +481,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             suggestedWords.isObsoleteSuggestions, suggestedWords.inputStyle, suggestedWords.sequenceNumber,
             suggestedWords.selectedIndex
         )
-        setSuggestions(newSuggestedWords, direction != 1, bopomofoList)
+        setSuggestions(newSuggestedWords, direction != 1, zhuyinList)
         suggestionsStrip.isVisible = true
 
         // Show the toolbar if no suggestions are left and the "Auto show toolbar" setting is enabled
@@ -521,7 +521,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         val settingsValues = Settings.getValues()
 
         val toolbarIsExpandable = settingsValues.mToolbarMode == ToolbarMode.EXPANDABLE
-                || (settingsValues.mToolbarMode == ToolbarMode.TOOLBAR_KEYS && bopomofoList && !suggestedWords.isEmpty())
+                || (settingsValues.mToolbarMode == ToolbarMode.TOOLBAR_KEYS && zhuyinList && !suggestedWords.isEmpty())
         if (settingsValues.mIncognitoModeEnabled) {
             toolbarExpandKey.setImageDrawable(incognitoIcon)
             toolbarExpandKey.isVisible = true

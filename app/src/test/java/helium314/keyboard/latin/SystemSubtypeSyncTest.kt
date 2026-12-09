@@ -37,8 +37,8 @@ class SystemSubtypeSyncTest {
     private val shadow = shadowOf(RichInputMethodManager.getInstance().inputMethodManager)
         as ShadowInputMethodManager2
     private val en = SubtypeSettings.getResourceSubtypesForLocale(Locale.US).first()
-    private val bopomofo = SubtypeSettings.getResourceSubtypesForLocale("zh-TW".constructLocale())
-        .first { it.mainLayoutNameOrQwerty() == "bopomofo" }
+    private val zhuyin = SubtypeSettings.getResourceSubtypesForLocale("zh-TW".constructLocale())
+        .first { it.mainLayoutNameOrQwerty() == "zhuyin" }
 
     @BeforeTest
     fun startWithoutEnabledSubtypes() {
@@ -53,7 +53,7 @@ class SystemSubtypeSyncTest {
     @Test
     fun syncRegistersEnabledSubtypesAndTheirHashCodes() {
         SubtypeSettings.addEnabledSubtype(latinIME.prefs(), en)
-        SubtypeSettings.addEnabledSubtype(latinIME.prefs(), bopomofo)
+        SubtypeSettings.addEnabledSubtype(latinIME.prefs(), zhuyin)
         shadow.clearSubtypeRecordings()
 
         SystemSubtypeSync.sync()
@@ -61,44 +61,44 @@ class SystemSubtypeSyncTest {
         val registered = shadow.additionalSubtypes
         val enabled = shadow.explicitHashCodes
         assertEquals(RichInputMethodManager.getInstance().inputMethodInfoOfThisIme.id, registered?.first)
-        assertEquals(listOf(en, bopomofo), registered?.second) // HeliBoard's order
-        assertEquals(listOf(en.hashCode(), bopomofo.hashCode()), enabled?.second)
+        assertEquals(listOf(en, zhuyin), registered?.second) // HeliBoard's order
+        assertEquals(listOf(en.hashCode(), zhuyin.hashCode()), enabled?.second)
         assertEquals(registered?.first, enabled?.first)
     }
 
     @Test
-    fun bopomofoIsListedInAndroidAsItsSpaceBarName() {
+    fun zhuyinIsListedInAndroidAsItsSpaceBarName() {
         SubtypeSettings.addEnabledSubtype(latinIME.prefs(), en)
-        SubtypeSettings.addEnabledSubtype(latinIME.prefs(), bopomofo)
+        SubtypeSettings.addEnabledSubtype(latinIME.prefs(), zhuyin)
         shadow.clearSubtypeRecordings()
 
         SystemSubtypeSync.sync()
 
-        val (enForAndroid, bopomofoForAndroid) = shadow.additionalSubtypes!!.second
+        val (enForAndroid, zhuyinForAndroid) = shadow.additionalSubtypes!!.second
         assertSame(en, enForAndroid) // other languages go to Android unchanged
-        assertEquals("繁體注音", bopomofoForAndroid.nameOverride.toString())
-        assertEquals(0, bopomofoForAndroid.nameResId) // Android only shows the override without one
+        assertEquals("繁體注音", zhuyinForAndroid.nameOverride.toString())
+        assertEquals(0, zhuyinForAndroid.nameResId) // Android only shows the override without one
         // same identity, so Android's switcher callback still matches HeliBoard's subtype
-        assertEquals(bopomofo.hashCode(), bopomofoForAndroid.hashCode())
-        assertEquals(bopomofo, bopomofoForAndroid)
-        assertEquals(bopomofo.extraValue, bopomofoForAndroid.extraValue)
-        assertEquals(bopomofo.languageTag, bopomofoForAndroid.languageTag)
+        assertEquals(zhuyin.hashCode(), zhuyinForAndroid.hashCode())
+        assertEquals(zhuyin, zhuyinForAndroid)
+        assertEquals(zhuyin.extraValue, zhuyinForAndroid.extraValue)
+        assertEquals(zhuyin.languageTag, zhuyinForAndroid.languageTag)
     }
 
     @Test
     fun switchingFromAndroidKeepsHeliBoardsOwnSubtype() {
         SubtypeSettings.addEnabledSubtype(latinIME.prefs(), en)
-        SubtypeSettings.addEnabledSubtype(latinIME.prefs(), bopomofo)
+        SubtypeSettings.addEnabledSubtype(latinIME.prefs(), zhuyin)
         latinIME.switchToSubtype(en)
 
         // Android's switcher button hands back the renamed copy
-        latinIME.onCurrentInputMethodSubtypeChanged(SystemSubtypeSync.forAndroid(bopomofo))
+        latinIME.onCurrentInputMethodSubtypeChanged(SystemSubtypeSync.forAndroid(zhuyin))
 
         val current = RichInputMethodManager.getInstance().currentSubtype.rawSubtype
-        assertSame(bopomofo, current)
+        assertSame(zhuyin, current)
         // the copy has no name resource; keeping it would cache a fallback name under the shared ID
         assertEquals("Chinese, Traditional - Zhuyin", current.displayName())
-        assertEquals("Chinese, Traditional - Zhuyin", bopomofo.displayName())
+        assertEquals("Chinese, Traditional - Zhuyin", zhuyin.displayName())
     }
 
     @Test
@@ -156,10 +156,10 @@ class SystemSubtypeSyncTest {
     @Test
     fun removingALanguageSyncsWithSystem() {
         SubtypeSettings.addEnabledSubtype(latinIME.prefs(), en)
-        SubtypeSettings.addEnabledSubtype(latinIME.prefs(), bopomofo)
+        SubtypeSettings.addEnabledSubtype(latinIME.prefs(), zhuyin)
         shadow.clearSubtypeRecordings()
 
-        val removed = SubtypeSettings.removeEnabledSubtype(latinIME, bopomofo)
+        val removed = SubtypeSettings.removeEnabledSubtype(latinIME, zhuyin)
 
         assertTrue(removed)
         assertEquals(listOf(en), shadow.additionalSubtypes?.second)
@@ -169,12 +169,12 @@ class SystemSubtypeSyncTest {
     @Test
     fun reloadingEnabledSubtypesSyncsWithSystem() {
         SubtypeSettings.addEnabledSubtype(latinIME.prefs(), en)
-        SubtypeSettings.addEnabledSubtype(latinIME.prefs(), bopomofo)
+        SubtypeSettings.addEnabledSubtype(latinIME.prefs(), zhuyin)
         shadow.clearSubtypeRecordings()
 
         SubtypeSettings.reloadEnabledSubtypes(latinIME)
 
-        assertEquals(listOf(en, bopomofo), shadow.additionalSubtypes?.second)
-        assertEquals(listOf(en.hashCode(), bopomofo.hashCode()), shadow.explicitHashCodes?.second)
+        assertEquals(listOf(en, zhuyin), shadow.additionalSubtypes?.second)
+        assertEquals(listOf(en.hashCode(), zhuyin.hashCode()), shadow.explicitHashCodes?.second)
     }
 }

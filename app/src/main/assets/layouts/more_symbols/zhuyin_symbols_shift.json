@@ -1,6 +1,6 @@
 [
 // SPDX-License-Identifier: GPL-3.0-only
-// Bopomofo (Da Qian) shifted symbols page, ported from the FUTO layouts/Chinese/zh_bopomofo_symbols_shift.yaml
+// Zhuyin (Da Qian) shifted symbols page, ported from the FUTO Chinese Zhuyin shifted symbols layout.
   [
     { "label": "~" },
     { "label": "`" },

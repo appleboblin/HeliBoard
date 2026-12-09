@@ -40,16 +40,16 @@ import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 @Config(shadows = [ShadowInputMethodManager2::class])
-class BopomofoLayoutTest {
+class ZhuyinLayoutTest {
     private val latinIME = Robolectric.setupService(LatinIME::class.java)
-    private val bopomofoSubtype = SubtypeSettings
+    private val zhuyinSubtype = SubtypeSettings
         .getResourceSubtypesForLocale("zh-TW".constructLocale())
-        .first { it.mainLayoutNameOrQwerty() == "bopomofo" }
+        .first { it.mainLayoutNameOrQwerty() == "zhuyin" }
 
     private fun settingsValues(numberRow: Boolean, numberRowInSymbols: Boolean): SettingsValues {
         val prefs = latinIME.prefs()
-        SubtypeSettings.addEnabledSubtype(prefs, bopomofoSubtype)
-        SubtypeSettings.setSelectedSubtype(prefs, bopomofoSubtype)
+        SubtypeSettings.addEnabledSubtype(prefs, zhuyinSubtype)
+        SubtypeSettings.setSelectedSubtype(prefs, zhuyinSubtype)
         prefs.edit()
             .putBoolean(Settings.PREF_SHOW_NUMBER_ROW, numberRow)
             .putBoolean(Settings.PREF_SHOW_NUMBER_ROW_IN_SYMBOLS, numberRowInSymbols)
@@ -65,7 +65,7 @@ class BopomofoLayoutTest {
 
     private fun keyboardParams(
         element: KeyboardElement,
-        subtype: RichInputMethodSubtype = RichInputMethodSubtype.get(bopomofoSubtype),
+        subtype: RichInputMethodSubtype = RichInputMethodSubtype.get(zhuyinSubtype),
         settings: SettingsValues? = null
     ): KeyboardParams {
         val layoutSetParams = KeyboardLayoutSet.Params().apply {
@@ -93,20 +93,20 @@ class BopomofoLayoutTest {
     }
 
     @Test fun subtypeEntryPointsAtTheNewLayouts() {
-        assertEquals("subtype_bopomofo", latinIME.resources.getResourceEntryName(bopomofoSubtype.nameResId))
-        assertEquals("bopomofo", bopomofoSubtype.mainLayoutNameOrQwerty())
-        val subtype = RichInputMethodSubtype.get(bopomofoSubtype)
-        assertEquals("bopomofo_symbols", subtype.layouts[LayoutType.SYMBOLS])
-        assertEquals("bopomofo_symbols_shift", subtype.layouts[LayoutType.MORE_SYMBOLS])
-        assertEquals("functional_keys_bopomofo", subtype.layouts[LayoutType.FUNCTIONAL])
+        assertEquals("subtype_zhuyin", latinIME.resources.getResourceEntryName(zhuyinSubtype.nameResId))
+        assertEquals("zhuyin", zhuyinSubtype.mainLayoutNameOrQwerty())
+        val subtype = RichInputMethodSubtype.get(zhuyinSubtype)
+        assertEquals("zhuyin_symbols", subtype.layouts[LayoutType.SYMBOLS])
+        assertEquals("zhuyin_symbols_shift", subtype.layouts[LayoutType.MORE_SYMBOLS])
+        assertEquals("functional_keys_zhuyin", subtype.layouts[LayoutType.FUNCTIONAL])
         assertTrue(subtype.hasExtraValue(Constants.Subtype.ExtraValue.BUILT_IN_NUMBER_ROW))
         assertTrue(subtype.hasExtraValue(Constants.Subtype.ExtraValue.NO_SHIFT_KEY))
-        assertFalse(bopomofoSubtype.isAsciiCapable)
+        assertFalse(zhuyinSubtype.isAsciiCapable)
     }
 
     @Test fun namesInSettingsAndOnSpaceBar() {
-        assertEquals("Chinese, Traditional - Zhuyin", bopomofoSubtype.displayName())
-        val subtype = RichInputMethodSubtype.get(bopomofoSubtype)
+        assertEquals("Chinese, Traditional - Zhuyin", zhuyinSubtype.displayName())
+        val subtype = RichInputMethodSubtype.get(zhuyinSubtype)
         assertEquals("繁體注音", subtype.middleDisplayName)
         assertEquals("繁體注音", subtype.fullDisplayName)
     }
@@ -210,7 +210,7 @@ class BopomofoLayoutTest {
         val settings = settingsValues(numberRow = false, numberRowInSymbols = false)
         val editorInfo = EditorInfo().apply { inputType = InputType.TYPE_CLASS_TEXT }
         val keyboard = KeyboardLayoutSet.Builder(latinIME, editorInfo, settings)
-            .setSubtype(RichInputMethodSubtype.get(bopomofoSubtype))
+            .setSubtype(RichInputMethodSubtype.get(zhuyinSubtype))
             .setKeyboardGeometry(1080, 800)
             .build()
             .getKeyboard(KeyboardElement.ALPHABET)
@@ -297,7 +297,7 @@ class BopomofoLayoutTest {
             KeyboardElement.SYMBOLS_SHIFTED
         ).forEach { element ->
             val layoutSet = KeyboardLayoutSet.Builder(latinIME, editorInfo, settings)
-                .setSubtype(RichInputMethodSubtype.get(bopomofoSubtype))
+                .setSubtype(RichInputMethodSubtype.get(zhuyinSubtype))
                 .setKeyboardGeometry(1080, 800)
                 .build()
             assertTrue(layoutSet.getKeyboard(element).sortedKeys.isNotEmpty())
@@ -334,7 +334,7 @@ class BopomofoLayoutTest {
         val settings = settingsValues(numberRow = false, numberRowInSymbols = false)
         val editorInfo = EditorInfo().apply { inputType = InputType.TYPE_CLASS_TEXT }
         val keyboard = KeyboardLayoutSet.Builder(latinIME, editorInfo, settings)
-            .setSubtype(RichInputMethodSubtype.get(bopomofoSubtype))
+            .setSubtype(RichInputMethodSubtype.get(zhuyinSubtype))
             .setKeyboardGeometry(1080, 800)
             .build()
             .getKeyboard(KeyboardElement.ALPHABET)
@@ -346,7 +346,7 @@ class BopomofoLayoutTest {
         assertEquals(listOf("/", "?"), popups("ㄥ"))
     }
 
-    @Test fun numberRowSettingDoesNotAddRowToBopomofo() {
+    @Test fun numberRowSettingDoesNotAddRowToZhuyin() {
         val settings = settingsValues(numberRow = true, numberRowInSymbols = true)
 
         val alphabetRows = KeyboardParser(keyboardParams(KeyboardElement.ALPHABET, settings = settings), latinIME).parseLayout()

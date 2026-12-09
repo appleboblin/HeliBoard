@@ -77,16 +77,16 @@ final class SuggestionStripLayoutHelper {
     private final int mColorTypedWord;
     private final int mColorAutoCorrect;
     private final int mColorSuggested;
-    // Bopomofo's unselected candidates are dimmer than the selected one, like Gboard's.
-    private final int mColorBopomofo;
+    // Zhuyin's unselected candidates are dimmer than the selected one, like Gboard's.
+    private final int mColorZhuyin;
     private final float mAlphaObsoleted;
     private final float mCenterSuggestionWeight;
     private final int mCenterPositionInStrip;
     private final int mTypedWordPositionWhenAutocorrect;
-    // Bopomofo's list is laid out in reading order: index 0 in the first slot, all slots the same
+    // Zhuyin's list is laid out in reading order: index 0 in the first slot, all slots the same
     // width. Set for each layout.
     private boolean mInReadingOrder;
-    // Bopomofo's highlighted candidate, and the entry shown in the first slot when the strip has
+    // Zhuyin's highlighted candidate, and the entry shown in the first slot when the strip has
     // scrolled to keep the highlight visible. Both are set for each layout.
     private int mSelectedIndex = SuggestedWords.NOT_A_SELECTED_INDEX;
     private int mFirstVisibleIndex = 0;
@@ -130,7 +130,7 @@ final class SuggestionStripLayoutHelper {
         mColorTypedWord = colors.get(ColorType.SUGGESTION_TYPED_WORD);
         mColorAutoCorrect = colors.get(ColorType.SUGGESTION_AUTO_CORRECT);
         mColorSuggested = colors.get(ColorType.SUGGESTED_WORD);
-        mColorBopomofo = colors.get(ColorType.KEY_HINT_TEXT);
+        mColorZhuyin = colors.get(ColorType.KEY_HINT_TEXT);
         final int colorMoreSuggestionsHint = colors.get(ColorType.MORE_SUGGESTIONS_HINT);
 
         mSuggestionsCountInStrip = a.getInt(
@@ -300,7 +300,7 @@ final class SuggestionStripLayoutHelper {
             if (mSelectedIndex < 0) {
                 return mColorSuggested;
             }
-            return indexInSuggestedWords == mSelectedIndex ? mColorAutoCorrect : mColorBopomofo;
+            return indexInSuggestedWords == mSelectedIndex ? mColorAutoCorrect : mColorZhuyin;
         }
         // Use identity for strings, not #equals : it's the typed word if it's the same object
         boolean isTypedWord = suggestedWords.getInfo(indexInSuggestedWords).isKindOf(SuggestedWordInfo.KIND_TYPED);
@@ -339,7 +339,7 @@ final class SuggestionStripLayoutHelper {
      * @param suggestedWords suggestions to be shown in the suggestions strip.
      * @param stripView the suggestions strip view.
      * @param placerView the view where the debug info will be placed.
-     * @param inReadingOrder lay the words out in index order, most likely first (Bopomofo),
+     * @param inReadingOrder lay the words out in index order, most likely first (Zhuyin),
      *        instead of the most likely in the center.
      * @return the start index of more suggestions.
      */

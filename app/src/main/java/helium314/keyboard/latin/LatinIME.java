@@ -684,7 +684,7 @@ public class LatinIME extends InputMethodService implements
     }
 
     public void updateSuggestionStripView(View view) {
-        mInputLogic.setBopomofoInputView(view);
+        mInputLogic.setZhuyinInputView(view);
         mSuggestionStripView = mSettings.getCurrent().mToolbarMode == ToolbarMode.HIDDEN || isEmojiSearch()
                                ? null
                                : view.findViewById(R.id.suggestion_strip_view);
@@ -1351,16 +1351,16 @@ public class LatinIME extends InputMethodService implements
 
     @Override
     public void setSuggestions(final SuggestedWords suggestedWords) {
-        if (mInputLogic.isBopomofoActive()) {
-            if (!mInputLogic.isBopomofoStripSuggestions(suggestedWords)) return;
+        if (mInputLogic.isZhuyinActive()) {
+            if (!mInputLogic.isZhuyinStripSuggestions(suggestedWords)) return;
             mInputLogic.setSuggestedWords(suggestedWords);
             if (hasSuggestionStripView()) {
                 final boolean toolbarKeysOnly = mSettings.getCurrent().mToolbarMode == ToolbarMode.TOOLBAR_KEYS;
-                // The strip lays out Bopomofo's list in reading order, and "Toolbar keys only"
+                // The strip lays out Zhuyin's list in reading order, and "Toolbar keys only"
                 // shows its expand key while the list hides the toolbar.
                 mSuggestionStripView.setSuggestions(suggestedWords,
                         mRichImm.getCurrentSubtype().isRtlSubtype(), true);
-                // Bopomofo candidates are how a reading becomes text, so a toolbar opened by
+                // Zhuyin candidates are how a reading becomes text, so a toolbar opened by
                 // "Auto show toolbar" must not cover them, whatever the suggestion settings are.
                 if (!suggestedWords.isEmpty()) mSuggestionStripView.setToolbarVisibility(false);
                 // Once the controller has nothing to show, "Toolbar keys only" gets its toolbar back.
@@ -1420,7 +1420,7 @@ public class LatinIME extends InputMethodService implements
     // and there is a selection of text or it's the start of a line.
     @Override
     public void setNeutralSuggestionStrip() {
-        if (mInputLogic.isBopomofoActive()) return;
+        if (mInputLogic.isZhuyinActive()) return;
         final SettingsValues currentSettings = mSettings.getCurrent();
         if (tryShowClipboardSuggestion()) {
             // clipboard suggestion has been set

@@ -1,6 +1,6 @@
 # AGENTS.md: appleboblin/HeliBoard
 
-This is the owner's fork of [HeliBoard](https://github.com/HeliBorg/HeliBoard). The goal is one keyboard app for English and Bopomofo (Zhuyin), with the Zhuyin engine from `appleboblin/zhuyin-engine` (`~/github/zhuyin-engine`).
+This is the owner's fork of [HeliBoard](https://github.com/HeliBorg/HeliBoard). The goal is one keyboard app for English and Zhuyin, with the Zhuyin engine from `appleboblin/zhuyin-engine` (`~/github/zhuyin-engine`).
 
 The plan, its phases and the issues for each phase live in the owner's planning repo, `~/github/futo-bopomofo`: read `docs/heliboard/PLAN.md` there before design work. Day-to-day bugs and tasks for the keyboard are issues in this repo.
 
@@ -49,7 +49,7 @@ The `upstream` remote (`HeliBorg/HeliBoard`) is fetch-only; its push URL is set 
 Write for someone who knows the keyboard but hasn't read the plans or the code.
 
 - PRs are squash-merged (except upstream merges, above). The PR title and description become the commit message, and GitHub adds "(#N)" to the title, so the owner can merge on GitHub without editing anything.
-- PR title: a short, plain summary of what changed, e.g. "Add the Bopomofo layout".
+- PR title: a short, plain summary of what changed, e.g. "Add the Zhuyin layout".
 - PR description: a few short bullets, one per change, saying what changed and why in plain words. Say what was tested and what wasn't. No headings, no diff blocks: GitHub already shows the changes.
 - When more than one model built or fixed a PR, one bullet in its description says so in plain words, followed by what each one changed, e.g. "Built by DeepSeek V4.1 Flash from issue #2; reviewed and fixed by Claude Opus 5.5". Add your own bullets; another model's bullets stay as it wrote them, apart from facts that have gone stale.
 - Commits on the branch follow the same style: a short summary line and an optional bullet body, then the credit lines below.

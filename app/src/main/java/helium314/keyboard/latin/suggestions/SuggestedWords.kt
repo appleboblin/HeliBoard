@@ -24,7 +24,7 @@ open class SuggestedWords @JvmOverloads constructor(
     /** Sequence number for auto-commit */
     val sequenceNumber: Int,
     /**
-     * The entry the strip shows as selected, or [NOT_A_SELECTED_INDEX]. Bopomofo sets it
+     * The entry the strip shows as selected, or [NOT_A_SELECTED_INDEX]. Zhuyin sets it
      * to the engine's highlighted candidate; every other list leaves it unset.
      */
     val selectedIndex: Int = NOT_A_SELECTED_INDEX
