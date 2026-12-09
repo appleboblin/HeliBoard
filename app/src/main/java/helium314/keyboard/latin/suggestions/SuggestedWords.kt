@@ -9,7 +9,7 @@ import android.view.inputmethod.CompletionInfo
 import helium314.keyboard.latin.InputStyle
 import helium314.keyboard.latin.define.DebugFlags
 
-open class SuggestedWords(
+open class SuggestedWords @JvmOverloads constructor(
     val suggestedWordInfoList: List<SuggestedWordInfo>,
     val rawSuggestions: List<SuggestedWordInfo>?,
     val typedWordInfo: SuggestedWordInfo?,
@@ -22,7 +22,12 @@ open class SuggestedWords(
     /** How the input for these suggested words was done by the user */
     val inputStyle: InputStyle,
     /** Sequence number for auto-commit */
-    val sequenceNumber: Int
+    val sequenceNumber: Int,
+    /**
+     * The entry the strip shows as selected, or [NOT_A_SELECTED_INDEX]. Bopomofo sets it
+     * to the engine's highlighted candidate; every other list leaves it unset.
+     */
+    val selectedIndex: Int = NOT_A_SELECTED_INDEX
 ) : Collection<SuggestedWordInfo> {
     override fun isEmpty() = suggestedWordInfoList.isEmpty()
 
@@ -102,6 +107,7 @@ open class SuggestedWords(
         const val INDEX_OF_TYPED_WORD: Int = 0
         const val INDEX_OF_AUTO_CORRECTION: Int = 1
         const val NOT_A_SEQUENCE_NUMBER: Int = -1
+        const val NOT_A_SELECTED_INDEX: Int = -1
 
         // The maximum number of suggestions available.
         const val MAX_SUGGESTIONS: Int = 18

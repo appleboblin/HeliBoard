@@ -17,6 +17,7 @@ import helium314.keyboard.event.Event
 import helium314.keyboard.keyboard.KeyboardSwitcher
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
 import helium314.keyboard.latin.bopomofo.BopomofoEngine
+import helium314.keyboard.latin.common.ColorType
 import helium314.keyboard.latin.common.Constants
 import helium314.keyboard.latin.common.LocaleUtils.constructLocale
 import helium314.keyboard.latin.inputlogic.InputLogic
@@ -750,12 +751,236 @@ class BopomofoControllerTest {
         assertEquals(1, cursor)
     }
 
-    private fun stripWords(strip: SuggestionStripView): List<String> {
+    @Test fun theSelectedCandidateIsBrighterThanTheRest() {
+        val strip = realStrip()
+        startBopomofo()
+
+        type("ㄋㄧˇ")
+
+        val colors = Settings.getValues().mColors
+        val views = stripWordViews(strip)
+        assertEquals(listOf("你", "妳", "擬"), views.map { it.text.toString() })
+        // The engine selects the first candidate, so the strip shows it in the full
+        // text colour and dims the rest like key hints, as Gboard does.
+        assertEquals(colors.get(ColorType.SUGGESTION_AUTO_CORRECT), views[0].currentTextColor)
+        assertEquals(colors.get(ColorType.KEY_HINT_TEXT), views[1].currentTextColor)
+        assertEquals(colors.get(ColorType.KEY_HINT_TEXT), views[2].currentTextColor)
+    }
+
+    @Test fun spaceMovesTheSelectedCandidateThroughTheStrip() {
+        val inputView = createInputView()
+        val strip = inputView.findViewById<SuggestionStripView>(R.id.suggestion_strip_view)
+        startBopomofo()
+
+        type("ㄋㄧˇ")
+        assertEquals("你", highlightedWord(strip))
+
+        codePoint(Constants.CODE_SPACE)
+
+        // Space cycles rather than committing; the reading stays in the box.
+        assertEquals("", text)
+        assertEquals("", composingText)
+        assertEquals("ㄋㄧˇ", assertNotNull(readingBox(inputView)).text.toString())
+        assertEquals("妳", highlightedWord(strip))
+
+        codePoint(Constants.CODE_SPACE)
+        assertEquals("擬", highlightedWord(strip))
+
+        // The highlight wraps round to the first candidate.
+        codePoint(Constants.CODE_SPACE)
+        assertEquals("你", highlightedWord(strip))
+        assertEquals("", text)
+    }
+
+    @Test fun spacePastTheLastVisibleCandidateScrollsTheStrip() {
+        BopomofoEngine.instanceForTesting = BopomofoEngine.forTesting(
+            FakeLexicon(readings = mapOf("ㄋㄧˇ" to listOf("你", "妳", "擬", "旎", "薿", "伱"))),
+            InMemoryUserDictionaryStore()
+        )
+        val inputView = createInputView()
+        val strip = inputView.findViewById<SuggestionStripView>(R.id.suggestion_strip_view)
+        startBopomofo()
+
+        type("ㄋㄧˇ")
+        assertEquals(listOf("你", "妳", "擬"), stripWords(strip))
+
+        // The fourth candidate is past the three visible slots, so the strip
+        // scrolls and keeps the selected one in the last slot.
+        codePoint(Constants.CODE_SPACE)
+        codePoint(Constants.CODE_SPACE)
+        codePoint(Constants.CODE_SPACE)
+
+        assertEquals(listOf("妳", "擬", "旎"), stripWords(strip))
+        assertEquals("旎", highlightedWord(strip))
+        assertEquals("ㄋㄧˇ", assertNotNull(readingBox(inputView)).text.toString())
+        assertEquals("", text)
+
+        // One more keeps the highlight visible and brings in the next candidate.
+        codePoint(Constants.CODE_SPACE)
+        assertEquals(listOf("擬", "旎", "薿"), stripWords(strip))
+        assertEquals("薿", highlightedWord(strip))
+
+        // A tap still picks the word under the finger, through the scrolled window.
+        stripWordViews(strip).first { it.text.toString() == "旎" }.performClick()
+        idle()
+        assertEquals("旎", text)
+    }
+
+    @Test fun spaceKeepsTheSelectionVisiblePastTheStripsEighteenEntries() {
+        val candidates = "一二三四五六七八九十甲乙丙丁戊己庚辛壬癸子丑寅卯辰"
+            .map { it.toString() }
+        BopomofoEngine.instanceForTesting = BopomofoEngine.forTesting(
+            FakeLexicon(readings = mapOf("ㄋㄧˇ" to candidates)),
+            InMemoryUserDictionaryStore()
+        )
+        val inputView = createInputView()
+        val strip = inputView.findViewById<SuggestionStripView>(R.id.suggestion_strip_view)
+        startBopomofo()
+
+        type("ㄋㄧˇ")
+        // The engine starts on the first candidate; 20 spaces select the 21st.
+        repeat(20) { codePoint(Constants.CODE_SPACE) }
+
+        // The strip holds 18 entries, so its window starts after the candidates
+        // already shown and still ends with the selected one.
+        assertEquals(listOf("壬", "癸", "子"), stripWords(strip))
+        assertEquals("子", highlightedWord(strip))
+        assertEquals("ㄋㄧˇ", assertNotNull(readingBox(inputView)).text.toString())
+        assertEquals("", text)
+    }
+
+    @Test fun enterCommitsTheSelectedCandidate() {
+        val inputView = createInputView()
+        val strip = inputView.findViewById<SuggestionStripView>(R.id.suggestion_strip_view)
+        startBopomofo()
+
+        type("ㄋㄧˇ")
+        codePoint(Constants.CODE_SPACE)
+        assertEquals("妳", highlightedWord(strip))
+
+        codePoint(Constants.CODE_ENTER)
+
+        assertEquals("妳", text)
+        assertEquals("", composingText)
+        assertEquals(1, cursor)
+        assertFalse(assertNotNull(readingBox(inputView)).isVisible)
+    }
+
+    @Test fun punctuationFinishesWithTheSelectedCandidate() {
+        val inputView = createInputView()
+        val strip = inputView.findViewById<SuggestionStripView>(R.id.suggestion_strip_view)
+        startBopomofo()
+
+        type("ㄋㄧˇ")
+        codePoint(Constants.CODE_SPACE)
+        codePoint(Constants.CODE_SPACE)
+        assertEquals("擬", highlightedWord(strip))
+
+        type("，")
+
+        assertEquals("擬，", text)
+        assertEquals("", composingText)
+        assertEquals(2, cursor)
+        assertFalse(assertNotNull(readingBox(inputView)).isVisible)
+    }
+
+    @Test fun aDigitFinishesWithTheSelectedCandidate() {
+        val inputView = createInputView()
+        val strip = inputView.findViewById<SuggestionStripView>(R.id.suggestion_strip_view)
+        startBopomofo()
+
+        type("ㄋㄧˇ")
+        codePoint(Constants.CODE_SPACE)
+        assertEquals("妳", highlightedWord(strip))
+
+        codePoint('1'.code)
+
+        assertEquals("妳1", text)
+        assertEquals("", composingText)
+        assertEquals(2, cursor)
+        assertFalse(assertNotNull(readingBox(inputView)).isVisible)
+    }
+
+    @Test fun tappingACandidateStillPicksTheTappedOneAfterSpace() {
+        val strip = realStrip()
+        startBopomofo()
+
+        type("ㄋㄧˇ")
+        codePoint(Constants.CODE_SPACE)
+        codePoint(Constants.CODE_SPACE)
+        assertEquals("擬", highlightedWord(strip))
+
+        // The tap picks the candidate under the finger, not the highlighted one.
+        stripWordViews(strip).first { it.text.toString() == "妳" }.performClick()
+        idle()
+
+        assertEquals("妳", text)
+        assertEquals("", composingText)
+    }
+
+    @Test fun nextWordsHaveNoSelectedCandidate() {
+        BopomofoEngine.instanceForTesting = BopomofoEngine.forTesting(
+            FakeLexicon(
+                readings = mapOf("ㄋㄧˇ" to listOf("你", "妳")),
+                next = mapOf("你" to listOf("好", "是"))
+            ),
+            InMemoryUserDictionaryStore()
+        )
+        val inputView = createInputView()
+        val strip = inputView.findViewById<SuggestionStripView>(R.id.suggestion_strip_view)
+        startBopomofo()
+
+        type("ㄋㄧˇ")
+        assertEquals("你", highlightedWord(strip))
+
+        pick(0)
+
+        assertEquals("你", text)
+        assertEquals(listOf("好", "是", "的"), stripWords(strip))
+        // A committed word's continuations are not a selection; none is highlighted.
+        assertEquals(null, highlightedWord(strip))
+        val normalColor = Settings.getValues().mColors.get(ColorType.SUGGESTED_WORD)
+        assertTrue(stripWordViews(strip).all { it.currentTextColor == normalColor })
+    }
+
+    @Test fun punctuationAfterAPickClearsTheNextWords() {
+        BopomofoEngine.instanceForTesting = BopomofoEngine.forTesting(
+            FakeLexicon(
+                readings = mapOf("ㄋㄧˇ" to listOf("你", "妳")),
+                next = mapOf("你" to listOf("好", "是"))
+            ),
+            InMemoryUserDictionaryStore()
+        )
+        val inputView = createInputView()
+        val strip = inputView.findViewById<SuggestionStripView>(R.id.suggestion_strip_view)
+        startBopomofo()
+
+        type("ㄋㄧˇ")
+        pick(0)
+        assertEquals("好", stripWords(strip).first())
+
+        type("，")
+
+        assertEquals("你，", text)
+        assertEquals(0, suggestions.size)
+        assertEquals(emptyList(), stripWords(strip))
+    }
+
+    private fun stripWordViews(strip: SuggestionStripView): List<TextView> {
         val list = strip.findViewById<android.view.ViewGroup>(R.id.suggestions_strip)
         return (0 until list.childCount).map { list.getChildAt(it) }
-            .filterIsInstance<android.widget.TextView>()
-            .map { it.text.toString() }
-            .filter { it.isNotEmpty() }
+            .filterIsInstance<TextView>()
+            .filter { it.text.isNotEmpty() }
+    }
+
+    private fun stripWords(strip: SuggestionStripView): List<String> =
+        stripWordViews(strip).map { it.text.toString() }
+
+    /** The word in the selected colour, which is how the strip shows the engine's highlight. */
+    private fun highlightedWord(strip: SuggestionStripView): String? {
+        val selectedColor = Settings.getValues().mColors.get(ColorType.SUGGESTION_AUTO_CORRECT)
+        return stripWordViews(strip).singleOrNull { it.currentTextColor == selectedColor }
+            ?.text?.toString()
     }
 
     private fun realStrip(): SuggestionStripView =
@@ -817,9 +1042,12 @@ class BopomofoControllerTest {
         strip.setSuggestions(list, false)
         // HeliBoard's order: the first in the center, the second on the left
         assertEquals(listOf("two", "one", "three"), stripWords(strip))
+        // No selected-candidate highlight leaks into the normal strip.
+        assertEquals(null, highlightedWord(strip))
 
         strip.setSuggestions(list, false, true)
         assertEquals(listOf("one", "two", "three"), stripWords(strip))
+        assertEquals(null, highlightedWord(strip))
     }
 
     @Test fun theMoreCandidatesPopupReadsLeftToRight() {
