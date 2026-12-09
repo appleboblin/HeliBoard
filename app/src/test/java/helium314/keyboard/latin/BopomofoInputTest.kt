@@ -140,9 +140,10 @@ class BopomofoInputTest {
 
         type("ㄋㄧˇ")
 
-        assertEquals("ㄋㄧˇ", text)
-        assertEquals("ㄋㄧˇ", composingText)
-        assertEquals(3, cursor)
+        // The field holds nothing while composing; the reading is in the keyboard's box.
+        assertEquals("", text)
+        assertEquals("", composingText)
+        assertEquals(0, cursor)
         assertTrue(suggestions.size > 0)
         assertEquals("你", suggestions.getWord(0))
         assertFalse(suggestions.willAutoCorrect)
@@ -160,8 +161,8 @@ class BopomofoInputTest {
         type("ㄅㄚ")
         codePoint(Constants.CODE_SPACE)
 
-        assertEquals("ㄅㄚˉ", text)
-        assertEquals("ㄅㄚˉ", composingText)
+        assertEquals("", text)
+        assertEquals("", composingText)
         assertEquals("八", suggestions.getWord(0))
 
         pickFirstCandidate()
@@ -187,12 +188,12 @@ class BopomofoInputTest {
         type("ㄋㄧˇ")
         delete()
 
-        assertEquals("ㄋㄧ", text)
-        assertEquals("ㄋㄧ", composingText)
-        assertEquals(2, cursor)
+        assertEquals("", text)
+        assertEquals("", composingText)
+        assertEquals(0, cursor)
 
         type("ˇ")
-        assertEquals("ㄋㄧˇ", text)
+        assertEquals("", text)
         assertEquals("你", suggestions.getWord(0))
     }
 
@@ -228,10 +229,9 @@ class BopomofoInputTest {
 
         type("ㄋㄧˇ")
 
-        assertEquals("sheㄋㄧˇ", text)
-        assertEquals("ㄋㄧˇ", composingText)
-        assertEquals(3, ShadowInputMethodService.composingStart)
-        assertEquals(6, cursor)
+        assertEquals("she", text)
+        assertEquals("", composingText)
+        assertEquals(3, cursor)
 
         pickFirstCandidate()
 
@@ -260,10 +260,9 @@ class BopomofoInputTest {
 
         type("ㄋㄧˇ")
 
-        assertEquals("sheㄋㄧˇ", text)
-        assertEquals("ㄋㄧˇ", composingText)
-        assertEquals(3, ShadowInputMethodService.composingStart)
-        assertEquals(6, cursor)
+        assertEquals("she", text)
+        assertEquals("", composingText)
+        assertEquals(3, cursor)
 
         pickFirstCandidate()
 
@@ -292,9 +291,10 @@ class BopomofoInputTest {
         latinIME.pickSuggestionManually(suggestions.getInfo(suggestions.map { it.word }.indexOf("這")))
         idle()
 
-        assertEquals("這ㄕˋ", text)
-        assertEquals("ㄕˋ", composingText)
-        assertEquals(3, cursor)
+        // The partial pick stays in the keyboard's reading box, not in the field.
+        assertEquals("", text)
+        assertEquals("", composingText)
+        assertEquals(0, cursor)
 
         pickFirstCandidate()
 

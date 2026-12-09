@@ -19,6 +19,7 @@ import android.text.style.BackgroundColorSpan;
 import android.text.style.SuggestionSpan;
 import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
+import android.view.View;
 import android.view.inputmethod.CorrectionInfo;
 import android.view.inputmethod.EditorInfo;
 
@@ -408,8 +409,10 @@ public final class InputLogic {
     public boolean onUpdateSelection(int oldSelStart, int oldSelEnd, int newSelStart,
              int newSelEnd, int composingSpanStart, int composingSpanEnd, SettingsValues settingsValues) {
         if (mBopomofoController.isActive()) {
-            return mBopomofoController.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart,
-                    newSelEnd, composingSpanStart, composingSpanEnd);
+            // The field holds no Bopomofo composition: the reading lives in the keyboard's
+            // reading box. A cursor move is the user's, so keep the composition; when it is
+            // finished it commits at the new cursor. Never reset or resume suggestions here.
+            return true;
         }
         boolean expectCursorMove = mightBeExpectedCursorMove(); // reset the timer
         if (mConnection.isBelatedExpectedUpdate(oldSelStart, newSelStart, oldSelEnd, newSelEnd, composingSpanStart, composingSpanEnd)) {
@@ -683,6 +686,11 @@ public final class InputLogic {
     /** Whether the Bopomofo controller currently owns input for this subtype. */
     public boolean isBopomofoActive() {
         return mBopomofoController.isActive();
+    }
+
+    /** Gives the Bopomofo controller the input view it draws the reading box in. */
+    public void setBopomofoInputView(final View view) {
+        mBopomofoController.setInputView(view);
     }
 
     /** Whether these are the controller's own strip suggestions, not dictionary ones. */

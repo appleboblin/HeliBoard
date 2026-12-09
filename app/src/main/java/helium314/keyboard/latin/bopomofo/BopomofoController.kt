@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package helium314.keyboard.latin.bopomofo
 
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
 import helium314.keyboard.event.Event
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
 import helium314.keyboard.latin.InputStyle
 import helium314.keyboard.latin.LatinIME
+import helium314.keyboard.latin.R
 import helium314.keyboard.latin.RichInputConnection
 import helium314.keyboard.latin.RichInputMethodManager
 import helium314.keyboard.latin.common.Constants
@@ -24,10 +29,11 @@ import io.github.appleboblin.zhuyin.ZhuyinSession
  * one and calls it only while the current subtype's main layout is Bopomofo;
  * every other subtype keeps the normal English path.
  *
- * The session never touches the field. Every [SessionEdit] is applied here in
- * one batch: select the old composition, commit the edit's text, set the new
- * composing text, then place the field selection at
- * `compositionStart + commit.length + selection`.
+ * From step 2 the field never holds composing text. Every [SessionEdit] is
+ * applied by committing its `commit` with `commitText` at the field's cursor;
+ * `composing` goes to the reading box above the strip. A partial pick keeps the
+ * converted text in the reading box, and the pick that leaves no reading
+ * commits the whole composition at once.
  */
 class BopomofoController(
     private val latinIME: LatinIME,
@@ -36,6 +42,7 @@ class BopomofoController(
 ) {
     private companion object {
         const val TAG = "BopomofoController"
+        const val READING_BOX_GAP_DP = 2
 
         val ZHUYIN_SYMBOLS = setOf(
             'ㄅ', 'ㄆ', 'ㄇ', 'ㄈ', 'ㄉ', 'ㄊ', 'ㄋ', 'ㄌ',
@@ -51,9 +58,12 @@ class BopomofoController(
     private var session: ZhuyinSession? = null
     private var active = false
 
-    /** Start of the current composition in the field, or -1 when none. */
-    private var compositionStart = -1
-    private var composingLength = 0
+    /**
+     * Whether a reading has been started in this composition. The first edit
+     * after a commit finishes any composing span someone else left in the
+     * field, so its text stays and [commitText] does not replace it.
+     */
+    private var readingStarted = false
 
     /**
      * The last list this controller put in the strip. The identity lets
@@ -61,6 +71,15 @@ class BopomofoController(
      * while Bopomofo is active.
      */
     private var stripSuggestions: SuggestedWords = SuggestedWords.emptyInstance
+
+    /** The reading box drawn over the app above the strip, once there is an input view. */
+    private var readingBox: BopomofoReadingView? = null
+    private var currentInputView: View? = null
+
+    /** Called when the input view is created or replaced, so the box follows it. */
+    fun setInputView(view: View) {
+        currentInputView = view
+    }
 
     fun isActive(): Boolean = active
 
@@ -74,8 +93,8 @@ class BopomofoController(
 
     fun startInput(settingsValues: SettingsValues) {
         active = RichInputMethodManager.getInstance().currentSubtype.mainLayoutName == "bopomofo"
-        compositionStart = -1
-        composingLength = 0
+        readingStarted = false
+        hideReading()
         if (!active) return
 
         val currentSession = try {
@@ -103,8 +122,8 @@ class BopomofoController(
             current.finish(learn = false)?.let(::applyEdit)
             current.reset()
         }
-        compositionStart = -1
-        composingLength = 0
+        readingStarted = false
+        hideReading()
         showStrip(SuggestedWords.emptyInstance)
         active = false
     }
@@ -166,6 +185,7 @@ class BopomofoController(
                 return true
             }
             // Nothing composing: the host types the literal space.
+            hideReading()
             updateStrip()
             return false
         }
@@ -208,89 +228,80 @@ class BopomofoController(
     }
 
     /**
-     * Reports a field selection to the session. Returns whether this was a
-     * user move, matching InputLogic's return value. Selections inside the
-     * composition move the session caret; leaving it commits the raw reading.
+     * Applies one session edit. Only `commit` reaches the field, at its current
+     * cursor; `composing` goes to the reading box and the field never gets a
+     * composing span from the controller.
      */
-    fun onUpdateSelection(
-        oldSelStart: Int,
-        oldSelEnd: Int,
-        newSelStart: Int,
-        newSelEnd: Int,
-        composingSpanStart: Int,
-        composingSpanEnd: Int
-    ): Boolean {
-        if (!active) return false
-        if (connection.isBelatedExpectedUpdate(
-                oldSelStart, newSelStart, oldSelEnd, newSelEnd,
-                composingSpanStart, composingSpanEnd
-            )
-        ) {
-            return false
-        }
-
-        val current = session ?: return false
-        if (current.composing.isEmpty()) {
-            current.forgetContext()
-            compositionStart = newSelStart
-            updateStrip()
-            return true
-        }
-
-        val compositionEnd = compositionStart + composingLength
-        val inside = newSelStart >= compositionStart && newSelEnd <= compositionEnd
-        if (inside) {
-            current.setSelection(newSelStart - compositionStart, newSelEnd - compositionStart)
-            updateStrip()
-        } else {
-            // Leave the raw Zhuyin in the field, then honor the user's move.
-            current.commitRaw()?.let(::applyEdit)
-            connection.setSelection(newSelStart, newSelEnd)
-            updateStrip()
-        }
-        return true
-    }
-
     private fun applyEdit(edit: SessionEdit) {
-        if (composingLength == 0) {
-            // No reading is composing yet, so any composing span in the field belongs to
+        if (!readingStarted) {
+            // No reading is in the box yet, so any composing span in the field belongs to
             // something else (for example resumed suggestions). Finishing it keeps its text
-            // in the field: the first setComposingText below must not replace it.
+            // in the field: the commit below must not replace it.
             connection.finishComposingText()
-        }
-        if (compositionStart < 0) {
-            val cursor = connection.expectedSelectionStart
-            compositionStart = if (cursor >= 0) cursor else 0
-        }
-
-        connection.beginBatchEdit()
-        if (composingLength > 0) {
-            connection.setSelection(compositionStart, compositionStart + composingLength)
         }
         if (edit.commit.isNotEmpty()) {
+            connection.beginBatchEdit()
             connection.commitText(edit.commit, 1)
+            connection.endBatchEdit()
         }
-        if (edit.composing.isNotEmpty()) {
-            connection.setComposingText(edit.composing, 1)
-        } else if (edit.commit.isEmpty() && composingLength > 0) {
-            // Backspace removed the last reading symbol: nothing is committed and nothing
-            // stays composing, so the old reading itself must be removed from the field.
-            connection.setComposingText("", 1)
-        }
-        val selectionBase = compositionStart + edit.commit.length
-        connection.setSelection(
-            selectionBase + edit.selectionStart,
-            selectionBase + edit.selectionEnd
-        )
-        if (edit.composing.isEmpty()) {
-            connection.finishComposingText()
-        }
-        connection.endBatchEdit()
+        readingStarted = edit.composing.isNotEmpty()
+        showReading(edit)
+    }
 
-        composingLength = edit.composing.length
-        // A partial pick commits text in front of the rest of the reading, so the
-        // composition now starts after that text.
-        if (composingLength == 0) compositionStart = -1 else compositionStart += edit.commit.length
+    private fun showReading(edit: SessionEdit) {
+        BopomofoReadingState.setReading(edit.composing)
+        val box = readingBox() ?: return
+        if (edit.composing.isEmpty()) {
+            box.hide()
+        } else {
+            box.show(
+                edit.composing, edit.convertedLength, edit.selectionStart, edit.selectionEnd
+            )
+        }
+    }
+
+    private fun hideReading() {
+        BopomofoReadingState.setReading("")
+        readingBox?.hide()
+    }
+
+    /**
+     * Returns the reading box, attaching it to the current input view after a
+     * theme change or the first field. It is a child of the full-screen input
+     * view but is positioned above the keyboard frame, so it draws over the app
+     * without changing the keyboard's height or touchable region.
+     */
+    private fun readingBox(): BopomofoReadingView? {
+        val inputView = currentInputView as? ViewGroup ?: return null
+        val box = readingBox ?: BopomofoReadingView(inputView.context).also { readingBox = it }
+        if (box.parent !== inputView) {
+            (box.parent as? ViewGroup)?.removeView(box)
+            inputView.clipChildren = false
+            inputView.addView(
+                box,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.BOTTOM or Gravity.START
+                )
+            )
+            inputView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                positionReadingBox(inputView, box)
+            }
+        }
+        positionReadingBox(inputView, box)
+        return box
+    }
+
+    private fun positionReadingBox(inputView: View, box: BopomofoReadingView) {
+        val keyboardFrame = inputView.findViewById<View>(R.id.main_keyboard_frame) ?: return
+        val gap = (READING_BOX_GAP_DP * inputView.resources.displayMetrics.density).toInt()
+        box.maxWidth = (inputView.width - 2 * gap).coerceAtLeast(0)
+        // The box is laid out at the input view's bottom; move its bottom edge
+        // to just above the keyboard frame's top (which is above the strip).
+        box.translationX = keyboardFrame.left.toFloat()
+        box.translationY =
+            (keyboardFrame.top - gap - box.height - box.top).toFloat()
     }
 
     private fun updateStrip() {
