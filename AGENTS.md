@@ -12,7 +12,7 @@ The plan, its phases and the issues for each phase live in the owner's planning 
 
 ### Branches
 
-- `bopomofo`: the default branch. All work lands here through PRs.
+- `zhuyin`: the default branch. All work lands here through PRs.
 - `main`: an exact copy of upstream's `main`. It only moves by syncing with upstream.
 
 ### Merging upstream
@@ -20,8 +20,8 @@ The plan, its phases and the issues for each phase live in the owner's planning 
 At each upstream release tag (`git tag --sort=-creatordate`), roughly every one or two months:
 
 1. `gh repo sync appleboblin/HeliBoard --branch main`, then `git fetch --all --tags`. The sync fast-forwards only, so it fails loudly if `main` ever gained a commit of its own.
-2. Branch `upstream-<tag>` from `bopomofo` and `git merge <tag>`. Resolve conflicts in favour of upstream's code with our changes reapplied on top.
-3. Build and run the tests (below), then open a PR into `bopomofo` that lists each conflict and how it was resolved.
+2. Branch `upstream-<tag>` from `zhuyin` and `git merge <tag>`. Resolve conflicts in favour of upstream's code with our changes reapplied on top.
+3. Build and run the tests (below), then open a PR into `zhuyin` that lists each conflict and how it was resolved.
 4. The owner merges it with **"Create a merge commit"**. This is the one kind of PR that isn't squash-merged: squashing drops upstream's history, and the next merge then conflicts on everything again.
 
 The `upstream` remote (`HeliBorg/HeliBoard`) is fetch-only; its push URL is set to `DISABLED`.
@@ -41,7 +41,7 @@ The `upstream` remote (`HeliBorg/HeliBoard`) is fetch-only; its push URL is set 
 
 ## Git workflow
 
-- Never commit or push to `main` or `bopomofo` directly. Every change goes through a pull request into `bopomofo`, on a branch named for it in kebab case, e.g. `bopomofo-layout`: `gh pr create --repo appleboblin/HeliBoard --base bopomofo`. Pushing the branch is fine when asked.
+- Never commit or push to `main` or `zhuyin` directly. Every change goes through a pull request into `zhuyin`, on a branch named for it in kebab case, e.g. `zhuyin-layout`: `gh pr create --repo appleboblin/HeliBoard --base zhuyin`. Pushing the branch is fine when asked.
 - Never run force pushes or history rewrites (`reset --hard`, `rebase`, `commit --amend`, `filter-*`), or commands that throw away uncommitted work (`clean -f`, `checkout -f`/`--`, `restore`). Print the exact command for the owner to run and say why it's needed.
 
 ## Commit and PR style
