@@ -11,6 +11,7 @@ jobs:
   build:
 
     runs-on: ubuntu-latest
+    timeout-minutes: 45
 
     steps:
       - uses: actions/checkout@v4
@@ -38,7 +39,7 @@ jobs:
         run: >
           ./gradlew -Dorg.gradle.java.home="$JAVA_HOME_21_X64"
           -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false
-          --init-script .github/ci/skip-link-tests.gradle
+          --init-script .github/ci/unit-tests.gradle
           :app:testRunTestsUnitTest
 
       - name: Archive reports for failed job
