@@ -684,6 +684,7 @@ public class LatinIME extends InputMethodService implements
     }
 
     public void updateSuggestionStripView(View view) {
+        mInputLogic.setBopomofoInputView(view);
         mSuggestionStripView = mSettings.getCurrent().mToolbarMode == ToolbarMode.HIDDEN || isEmojiSearch()
                                ? null
                                : view.findViewById(R.id.suggestion_strip_view);

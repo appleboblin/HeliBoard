@@ -17,6 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,6 +34,7 @@ import androidx.compose.ui.text.input.PlatformImeOptions
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import helium314.keyboard.latin.R
+import helium314.keyboard.latin.bopomofo.BopomofoReadingState
 import helium314.keyboard.latin.utils.BackButton
 
 /**
@@ -53,6 +55,12 @@ fun BopomofoTestScreen(onClickBack: () -> Unit) {
     }
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
+    var reading by remember { mutableStateOf(BopomofoReadingState.reading) }
+    DisposableEffect(Unit) {
+        val listener = { reading = BopomofoReadingState.reading }
+        BopomofoReadingState.addListener(listener)
+        onDispose { BopomofoReadingState.removeListener(listener) }
+    }
 
     Scaffold(
         topBar = {
@@ -80,9 +88,7 @@ fun BopomofoTestScreen(onClickBack: () -> Unit) {
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                text = stringResource(R.string.bopomofo_test_field_composition, value.composition?.let {
-                    value.text.substring(it.start, it.end)
-                } ?: ""),
+                text = stringResource(R.string.bopomofo_test_field_composition, reading),
                 style = MaterialTheme.typography.bodySmall
             )
             Spacer(Modifier.height(8.dp))
