@@ -478,7 +478,8 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             suggestedWords.filter { it.word != word },
             suggestedWords.rawSuggestions?.filter { it.word != word },
             suggestedWords.typedWordInfo, suggestedWords.typedWordValid, suggestedWords.willAutoCorrect,
-            suggestedWords.isObsoleteSuggestions, suggestedWords.inputStyle, suggestedWords.sequenceNumber
+            suggestedWords.isObsoleteSuggestions, suggestedWords.inputStyle, suggestedWords.sequenceNumber,
+            suggestedWords.selectedIndex
         )
         setSuggestions(newSuggestedWords, direction != 1, bopomofoList)
         suggestionsStrip.isVisible = true

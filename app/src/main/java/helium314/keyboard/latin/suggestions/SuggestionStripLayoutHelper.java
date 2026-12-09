@@ -77,6 +77,8 @@ final class SuggestionStripLayoutHelper {
     private final int mColorTypedWord;
     private final int mColorAutoCorrect;
     private final int mColorSuggested;
+    // Bopomofo's unselected candidates are dimmer than the selected one, like Gboard's.
+    private final int mColorBopomofo;
     private final float mAlphaObsoleted;
     private final float mCenterSuggestionWeight;
     private final int mCenterPositionInStrip;
@@ -84,6 +86,10 @@ final class SuggestionStripLayoutHelper {
     // Bopomofo's list is laid out in reading order: index 0 in the first slot, all slots the same
     // width. Set for each layout.
     private boolean mInReadingOrder;
+    // Bopomofo's highlighted candidate, and the entry shown in the first slot when the strip has
+    // scrolled to keep the highlight visible. Both are set for each layout.
+    private int mSelectedIndex = SuggestedWords.NOT_A_SELECTED_INDEX;
+    private int mFirstVisibleIndex = 0;
     private final Drawable mMoreSuggestionsHint;
     private static final String MORE_SUGGESTIONS_HINT = "…";
 
@@ -124,6 +130,7 @@ final class SuggestionStripLayoutHelper {
         mColorTypedWord = colors.get(ColorType.SUGGESTION_TYPED_WORD);
         mColorAutoCorrect = colors.get(ColorType.SUGGESTION_AUTO_CORRECT);
         mColorSuggested = colors.get(ColorType.SUGGESTED_WORD);
+        mColorBopomofo = colors.get(ColorType.KEY_HINT_TEXT);
         final int colorMoreSuggestionsHint = colors.get(ColorType.MORE_SUGGESTIONS_HINT);
 
         mSuggestionsCountInStrip = a.getInt(
@@ -222,7 +229,12 @@ final class SuggestionStripLayoutHelper {
      *         Negative integer if the word of the index shouldn't be shown on the suggestion strip.
      */
     private int getPositionInSuggestionStrip(int indexInSuggestedWords, SuggestedWords suggestedWords) {
-        if (mInReadingOrder) return indexInSuggestedWords;
+        if (mInReadingOrder) {
+            // The strip shows a window of three entries. When the highlight moves past the
+            // last one, the window scrolls so the selected entry stays visible.
+            final int position = indexInSuggestedWords - mFirstVisibleIndex;
+            return position >= 0 && position < mSuggestionsCountInStrip ? position : -1;
+        }
         SettingsValues settingsValues = Settings.getValues();
         boolean shouldOmitTypedWord = shouldOmitTypedWord(suggestedWords.getInputStyle(),
                 settingsValues.mGestureFloatingPreviewTextEnabled, true);
@@ -281,6 +293,15 @@ final class SuggestionStripLayoutHelper {
     }
 
     private int getSuggestionTextColor(SuggestedWords suggestedWords, int indexInSuggestedWords) {
+        if (mInReadingOrder) {
+            // Next words have no selection and keep the normal suggestion colour. A selected
+            // candidate is in the full-strength text colour, as in Gboard; the rest are dimmed
+            // like key hints, which stays readable in light and dark themes.
+            if (mSelectedIndex < 0) {
+                return mColorSuggested;
+            }
+            return indexInSuggestedWords == mSelectedIndex ? mColorAutoCorrect : mColorBopomofo;
+        }
         // Use identity for strings, not #equals : it's the typed word if it's the same object
         boolean isTypedWord = suggestedWords.getInfo(indexInSuggestedWords).isKindOf(SuggestedWordInfo.KIND_TYPED);
 
@@ -326,6 +347,10 @@ final class SuggestionStripLayoutHelper {
                                                           ViewGroup stripView, ViewGroup placerView,
                                                           boolean inReadingOrder) {
         mInReadingOrder = inReadingOrder;
+        mSelectedIndex = inReadingOrder
+                ? suggestedWords.getSelectedIndex() : SuggestedWords.NOT_A_SELECTED_INDEX;
+        mFirstVisibleIndex = mInReadingOrder && mSelectedIndex >= mSuggestionsCountInStrip
+                ? mSelectedIndex - (mSuggestionsCountInStrip - 1) : 0;
         if (suggestedWords instanceof PunctuationSuggestions punc) {
             return layoutPunctuationsAndReturnStartIndexOfMoreSuggestions(punc, stripView);
         }
@@ -353,7 +378,10 @@ final class SuggestionStripLayoutHelper {
         }
 
         final int countInStrip = mSuggestionsCountInStrip;
-        mMoreSuggestionsAvailable = (wordCountToShow > countInStrip);
+        // In reading order the strip may have scrolled, so "more" means more after the window.
+        mMoreSuggestionsAvailable = mInReadingOrder
+                ? (wordCountToShow > startIndexOfMoreSuggestions)
+                : (wordCountToShow > countInStrip);
         @SuppressWarnings("unused")
         int x = 0;
         for (int positionInStrip = 0; positionInStrip < countInStrip; positionInStrip++) {

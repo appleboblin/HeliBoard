@@ -71,6 +71,12 @@ class BopomofoController(
      */
     private var stripSuggestions: SuggestedWords = SuggestedWords.emptyInstance
 
+    /**
+     * The engine candidate shown first in the strip's 18-entry window. It moves once the
+     * selected candidate is past that window, so Space never scrolls the highlight out of it.
+     */
+    private var candidateWindowStart = 0
+
     /** The reading box drawn over the app above the strip, once there is an input view. */
     private var readingBox: BopomofoReadingView? = null
     private var currentInputView: View? = null
@@ -161,7 +167,7 @@ class BopomofoController(
                 }
                 return false
             }
-            finishBeforeLiteral()
+            finishBeforeLiteral(clearNextWords = false)
             return false
         }
 
@@ -204,12 +210,20 @@ class BopomofoController(
         return false
     }
 
-    /** Called for multi-character text input before InputLogic's normal path. */
-    fun finishBeforeLiteral() {
+    /**
+     * Called before a literal (a symbol, digit or punctuation) and for multi-character
+     * text input. [clearNextWords] is false for the functional keys, which finish a
+     * reading but do not end the sentence the way a literal does.
+     */
+    @JvmOverloads
+    fun finishBeforeLiteral(clearNextWords: Boolean = true) {
         if (!active) return
         val current = session ?: return
-        if (current.composing.isEmpty()) return
+        if (current.composing.isEmpty() && !clearNextWords) return
         current.finish()?.let(::applyEdit)
+        // A literal ends the sentence: next words of the committed word would describe
+        // a context that the literal has left.
+        if (clearNextWords) current.forgetContext()
         updateStrip()
     }
 
@@ -233,7 +247,7 @@ class BopomofoController(
         val index = stripSuggestions.indexOf(suggestionInfo)
         if (index < 0) return
         val edit = if (current.composing.isNotEmpty()) {
-            current.pick(index)
+            current.pick(candidateWindowStart + index)
         } else {
             current.pickNextWord(index)
         }
@@ -322,13 +336,31 @@ class BopomofoController(
 
     private fun updateStrip() {
         val current = session ?: return
-        val entries = if (current.composing.isNotEmpty()) {
+        val composing = current.composing.isNotEmpty()
+        val allEntries = if (composing) {
             current.candidates.map { it.text }
         } else {
             current.nextWords
-        }.take(SuggestedWords.MAX_SUGGESTIONS)
+        }
+        val selectedIndex = if (composing) current.selectedIndex else SuggestedWords.NOT_A_SELECTED_INDEX
+        // The strip holds 18 entries. Once the selected one moves past them, show the
+        // window that ends with it, so Space never moves the highlight out of the strip.
+        candidateWindowStart = if (selectedIndex >= SuggestedWords.MAX_SUGGESTIONS) {
+            selectedIndex - SuggestedWords.MAX_SUGGESTIONS + 1
+        } else {
+            0
+        }
+        val entries = allEntries.drop(candidateWindowStart).take(SuggestedWords.MAX_SUGGESTIONS)
+        val selectedInWindow = if (
+            composing && selectedIndex in candidateWindowStart until candidateWindowStart + entries.size
+        ) {
+            selectedIndex - candidateWindowStart
+        } else {
+            SuggestedWords.NOT_A_SELECTED_INDEX
+        }
 
         if (entries.isEmpty()) {
+            candidateWindowStart = 0
             showStrip(SuggestedWords.emptyInstance)
             return
         }
@@ -352,7 +384,8 @@ class BopomofoController(
                 false,
                 false,
                 InputStyle.PREDICTION,
-                SuggestedWords.NOT_A_SEQUENCE_NUMBER
+                SuggestedWords.NOT_A_SEQUENCE_NUMBER,
+                selectedInWindow
             )
         )
     }
