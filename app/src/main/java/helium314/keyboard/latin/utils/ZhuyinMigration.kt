@@ -16,15 +16,19 @@ import java.io.File
  * The keyboard used to be called Bopomofo in its package, layout files and settings. Renaming the
  * layout would otherwise disable it, lose the selected language and start a new, empty user
  * dictionary, so this runs once on the first start after the update:
- * - the user dictionary database is renamed, unless the Zhuyin one already exists;
  * - enabled, selected, additional and per-app subtypes get the new layout names;
  * - default layout settings get the new names.
+ *
+ * The user dictionary database is renamed, unless the Zhuyin one already exists. That part is not
+ * covered by the run-once flag: on a locked phone the first start runs in direct boot, where the
+ * credential storage holding the database is not available yet. `ZhuyinEngine` calls
+ * [migrateDatabase] again right before it opens the store, once the storage can be read.
  *
  * The old names below are the only Bopomofo names left in the app.
  */
 object ZhuyinMigration {
     private const val TAG = "ZhuyinMigration"
-    private const val PREF_MIGRATED = "zhuyin_rename_migrated"
+    internal const val PREF_MIGRATED = "zhuyin_rename_migrated"
     internal const val OLD_DATABASE = "bopomofo_user_dictionary.db"
     internal const val NEW_DATABASE = "zhuyin_user_dictionary.db"
 
@@ -39,9 +43,11 @@ object ZhuyinMigration {
 
     fun migrate(context: Context) {
         val prefs = context.prefs()
+        // Deliberately before the run-once check: a direct-boot start on a locked phone cannot see
+        // the database, so this has to be retried even after the settings part has run.
+        migrateDatabase(context)
         if (prefs.getBoolean(PREF_MIGRATED, false)) return
 
-        renameDatabase(context)
         val subtypesChanged = migrateSubtypeSettings(prefs)
         migrateDefaultLayouts(prefs)
         // Commit before the update's first start can kill the process (HeliBoard restarts itself
@@ -54,7 +60,8 @@ object ZhuyinMigration {
             SubtypeSettings.reloadEnabledSubtypes(context)
     }
 
-    private fun renameDatabase(context: Context) {
+    /** Renames the old database if it is visible and no Zhuyin database exists yet. */
+    internal fun migrateDatabase(context: Context) {
         val oldDatabase = context.getDatabasePath(OLD_DATABASE)
         if (!oldDatabase.isFile) return
         val newDatabase = context.getDatabasePath(NEW_DATABASE)

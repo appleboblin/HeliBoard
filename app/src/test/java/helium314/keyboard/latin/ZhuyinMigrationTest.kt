@@ -11,6 +11,8 @@ import helium314.keyboard.latin.settings.SettingsSubtype.Companion.toSettingsSub
 import helium314.keyboard.latin.utils.LayoutType
 import helium314.keyboard.latin.utils.ZhuyinMigration
 import helium314.keyboard.latin.utils.prefs
+import helium314.keyboard.latin.zhuyin.ZhuyinEngine
+import io.github.appleboblin.zhuyin.android.SqliteUserDictionaryStore
 import org.junit.After
 import org.junit.Before
 import org.junit.runner.RunWith
@@ -39,12 +41,14 @@ class ZhuyinMigrationTest {
 
     @Before
     fun clearState() {
+        ZhuyinEngine.resetForTesting()
         prefs.edit().clear().commit()
         listOf(oldDatabase, newDatabase, oldDatabase.wal(), newDatabase.wal()).forEach { it.delete() }
     }
 
     @After
     fun removeFiles() {
+        ZhuyinEngine.resetForTesting()
         prefs.edit().clear().commit()
         listOf(oldDatabase, newDatabase, oldDatabase.wal(), newDatabase.wal()).forEach { it.delete() }
     }
@@ -128,6 +132,30 @@ class ZhuyinMigrationTest {
         assertTrue(oldDatabase.exists())
         assertEquals("old", oldDatabase.readText())
         assertEquals("new", newDatabase.readText())
+    }
+
+    @Test
+    fun theDatabaseIsRenamedAfterALockedFirstStartCouldNotSeeIt() {
+        // The settings migration runs on the direct-boot start, where credential storage and the
+        // old database are not visible yet. The database appears once the phone is unlocked.
+        ZhuyinMigration.migrate(context)
+        assertTrue(prefs.getBoolean(ZhuyinMigration.PREF_MIGRATED, false))
+        SqliteUserDictionaryStore(context, ZhuyinMigration.OLD_DATABASE).use {
+            it.recordSelection("ㄋㄧˇ", "你", 1)
+        }
+        assertTrue(oldDatabase.isFile)
+
+        val engine = ZhuyinEngine.get(context)
+        try {
+            assertEquals(listOf("你"), engine.store!!.getLearnedCandidates(listOf("ㄋㄧˇ")))
+        } finally {
+            ZhuyinEngine.resetForTesting()
+        }
+
+        assertFalse(oldDatabase.exists())
+        assertEquals("你", SqliteUserDictionaryStore(context, ZhuyinMigration.NEW_DATABASE).use {
+            it.getLearnedCandidates(listOf("ㄋㄧˇ")).single()
+        })
     }
 
     @Test

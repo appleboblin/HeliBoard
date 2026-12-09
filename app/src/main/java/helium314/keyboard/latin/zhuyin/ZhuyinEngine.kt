@@ -7,6 +7,7 @@ import io.github.appleboblin.zhuyin.UserDictionaryStore
 import io.github.appleboblin.zhuyin.ZhuyinLexicon
 import io.github.appleboblin.zhuyin.android.SqliteUserDictionaryStore
 import helium314.keyboard.latin.utils.Log
+import helium314.keyboard.latin.utils.ZhuyinMigration
 import java.io.File
 import java.io.FileInputStream
 import java.nio.channels.FileChannel
@@ -78,7 +79,10 @@ class ZhuyinEngine private constructor(
                 val lexicon = BundledLexicon(mapped) {
                     Files.newInputStream(nextWords.toPath())
                 }
-                val store = SqliteUserDictionaryStore(context, "zhuyin_user_dictionary.db")
+                // The store is in credential storage, so this is the first point after a locked
+                // phone was unlocked where the old database can be renamed.
+                ZhuyinMigration.migrateDatabase(context)
+                val store = SqliteUserDictionaryStore(context, ZhuyinMigration.NEW_DATABASE)
                 Log.i(TAG, "Loaded ${dictionary.length()} byte dictionary from $directory")
                 return ZhuyinEngine(lexicon, store, channel)
             } catch (error: Throwable) {

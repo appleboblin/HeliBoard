@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package helium314.keyboard.settings.preferences
 
+import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.os.Looper
@@ -50,6 +51,7 @@ import androidx.core.content.edit
 import helium314.keyboard.latin.checkVersionUpgrade
 import helium314.keyboard.latin.transferOldPinnedClips
 import helium314.keyboard.latin.utils.IntentUtils
+import helium314.keyboard.latin.utils.ZhuyinMigration
 
 @Composable
 fun BackupRestorePreference(setting: Setting) {
@@ -267,7 +269,7 @@ private fun restoreLauncher(onError: (String) -> Unit): ManagedActivityResultLau
             }
         }
         wait.await()
-        checkVersionUpgrade(ctx)
+        upgradeRestoredSettings(ctx)
         transferOldPinnedClips(ctx)
         Settings.getInstance().startListener()
         SubtypeSettings.reloadEnabledSubtypes(ctx)
@@ -279,6 +281,17 @@ private fun restoreLauncher(onError: (String) -> Unit): ManagedActivityResultLau
         SupportedEmojis.load(ctx)
         KeyboardSwitcher.getInstance().setThemeNeedsReload()
     }
+}
+
+/**
+ * Brings restored settings up to date before the subtypes are read again. A backup made before the
+ * Bopomofo-to-Zhuyin rename has the old layout names and no migration flag, so migrate it here;
+ * waiting for the next process start would leave Zhuyin pointing at layouts that no longer exist
+ * until then.
+ */
+internal fun upgradeRestoredSettings(context: Context) {
+    ZhuyinMigration.migrate(context)
+    checkVersionUpgrade(context)
 }
 
 @Suppress("UNCHECKED_CAST") // it is checked... but whatever (except string set, because can't check for that))
