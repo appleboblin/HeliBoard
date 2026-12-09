@@ -13,6 +13,7 @@ import helium314.keyboard.latin.utils.FoldableUtils
 import helium314.keyboard.latin.utils.LayoutUtilsCustom
 import helium314.keyboard.latin.utils.Log
 import helium314.keyboard.latin.utils.SubtypeSettings
+import helium314.keyboard.latin.utils.ZhuyinMigration
 import helium314.keyboard.latin.utils.prefs
 import helium314.keyboard.latin.utils.upgradeToolbarPrefs
 import kotlinx.coroutines.CoroutineScope
@@ -32,6 +33,7 @@ class App : Application() {
         // other inits can be in parallel, except what depends on SubtypeSettings
         val jobs = listOf(
             scope.launch {
+                ZhuyinMigration.migrate(ctx)
                 SubtypeSettings.init(ctx)
                 RichInputMethodManager.init(ctx)
                 checkVersionUpgrade(ctx)

@@ -59,7 +59,7 @@ fun DebugScreen(
         DebugSettings.PREF_FORCE_NON_DISTINCT_MULTITOUCH,
         DebugSettings.PREF_SLIDING_KEY_INPUT_PREVIEW,
         DebugSettings.PREF_EXPORT_DICTIONARY,
-        SettingsWithoutKey.BOPOMOFO_TEST_FIELD,
+        SettingsWithoutKey.ZHUYIN_TEST_FIELD,
     )
     SearchSettingsScreen(
         onClickBack = {
@@ -160,10 +160,10 @@ private fun createDebugSettings(context: Context) = listOf(
             )
         }
     },
-    Setting(context, SettingsWithoutKey.BOPOMOFO_TEST_FIELD, R.string.bopomofo_test_field_title) {
+    Setting(context, SettingsWithoutKey.ZHUYIN_TEST_FIELD, R.string.zhuyin_test_field_title) {
         Preference(
             name = it.title,
-            onClick = { SettingsDestination.navigateTo(SettingsDestination.BopomofoTest) }
+            onClick = { SettingsDestination.navigateTo(SettingsDestination.ZhuyinTest) }
         ) { NextScreenIcon() }
     },
 )

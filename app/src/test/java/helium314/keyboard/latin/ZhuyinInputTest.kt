@@ -11,7 +11,7 @@ import helium314.keyboard.ShadowLocaleManagerCompat
 import helium314.keyboard.event.Event
 import helium314.keyboard.keyboard.KeyboardSwitcher
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
-import helium314.keyboard.latin.bopomofo.BopomofoEngine
+import helium314.keyboard.latin.zhuyin.ZhuyinEngine
 import helium314.keyboard.latin.common.Constants
 import helium314.keyboard.latin.common.LocaleUtils.constructLocale
 import helium314.keyboard.latin.dictionary.Dictionary
@@ -32,7 +32,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * The Bopomofo path from a key event through the controller, the bundled
+ * The Zhuyin path from a key event through the controller, the bundled
  * dictionary and the field. Uses the data assets, so it also covers the
  * asset extraction and memory-mapped dictionary.
  */
@@ -45,11 +45,11 @@ import kotlin.test.assertTrue
     ShadowHandler::class,
     ShadowFacilitator2::class,
 ])
-class BopomofoInputTest {
+class ZhuyinInputTest {
     private val latinIME = Robolectric.setupService(LatinIME::class.java)
-    private val bopomofoSubtype = SubtypeSettings
+    private val zhuyinSubtype = SubtypeSettings
         .getResourceSubtypesForLocale("zh-TW".constructLocale())
-        .first { it.mainLayoutNameOrQwerty() == "bopomofo" }
+        .first { it.mainLayoutNameOrQwerty() == "zhuyin" }
 
     private val text get() = ShadowInputMethodService.text
     private val composingText get() = ShadowInputMethodService.composingText
@@ -57,7 +57,7 @@ class BopomofoInputTest {
     private val suggestions get() = latinIME.mInputLogic.mSuggestedWords
 
     @Before fun useTheRealEngine() {
-        BopomofoEngine.instanceForTesting = null
+        ZhuyinEngine.instanceForTesting = null
     }
 
     @After fun reset() {
@@ -68,10 +68,10 @@ class BopomofoInputTest {
 
     private fun idle() = shadowOf(Looper.getMainLooper()).idle()
 
-    private fun startBopomofo() {
+    private fun startZhuyin() {
         ShadowInputMethodService.reset()
         startInput()
-        latinIME.switchToSubtype(bopomofoSubtype)
+        latinIME.switchToSubtype(zhuyinSubtype)
         idle()
     }
 
@@ -136,7 +136,7 @@ class BopomofoInputTest {
     }
 
     @Test fun typesReadingAndCommitsTheFirstCandidate() {
-        startBopomofo()
+        startZhuyin()
 
         type("ㄋㄧˇ")
 
@@ -156,7 +156,7 @@ class BopomofoInputTest {
     }
 
     @Test fun spaceAddsTheFirstToneAndShowsCandidates() {
-        startBopomofo()
+        startZhuyin()
 
         type("ㄅㄚ")
         codePoint(Constants.CODE_SPACE)
@@ -172,7 +172,7 @@ class BopomofoInputTest {
     }
 
     @Test fun enterConvertsTheReading() {
-        startBopomofo()
+        startZhuyin()
 
         type("ㄅㄚ")
         codePoint(Constants.CODE_ENTER)
@@ -183,7 +183,7 @@ class BopomofoInputTest {
     }
 
     @Test fun backspaceEditsTheReading() {
-        startBopomofo()
+        startZhuyin()
 
         type("ㄋㄧˇ")
         delete()
@@ -198,7 +198,7 @@ class BopomofoInputTest {
     }
 
     @Test fun aLoneToneIsIgnored() {
-        startBopomofo()
+        startZhuyin()
 
         type("ˇ")
 
@@ -207,7 +207,7 @@ class BopomofoInputTest {
         assertEquals(0, suggestions.size)
     }
 
-    @Test fun switchingIntoBopomofoKeepsAnEnglishWordTouchingTheCursor() {
+    @Test fun switchingIntoZhuyinKeepsAnEnglishWordTouchingTheCursor() {
         startEnglish()
         type("she")
         assertEquals("she", composingText)
@@ -216,7 +216,7 @@ class BopomofoInputTest {
         assertEquals("", composingText)
         assertEquals(3, cursor)
 
-        latinIME.switchToSubtype(bopomofoSubtype)
+        latinIME.switchToSubtype(zhuyinSubtype)
         idle()
 
         // The dictionary load after the switch posts resumed suggestions. This
@@ -240,14 +240,14 @@ class BopomofoInputTest {
         assertEquals(4, cursor)
     }
 
-    @Test fun openingAFieldAfterAWordWithBopomofoActiveKeepsTheWord() {
+    @Test fun openingAFieldAfterAWordWithZhuyinActiveKeepsTheWord() {
         ShadowInputMethodService.reset()
         ShadowInputMethodService.text = "she"
         ShadowInputMethodService.selectionStart = 3
         ShadowInputMethodService.selectionEnd = 3
 
         startInput(initialSelection = 3)
-        latinIME.switchToSubtype(bopomofoSubtype)
+        latinIME.switchToSubtype(zhuyinSubtype)
         idle()
 
         // Opening a field with the cursor after a word posts resumed
@@ -272,7 +272,7 @@ class BopomofoInputTest {
     }
 
     @Test fun englishStillWorks() {
-        startBopomofo()
+        startZhuyin()
         val english = SubtypeSettings.getResourceSubtypesForLocale("en-US".constructLocale())
             .first { it.mainLayoutNameOrQwerty() == "qwerty" }
         latinIME.switchToSubtype(english)
@@ -285,13 +285,13 @@ class BopomofoInputTest {
     }
 
     @Test fun pickingPartOfTheReadingThenTheRestLeavesTheCursorAtTheEnd() {
-        startBopomofo()
+        startZhuyin()
 
         type("ㄓㄜˋㄕˋ")
         latinIME.pickSuggestionManually(suggestions.getInfo(suggestions.map { it.word }.indexOf("這")))
         idle()
 
-        // The partial pick stays in the keyboard's reading box, not in the field.
+        // The partial pick stays in the keyboard's composition box, not in the field.
         assertEquals("", text)
         assertEquals("", composingText)
         assertEquals(0, cursor)

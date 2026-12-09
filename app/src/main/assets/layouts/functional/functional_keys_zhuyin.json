@@ -1,15 +1,15 @@
 [
 // SPDX-License-Identifier: GPL-3.0-only
-// Bopomofo (Da Qian) functional keys: the bottom rows from the FUTO
-// layouts/Chinese/zh_bopomofo*.yaml files. The symbol pages need their own
-// bottom row, so all keys are selected by keyboard state.
+// Zhuyin (Da Qian) functional keys: the bottom rows from the FUTO
+// Chinese Zhuyin layout files. The symbol pages need their own bottom row,
+// so all keys are selected by keyboard state.
 // The ， popup follows Gboard's Zhuyin panel instead: 。 is the hint and the
 // default long-press key, and 7 columns keep the rows at 7/7/6. HeliBoard
 // drops a multi-row fixedColumnOrder, so autoColumnOrder is used; because
 // 。 has to come first for the hint, it is the first key of the bottom row
 // and ! is second (Gboard has ! first).
 // Enter converts the reading; its long-press key 注音 (Shift+Enter, -10005)
-// commits the raw Zhuyin instead, so typing raw Bopomofo is deliberate.
+// commits the raw Zhuyin instead, so typing raw Zhuyin is deliberate.
   [
     { "$": "keyboard_state_selector",
       "alphabet": { "label": "symbol_alpha", "type": "function", "width": 0.1 },

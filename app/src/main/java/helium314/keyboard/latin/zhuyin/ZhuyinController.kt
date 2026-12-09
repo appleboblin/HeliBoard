@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-package helium314.keyboard.latin.bopomofo
+package helium314.keyboard.latin.zhuyin
 
 import android.view.Gravity
 import android.view.View
@@ -24,24 +24,24 @@ import io.github.appleboblin.zhuyin.SessionEdit
 import io.github.appleboblin.zhuyin.ZhuyinSession
 
 /**
- * Owns the Bopomofo [ZhuyinSession] and draws its candidates in the
+ * Owns the Zhuyin [ZhuyinSession] and draws its candidates in the
  * suggestion strip. [helium314.keyboard.latin.inputlogic.InputLogic] creates
- * one and calls it only while the current subtype's main layout is Bopomofo;
+ * one and calls it only while the current subtype's main layout is Zhuyin;
  * every other subtype keeps the normal English path.
  *
  * From step 2 the field never holds composing text. Every [SessionEdit] is
  * applied by committing its `commit` with `commitText` at the field's cursor;
- * `composing` goes to the reading box above the strip. A partial pick keeps the
- * converted text in the reading box, and the pick that leaves no reading
+ * `composing` goes to the composition box above the strip. A partial pick keeps the
+ * converted text in the composition box, and the pick that leaves no reading
  * commits the whole composition at once.
  */
-class BopomofoController(
+class ZhuyinController(
     private val latinIME: LatinIME,
     private val connection: RichInputConnection,
     private val stripAccessor: SuggestionStripViewAccessor
 ) {
     private companion object {
-        const val TAG = "BopomofoController"
+        const val TAG = "ZhuyinController"
 
         val ZHUYIN_SYMBOLS = setOf(
             'ㄅ', 'ㄆ', 'ㄇ', 'ㄈ', 'ㄉ', 'ㄊ', 'ㄋ', 'ㄌ',
@@ -67,7 +67,7 @@ class BopomofoController(
     /**
      * The last list this controller put in the strip. The identity lets
      * InputLogic and LatinIME tell a controller update from a dictionary one
-     * while Bopomofo is active.
+     * while Zhuyin is active.
      */
     private var stripSuggestions: SuggestedWords = SuggestedWords.emptyInstance
 
@@ -77,10 +77,10 @@ class BopomofoController(
      */
     private var candidateWindowStart = 0
 
-    /** The reading box drawn over the app above the strip, once there is an input view. */
-    private var readingBox: BopomofoReadingView? = null
+    /** The composition box drawn over the app above the strip, once there is an input view. */
+    private var compositionBox: ZhuyinCompositionView? = null
     private var currentInputView: View? = null
-    private var readingBoxLayoutListener: View.OnLayoutChangeListener? = null
+    private var compositionBoxLayoutListener: View.OnLayoutChangeListener? = null
 
     /** Called when the input view is created or replaced, so the box follows it. */
     fun setInputView(view: View) {
@@ -98,13 +98,13 @@ class BopomofoController(
     fun suggestions(): SuggestedWords = stripSuggestions
 
     fun startInput(settingsValues: SettingsValues) {
-        active = RichInputMethodManager.getInstance().currentSubtype.mainLayoutName == "bopomofo"
+        active = RichInputMethodManager.getInstance().currentSubtype.mainLayoutName == "zhuyin"
         readingStarted = false
-        hideReading()
+        hideComposition()
         if (!active) return
 
         val currentSession = try {
-            val engine = BopomofoEngine.get(latinIME)
+            val engine = ZhuyinEngine.get(latinIME)
             session ?: ZhuyinSession(engine.lexicon, engine.store) { error ->
                 Log.e(TAG, "Zhuyin store failed", error)
             }.also { session = it }
@@ -129,7 +129,7 @@ class BopomofoController(
             current.reset()
         }
         readingStarted = false
-        hideReading()
+        hideComposition()
         showStrip(SuggestedWords.emptyInstance)
         active = false
     }
@@ -191,7 +191,7 @@ class BopomofoController(
                 return true
             }
             // Nothing composing: the host types the literal space.
-            hideReading()
+            hideComposition()
             updateStrip()
             return false
         }
@@ -257,7 +257,7 @@ class BopomofoController(
 
     /**
      * Applies one session edit. Only `commit` reaches the field, at its current
-     * cursor; `composing` goes to the reading box and the field never gets a
+     * cursor; `composing` goes to the composition box and the field never gets a
      * composing span from the controller.
      */
     private fun applyEdit(edit: SessionEdit) {
@@ -273,12 +273,12 @@ class BopomofoController(
             connection.endBatchEdit()
         }
         readingStarted = edit.composing.isNotEmpty()
-        showReading(edit)
+        showComposition(edit)
     }
 
-    private fun showReading(edit: SessionEdit) {
-        BopomofoReadingState.setReading(edit.composing)
-        val box = readingBox() ?: return
+    private fun showComposition(edit: SessionEdit) {
+        ZhuyinCompositionState.setComposition(edit.composing)
+        val box = compositionBox() ?: return
         if (edit.composing.isEmpty()) {
             box.hide()
         } else {
@@ -288,23 +288,23 @@ class BopomofoController(
         }
     }
 
-    private fun hideReading() {
-        BopomofoReadingState.setReading("")
-        readingBox?.hide()
+    private fun hideComposition() {
+        ZhuyinCompositionState.setComposition("")
+        compositionBox?.hide()
     }
 
     /**
-     * Returns the reading box, attaching it to the current input view after a
+     * Returns the composition box, attaching it to the current input view after a
      * theme change or the first field. It is a child of the full-screen input
      * view but is positioned above the keyboard frame, so it draws over the app
      * without changing the keyboard's height or touchable region.
      */
-    private fun readingBox(): BopomofoReadingView? {
+    private fun compositionBox(): ZhuyinCompositionView? {
         val inputView = currentInputView as? ViewGroup ?: return null
-        val box = readingBox ?: BopomofoReadingView(inputView.context).also { readingBox = it }
+        val box = compositionBox ?: ZhuyinCompositionView(inputView.context).also { compositionBox = it }
         if (box.parent !== inputView) {
             val oldParent = box.parent as? ViewGroup
-            readingBoxLayoutListener?.let { oldParent?.removeOnLayoutChangeListener(it) }
+            compositionBoxLayoutListener?.let { oldParent?.removeOnLayoutChangeListener(it) }
             oldParent?.removeView(box)
             inputView.clipChildren = false
             inputView.addView(
@@ -316,16 +316,16 @@ class BopomofoController(
                 )
             )
             val listener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-                positionReadingBox(inputView, box)
+                positionCompositionBox(inputView, box)
             }
-            readingBoxLayoutListener = listener
+            compositionBoxLayoutListener = listener
             inputView.addOnLayoutChangeListener(listener)
         }
-        positionReadingBox(inputView, box)
+        positionCompositionBox(inputView, box)
         return box
     }
 
-    private fun positionReadingBox(inputView: View, box: BopomofoReadingView) {
+    private fun positionCompositionBox(inputView: View, box: ZhuyinCompositionView) {
         val keyboardFrame = inputView.findViewById<View>(R.id.main_keyboard_frame) ?: return
         box.maxWidth = (inputView.width - keyboardFrame.left).coerceAtLeast(0)
         // The box is laid out at the input view's bottom; move its bottom edge

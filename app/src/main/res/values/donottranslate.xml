@@ -13,7 +13,7 @@
         <item>dru</item>
         <item>xdq</item>
         <item>sr-Latn</item>
-        <item>zh-TW</item> <!-- Bopomofo (fork) -->
+        <item>zh-TW</item> <!-- Zhuyin (fork) -->
     </string-array>
     <!-- Display names for language tags in subtype_locale_displayed_in_root_locale -->
     <string-array name="subtype_locale_displayed_in_root_locale_display_names">
@@ -22,7 +22,7 @@
         <item>ХӀурухъла лугъат</item>
         <item>Хайдаҡӏла</item>
         <item>Srpski</item>
-        <item>繁體注音</item> <!-- zh-TW: Bopomofo (fork) -->
+        <item>繁體注音</item> <!-- zh-TW: Zhuyin (fork) -->
     </string-array>
 
     <!-- Generic subtype label -->

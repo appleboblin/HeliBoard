@@ -1,6 +1,6 @@
 [
 // SPDX-License-Identifier: GPL-3.0-only
-// Bopomofo (Da Qian) symbols page, ported from the FUTO layouts/Chinese/zh_bopomofo_symbols.yaml
+// Zhuyin (Da Qian) symbols page, ported from the FUTO Chinese Zhuyin symbols layout.
 // The shift key is part of this layout so it sits in the third row like in FUTO.
   [
     { "label": "1" },

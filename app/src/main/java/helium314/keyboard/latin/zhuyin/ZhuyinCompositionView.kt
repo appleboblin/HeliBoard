@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-package helium314.keyboard.latin.bopomofo
+package helium314.keyboard.latin.zhuyin
 
 import android.content.Context
 import android.graphics.Typeface
@@ -19,8 +19,8 @@ import helium314.keyboard.latin.common.ColorType
 import helium314.keyboard.latin.settings.Settings
 import java.util.concurrent.CopyOnWriteArraySet
 
-/** Tag the controller tests use to find the reading box among the input view's children. */
-const val BOPOMOFO_READING_BOX_TAG = "bopomofo_reading_box"
+/** Tag the controller tests use to find the composition box among the input view's children. */
+const val ZHUYIN_COMPOSITION_BOX_TAG = "zhuyin_composition_box"
 
 /**
  * The line above the strip that shows the Zhuyin composition, as in Gboard.
@@ -32,7 +32,7 @@ const val BOPOMOFO_READING_BOX_TAG = "bopomofo_reading_box"
  * the end. It sits over the app, flush with the keyboard's top left corner;
  * the keyboard's height and insets do not change.
  */
-class BopomofoReadingView(context: Context) : TextView(context) {
+class ZhuyinCompositionView(context: Context) : TextView(context) {
     private companion object {
         const val TEXT_SIZE_SP = 14f
         const val PADDING_HORIZONTAL_DP = 8
@@ -43,7 +43,7 @@ class BopomofoReadingView(context: Context) : TextView(context) {
     private val keyboardColors = Settings.getValues().mColors
 
     init {
-        tag = BOPOMOFO_READING_BOX_TAG
+        tag = ZHUYIN_COMPOSITION_BOX_TAG
         visibility = GONE
         isSingleLine = true
         ellipsize = TextUtils.TruncateAt.END
@@ -56,7 +56,7 @@ class BopomofoReadingView(context: Context) : TextView(context) {
             (PADDING_HORIZONTAL_DP * density).toInt(),
             (PADDING_VERTICAL_DP * density).toInt()
         )
-        // Gboard's reading box has square corners.
+        // Gboard's composition box has square corners.
         background = GradientDrawable().apply {
             setColor(keyboardColors.get(ColorType.STRIP_BACKGROUND))
         }
@@ -105,7 +105,7 @@ class BopomofoReadingView(context: Context) : TextView(context) {
             }
         }
         setText(display, TextView.BufferType.SPANNABLE)
-        contentDescription = context.getString(R.string.bopomofo_reading_box_description, composing)
+        contentDescription = context.getString(R.string.zhuyin_composition_box_description, composing)
         visibility = VISIBLE
     }
 
@@ -118,23 +118,23 @@ class BopomofoReadingView(context: Context) : TextView(context) {
 }
 
 /**
- * The controller's current reading, for the debug test field.
+ * The controller's current composition, for the debug test field.
  *
  * The Compose test field is in the same process but outside the keyboard's
- * view hierarchy, so it reads the reading from here instead of from a
+ * view hierarchy, so it reads the composition from here instead of from a
  * composing span in the field (which the field never has). The keyboard itself
- * does not use this: it draws [BopomofoReadingView].
+ * does not use this: it draws [ZhuyinCompositionView].
  */
-object BopomofoReadingState {
+object ZhuyinCompositionState {
     private val listeners = CopyOnWriteArraySet<() -> Unit>()
 
     @Volatile
-    var reading: String = ""
+    var composition: String = ""
         private set
 
-    fun setReading(value: String) {
-        if (reading == value) return
-        reading = value
+    fun setComposition(value: String) {
+        if (composition == value) return
+        composition = value
         listeners.forEach { it() }
     }
 

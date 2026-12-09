@@ -37,7 +37,7 @@ public final class MoreSuggestions extends Keyboard {
         private final int[] mNumColumnsInRow = new int[SuggestedWords.MAX_SUGGESTIONS];
         private static final int MAX_COLUMNS_IN_ROW = 3;
         private int mNumRows;
-        // Bopomofo's list reads left to right in each row, like its strip.
+        // Zhuyin's list reads left to right in each row, like its strip.
         private boolean mInReadingOrder;
         public Drawable mDivider;
         public int mDividerWidth;

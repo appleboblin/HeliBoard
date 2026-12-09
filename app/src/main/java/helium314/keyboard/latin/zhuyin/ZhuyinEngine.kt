@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-package helium314.keyboard.latin.bopomofo
+package helium314.keyboard.latin.zhuyin
 
 import android.content.Context
 import io.github.appleboblin.zhuyin.BundledLexicon
@@ -21,16 +21,16 @@ import java.nio.file.Files
  * the table and starts the next-word warmup itself.
  *
  * Tests inject a fake [ZhuyinLexicon] and an in-memory store with
- * [BopomofoEngine] directly, or set [instanceForTesting].
+ * [ZhuyinEngine] directly, or set [instanceForTesting].
  */
-class BopomofoEngine private constructor(
+class ZhuyinEngine private constructor(
     val lexicon: ZhuyinLexicon,
     val store: UserDictionaryStore?,
     private val dictionaryChannel: FileChannel?
 ) {
 
     companion object {
-        private const val TAG = "BopomofoEngine"
+        private const val TAG = "ZhuyinEngine"
         private const val ASSET_DIR = "zhuyin"
         private const val FILES_DIR = "zhuyin"
         private const val DICTIONARY = "zhuyin_cedict.tsv"
@@ -49,12 +49,12 @@ class BopomofoEngine private constructor(
 
         /** Test hook: when set, [get] returns this engine instead of loading assets. */
         @Volatile
-        var instanceForTesting: BopomofoEngine? = null
+        var instanceForTesting: ZhuyinEngine? = null
 
         @Volatile
-        private var processInstance: BopomofoEngine? = null
+        private var processInstance: ZhuyinEngine? = null
 
-        fun get(context: Context): BopomofoEngine {
+        fun get(context: Context): ZhuyinEngine {
             instanceForTesting?.let { return it }
             processInstance?.let { return it }
             return synchronized(this) {
@@ -66,9 +66,9 @@ class BopomofoEngine private constructor(
         fun forTesting(
             lexicon: ZhuyinLexicon,
             store: UserDictionaryStore? = null
-        ): BopomofoEngine = BopomofoEngine(lexicon, store, null)
+        ): ZhuyinEngine = ZhuyinEngine(lexicon, store, null)
 
-        private fun load(context: Context): BopomofoEngine {
+        private fun load(context: Context): ZhuyinEngine {
             val directory = extractData(context)
             val dictionary = File(directory, DICTIONARY)
             val nextWords = File(directory, NEXT_WORDS)
@@ -78,9 +78,9 @@ class BopomofoEngine private constructor(
                 val lexicon = BundledLexicon(mapped) {
                     Files.newInputStream(nextWords.toPath())
                 }
-                val store = SqliteUserDictionaryStore(context, "bopomofo_user_dictionary.db")
+                val store = SqliteUserDictionaryStore(context, "zhuyin_user_dictionary.db")
                 Log.i(TAG, "Loaded ${dictionary.length()} byte dictionary from $directory")
-                return BopomofoEngine(lexicon, store, channel)
+                return ZhuyinEngine(lexicon, store, channel)
             } catch (error: Throwable) {
                 channel.close()
                 throw error
