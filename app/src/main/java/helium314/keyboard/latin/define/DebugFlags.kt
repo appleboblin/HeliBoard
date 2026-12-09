@@ -58,8 +58,9 @@ $stackTrace
 Last log:
 ${Log.getLog(100).joinToString("\n")}
 """)
-        // a plain JVM (unit tests) has no default handler; throwing here would kill the thread
-        defaultUncaughtExceptionHandler?.uncaughtException(t, e)
+        // a plain JVM (unit tests) has no default handler: print the crash there instead of throwing,
+        // which would kill the thread (and hang tests once every background worker is gone)
+        defaultUncaughtExceptionHandler?.uncaughtException(t, e) ?: e.printStackTrace()
     }
 
     private fun writeCrashReportToFile(text: String) {
