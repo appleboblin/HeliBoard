@@ -194,6 +194,18 @@ class BopomofoControllerTest {
         assertEquals(1, cursor)
     }
 
+    @Test fun doubleSpaceAfterChineseTypesTwoSpacesNotAPeriod() {
+        startBopomofo()
+
+        type("ㄋㄧˇ")
+        pick(0)
+        codePoint(Constants.CODE_SPACE)
+        codePoint(Constants.CODE_SPACE)
+
+        // HeliBoard's double-space period would give "你. "; Chinese text never wants it.
+        assertEquals("你  ", text)
+    }
+
     @Test fun spaceAddsTheFirstToneWhenTheLastSyllableHasNone() {
         startBopomofo()
 

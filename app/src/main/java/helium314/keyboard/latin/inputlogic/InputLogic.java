@@ -1606,7 +1606,10 @@ public final class InputLogic {
             final InputTransaction inputTransaction) {
         // Check the setting, the typed character and the countdown. If any of the conditions is
         // not fulfilled, return false.
+        // Bopomofo: two spaces stay two spaces. An English ". " never belongs in Chinese text,
+        // and 。 is on the punctuation keys.
         if (!inputTransaction.getSettingsValues().mUseDoubleSpacePeriod
+                || isBopomofoActive()
                 || Constants.CODE_SPACE != event.getCodePoint()
                 || !isDoubleSpacePeriodCountdownActive(inputTransaction)) {
             return false;
