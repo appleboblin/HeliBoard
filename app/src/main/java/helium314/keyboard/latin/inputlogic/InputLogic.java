@@ -412,6 +412,17 @@ public final class InputLogic {
             // The field holds no Bopomofo composition: the reading lives in the keyboard's
             // reading box. A cursor move is the user's, so keep the composition; when it is
             // finished it commits at the new cursor. Never reset or resume suggestions here.
+            final boolean expectCursorMove = mightBeExpectedCursorMove(); // reset the timer
+            if (mConnection.isBelatedExpectedUpdate(oldSelStart, newSelStart, oldSelEnd, newSelEnd,
+                    composingSpanStart, composingSpanEnd)) {
+                return expectCursorMove;
+            }
+            // The user moved the cursor: let the connection refresh its text cache so that
+            // Backspace deletes the character before the new cursor. The move also ends the
+            // next-word context that belonged to the old cursor; a reading in the box stays.
+            mConnection.resetCachesUponCursorMoveAndReturnSuccess(newSelStart, newSelEnd,
+                    false /* shouldFinishComposition */);
+            mBopomofoController.onCursorMoved();
             return true;
         }
         boolean expectCursorMove = mightBeExpectedCursorMove(); // reset the timer

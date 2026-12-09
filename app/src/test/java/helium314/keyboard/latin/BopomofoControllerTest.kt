@@ -476,6 +476,42 @@ class BopomofoControllerTest {
         assertFalse(assertNotNull(readingBox(inputView)).isVisible)
     }
 
+    @Test fun movingTheCursorAfterAPickForgetsTheNextWords() {
+        BopomofoEngine.instanceForTesting = BopomofoEngine.forTesting(
+            FakeLexicon(
+                readings = mapOf("ㄋㄧˇ" to listOf("你", "妳")),
+                next = mapOf("你" to listOf("好", "是"))
+            ),
+            InMemoryUserDictionaryStore()
+        )
+        startBopomofo()
+        setText("abc")
+        type("ㄋㄧˇ")
+        pick(0)
+
+        assertEquals("abc你", text)
+        assertEquals("好", suggestions.getWord(0))
+
+        // The cursor leaves the word the next words belong to, so they no
+        // longer describe what a tap would insert at the new cursor.
+        moveSelection(1)
+
+        assertEquals(0, suggestions.size)
+    }
+
+    @Test fun backspaceAfterACursorMoveDeletesTheWholeCharacterBeforeIt() {
+        startBopomofo()
+        setText("a😀b")
+
+        // The cursor moves to just after the emoji, without anything composing.
+        moveSelection(3)
+        delete()
+
+        // Deleting half a surrogate pair would leave "a?b" with a broken emoji.
+        assertEquals("ab", text)
+        assertEquals(1, cursor)
+    }
+
     @Test fun focusLossCommitsTheReadingAtTheCursorAndHidesTheBox() {
         val inputView = createInputView()
         startBopomofo()

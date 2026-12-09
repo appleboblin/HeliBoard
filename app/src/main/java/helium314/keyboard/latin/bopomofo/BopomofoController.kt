@@ -75,6 +75,7 @@ class BopomofoController(
     /** The reading box drawn over the app above the strip, once there is an input view. */
     private var readingBox: BopomofoReadingView? = null
     private var currentInputView: View? = null
+    private var readingBoxLayoutListener: View.OnLayoutChangeListener? = null
 
     /** Called when the input view is created or replaced, so the box follows it. */
     fun setInputView(view: View) {
@@ -213,6 +214,20 @@ class BopomofoController(
         updateStrip()
     }
 
+    /**
+     * Handles a user cursor move in the field. A reading in the box stays as it
+     * is and commits at the new cursor. With nothing composing, the moved
+     * cursor ends the next-word context, so the strip must not offer
+     * continuations of a word that is no longer at the cursor.
+     */
+    fun onCursorMoved() {
+        if (!active) return
+        val current = session ?: return
+        if (current.composing.isNotEmpty()) return
+        current.forgetContext()
+        updateStrip()
+    }
+
     fun pickSuggestion(suggestionInfo: SuggestedWordInfo) {
         if (!active) return
         val current = session ?: return
@@ -275,7 +290,9 @@ class BopomofoController(
         val inputView = currentInputView as? ViewGroup ?: return null
         val box = readingBox ?: BopomofoReadingView(inputView.context).also { readingBox = it }
         if (box.parent !== inputView) {
-            (box.parent as? ViewGroup)?.removeView(box)
+            val oldParent = box.parent as? ViewGroup
+            readingBoxLayoutListener?.let { oldParent?.removeOnLayoutChangeListener(it) }
+            oldParent?.removeView(box)
             inputView.clipChildren = false
             inputView.addView(
                 box,
@@ -285,9 +302,11 @@ class BopomofoController(
                     Gravity.BOTTOM or Gravity.START
                 )
             )
-            inputView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            val listener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
                 positionReadingBox(inputView, box)
             }
+            readingBoxLayoutListener = listener
+            inputView.addOnLayoutChangeListener(listener)
         }
         positionReadingBox(inputView, box)
         return box
