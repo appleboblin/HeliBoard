@@ -58,7 +58,8 @@ $stackTrace
 Last log:
 ${Log.getLog(100).joinToString("\n")}
 """)
-        defaultUncaughtExceptionHandler!!.uncaughtException(t, e)
+        // a plain JVM (unit tests) has no default handler; throwing here would kill the thread
+        defaultUncaughtExceptionHandler?.uncaughtException(t, e)
     }
 
     private fun writeCrashReportToFile(text: String) {
