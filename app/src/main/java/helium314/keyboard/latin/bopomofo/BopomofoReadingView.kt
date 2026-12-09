@@ -29,15 +29,14 @@ const val BOPOMOFO_READING_BOX_TAG = "bopomofo_reading_box"
  * place the reading appears: the converted part (from partial picks) is bold
  * and in the typed-word colour, the remaining reading is in the suggestion
  * colour, and a caret sits where the session's selection is when it is not at
- * the end. It sits over the app above the keyboard; the keyboard's height and
- * insets do not change.
+ * the end. It sits over the app, flush with the keyboard's top left corner;
+ * the keyboard's height and insets do not change.
  */
 class BopomofoReadingView(context: Context) : TextView(context) {
     private companion object {
-        const val TEXT_SIZE_SP = 18f
+        const val TEXT_SIZE_SP = 14f
         const val PADDING_HORIZONTAL_DP = 8
-        const val PADDING_VERTICAL_DP = 4
-        const val CORNER_RADIUS_DP = 8
+        const val PADDING_VERTICAL_DP = 2
         const val CARET = "|"
     }
 
@@ -57,9 +56,9 @@ class BopomofoReadingView(context: Context) : TextView(context) {
             (PADDING_HORIZONTAL_DP * density).toInt(),
             (PADDING_VERTICAL_DP * density).toInt()
         )
+        // Gboard's reading box has square corners.
         background = GradientDrawable().apply {
             setColor(keyboardColors.get(ColorType.STRIP_BACKGROUND))
-            cornerRadius = CORNER_RADIUS_DP * density
         }
         setTextColor(keyboardColors.get(ColorType.SUGGESTED_WORD))
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES

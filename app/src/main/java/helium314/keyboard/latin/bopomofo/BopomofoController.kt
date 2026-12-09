@@ -42,7 +42,6 @@ class BopomofoController(
 ) {
     private companion object {
         const val TAG = "BopomofoController"
-        const val READING_BOX_GAP_DP = 2
 
         val ZHUYIN_SYMBOLS = setOf(
             'ㄅ', 'ㄆ', 'ㄇ', 'ㄈ', 'ㄉ', 'ㄊ', 'ㄋ', 'ㄌ',
@@ -314,13 +313,11 @@ class BopomofoController(
 
     private fun positionReadingBox(inputView: View, box: BopomofoReadingView) {
         val keyboardFrame = inputView.findViewById<View>(R.id.main_keyboard_frame) ?: return
-        val gap = (READING_BOX_GAP_DP * inputView.resources.displayMetrics.density).toInt()
-        box.maxWidth = (inputView.width - 2 * gap).coerceAtLeast(0)
+        box.maxWidth = (inputView.width - keyboardFrame.left).coerceAtLeast(0)
         // The box is laid out at the input view's bottom; move its bottom edge
-        // to just above the keyboard frame's top (which is above the strip).
+        // to the keyboard frame's top (above the strip), with no gap.
         box.translationX = keyboardFrame.left.toFloat()
-        box.translationY =
-            (keyboardFrame.top - gap - box.height - box.top).toFloat()
+        box.translationY = (keyboardFrame.top - box.height - box.top).toFloat()
     }
 
     private fun updateStrip() {
