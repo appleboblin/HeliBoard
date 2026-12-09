@@ -501,6 +501,9 @@ class BopomofoControllerTest {
         assertFalse(expandKey.isVisible)
 
         type("ㄋㄧˇ")
+        assertFalse(toolbar.isVisible)
+        assertTrue(expandKey.isVisible)
+
         pick(0)
         assertEquals("你", text)
         assertEquals("好", suggestions.getWord(0))
