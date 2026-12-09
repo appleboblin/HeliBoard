@@ -545,4 +545,112 @@ class BopomofoControllerTest {
         assertEquals("", composingText)
         assertEquals(1, cursor)
     }
+
+    private fun stripWords(strip: SuggestionStripView): List<String> {
+        val list = strip.findViewById<android.view.ViewGroup>(R.id.suggestions_strip)
+        return (0 until list.childCount).map { list.getChildAt(it) }
+            .filterIsInstance<android.widget.TextView>()
+            .map { it.text.toString() }
+            .filter { it.isNotEmpty() }
+    }
+
+    private fun realStrip(): SuggestionStripView {
+        val inputView = KeyboardSwitcher.getInstance().onCreateInputView(latinIME, true)
+        latinIME.updateSuggestionStripView(inputView)
+        return inputView.findViewById(R.id.suggestion_strip_view)
+    }
+
+    @Test fun candidatesReadLeftToRightMostLikelyFirst() {
+        val strip = realStrip()
+        startBopomofo()
+
+        type("ㄋㄧˇ")
+
+        assertEquals(listOf("你", "妳", "擬"), stripWords(strip))
+        // the left slot is the engine's first candidate, and tapping it picks that one
+        val list = strip.findViewById<android.view.ViewGroup>(R.id.suggestions_strip)
+        (0 until list.childCount).map { list.getChildAt(it) }
+            .filterIsInstance<android.widget.TextView>()
+            .first { it.text.isNotEmpty() }
+            .performClick()
+        idle()
+        assertEquals("你", text)
+    }
+
+    @Test fun nextWordsReadLeftToRightMostLikelyFirst() {
+        BopomofoEngine.instanceForTesting = BopomofoEngine.forTesting(
+            FakeLexicon(
+                readings = mapOf("ㄋㄧˇ" to listOf("你", "妳")),
+                next = mapOf("你" to listOf("好", "是"))
+            ),
+            InMemoryUserDictionaryStore()
+        )
+        val strip = realStrip()
+        startBopomofo()
+
+        type("ㄋㄧˇ")
+        pick(0)
+
+        assertEquals(suggestions.map { it.word }.take(3), stripWords(strip))
+        assertEquals("好", stripWords(strip).first())
+    }
+
+    @Test fun otherListsKeepTheMostLikelyInTheCenter() {
+        val strip = realStrip()
+        val words = listOf("one", "two", "three").map { word ->
+            helium314.keyboard.latin.suggestions.SuggestedWordInfo(
+                word = word,
+                prevWordsContext = "",
+                score = helium314.keyboard.latin.suggestions.SuggestedWordInfo.MAX_SCORE,
+                kindAndFlags = helium314.keyboard.latin.suggestions.SuggestedWordInfo.KIND_PREDICTION,
+                sourceDict = helium314.keyboard.latin.dictionary.Dictionary.DICTIONARY_HARDCODED,
+                indexOfTouchPointOfSecondWord = helium314.keyboard.latin.suggestions.SuggestedWordInfo.NOT_AN_INDEX,
+                autoCommitFirstWordConfidence = helium314.keyboard.latin.suggestions.SuggestedWordInfo.NOT_A_CONFIDENCE
+            )
+        }
+        val list = helium314.keyboard.latin.suggestions.SuggestedWords(
+            ArrayList(words), null, null, false, false, false,
+            InputStyle.PREDICTION, helium314.keyboard.latin.suggestions.SuggestedWords.NOT_A_SEQUENCE_NUMBER
+        )
+
+        strip.setSuggestions(list, false)
+        // HeliBoard's order: the first in the center, the second on the left
+        assertEquals(listOf("two", "one", "three"), stripWords(strip))
+
+        strip.setSuggestions(list, false, true)
+        assertEquals(listOf("one", "two", "three"), stripWords(strip))
+    }
+
+    @Test fun theMoreCandidatesPopupReadsLeftToRight() {
+        BopomofoEngine.instanceForTesting = BopomofoEngine.forTesting(
+            FakeLexicon(readings = mapOf("ㄋㄧˇ" to listOf("你", "妳", "擬", "旎", "薿", "伱"))),
+            InMemoryUserDictionaryStore()
+        )
+        val strip = realStrip()
+        // a phone-width strip, so the popup lays the three out in one row as on the phone
+        strip.measure(
+            View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        )
+        strip.layout(0, 0, 1080, strip.measuredHeight)
+        startBopomofo()
+        type("ㄋㄧˇ")
+        assertEquals(listOf("你", "妳", "擬"), stripWords(strip))
+
+        val list = strip.findViewById<android.view.ViewGroup>(R.id.suggestions_strip)
+        (0 until list.childCount).map { list.getChildAt(it) }
+            .filterIsInstance<android.widget.TextView>()
+            .first { it.text.isNotEmpty() }
+            .performLongClick()
+        idle()
+
+        assertTrue(strip.isShowingMoreSuggestionPanel)
+        val popup = SuggestionStripView::class.java.getDeclaredField("moreSuggestionsView")
+            .apply { isAccessible = true }.get(strip) as helium314.keyboard.keyboard.KeyboardView
+        val keys = popup.keyboard!!.sortedKeys.filter { !it.label.isNullOrEmpty() }
+        assertEquals(1, keys.map { it.y }.distinct().size, "the three share one row")
+        val row = keys.sortedBy { it.x }.map { it.label }
+        // the 4th, 5th and 6th candidates, most likely on the left
+        assertEquals(listOf("旎", "薿", "伱"), row)
+    }
 }
