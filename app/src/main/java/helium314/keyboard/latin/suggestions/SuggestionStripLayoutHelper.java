@@ -81,6 +81,9 @@ final class SuggestionStripLayoutHelper {
     private final float mCenterSuggestionWeight;
     private final int mCenterPositionInStrip;
     private final int mTypedWordPositionWhenAutocorrect;
+    // Bopomofo's list is laid out in reading order: index 0 in the first slot, all slots the same
+    // width. Set for each layout.
+    private boolean mInReadingOrder;
     private final Drawable mMoreSuggestionsHint;
     private static final String MORE_SUGGESTIONS_HINT = "…";
 
@@ -219,6 +222,7 @@ final class SuggestionStripLayoutHelper {
      *         Negative integer if the word of the index shouldn't be shown on the suggestion strip.
      */
     private int getPositionInSuggestionStrip(int indexInSuggestedWords, SuggestedWords suggestedWords) {
+        if (mInReadingOrder) return indexInSuggestedWords;
         SettingsValues settingsValues = Settings.getValues();
         boolean shouldOmitTypedWord = shouldOmitTypedWord(suggestedWords.getInputStyle(),
                 settingsValues.mGestureFloatingPreviewTextEnabled, true);
@@ -314,10 +318,14 @@ final class SuggestionStripLayoutHelper {
      * @param suggestedWords suggestions to be shown in the suggestions strip.
      * @param stripView the suggestions strip view.
      * @param placerView the view where the debug info will be placed.
+     * @param inReadingOrder lay the words out in index order, most likely first (Bopomofo),
+     *        instead of the most likely in the center.
      * @return the start index of more suggestions.
      */
     public int layoutAndReturnStartIndexOfMoreSuggestions(Context context, SuggestedWords suggestedWords,
-                                                          ViewGroup stripView, ViewGroup placerView) {
+                                                          ViewGroup stripView, ViewGroup placerView,
+                                                          boolean inReadingOrder) {
+        mInReadingOrder = inReadingOrder;
         if (suggestedWords instanceof PunctuationSuggestions punc) {
             return layoutPunctuationsAndReturnStartIndexOfMoreSuggestions(punc, stripView);
         }
@@ -325,22 +333,22 @@ final class SuggestionStripLayoutHelper {
         final int wordCountToShow = suggestedWords.getWordCountToShow();
         final int startIndexOfMoreSuggestions = setupWordViewsAndReturnStartIndexOfMoreSuggestions(
                 suggestedWords, mSuggestionsCountInStrip);
-        final TextView centerWordView = mWordViews.get(mCenterPositionInStrip);
+        final int primaryPosition = getPrimaryPositionInStrip();
+        final TextView primaryWordView = mWordViews.get(primaryPosition);
         final int stripWidth = stripView.getWidth();
-        final int centerWidth = getSuggestionWidth(mCenterPositionInStrip, stripWidth);
-        if (wordCountToShow == 1 || getTextScaleX(centerWordView.getText(), centerWidth,
-                centerWordView.getPaint()) < MIN_TEXT_XSCALE) {
-            // Layout only the most relevant suggested word at the center of the suggestion strip
-            // by consolidating all slots in the strip.
+        final int primaryWidth = getSuggestionWidth(primaryPosition, stripWidth);
+        if (wordCountToShow == 1 || getTextScaleX(primaryWordView.getText(), primaryWidth,
+                primaryWordView.getPaint()) < MIN_TEXT_XSCALE) {
+            // Layout only the most relevant suggested word by consolidating all slots in the strip.
             final int countInStrip = 1;
             mMoreSuggestionsAvailable = (wordCountToShow > countInStrip);
-            layoutWord(context, mCenterPositionInStrip, stripWidth - mPadding);
-            stripView.addView(centerWordView);
-            setLayoutWeight(centerWordView, 1.0f, ViewGroup.LayoutParams.MATCH_PARENT);
+            layoutWord(context, primaryPosition, stripWidth - mPadding);
+            stripView.addView(primaryWordView);
+            setLayoutWeight(primaryWordView, 1.0f, ViewGroup.LayoutParams.MATCH_PARENT);
             if (SuggestionStripView.DEBUG_SUGGESTIONS) {
-                layoutDebugInfo(mCenterPositionInStrip, placerView, stripWidth);
+                layoutDebugInfo(primaryPosition, placerView, stripWidth);
             }
-            final Integer lastIndex = (Integer)centerWordView.getTag();
+            final Integer lastIndex = (Integer)primaryWordView.getTag();
             return (lastIndex == null ? 0 : lastIndex) + 1;
         }
 
@@ -388,7 +396,7 @@ final class SuggestionStripLayoutHelper {
     private TextView layoutWord(final Context context, final int positionInStrip, final int width) {
         final TextView wordView = mWordViews.get(positionInStrip);
         final CharSequence word = wordView.getText();
-        if (positionInStrip == mCenterPositionInStrip && mMoreSuggestionsAvailable) {
+        if (positionInStrip == getPrimaryPositionInStrip() && mMoreSuggestionsAvailable) {
             wordView.setCompoundDrawablesWithIntrinsicBounds(null, null, null, mMoreSuggestionsHint);
             // HACK: Align with other TextViews that have no compound drawables.
             wordView.setCompoundDrawablePadding(-mMoreSuggestionsHint.getIntrinsicHeight());
@@ -435,7 +443,13 @@ final class SuggestionStripLayoutHelper {
         return (int)(availableWidth * getSuggestionWeight(positionInStrip));
     }
 
+    /** The slot of the most likely word: the first in reading order, otherwise the center. */
+    private int getPrimaryPositionInStrip() {
+        return mInReadingOrder ? 0 : mCenterPositionInStrip;
+    }
+
     private float getSuggestionWeight(final int positionInStrip) {
+        if (mInReadingOrder) return 1.0f / mSuggestionsCountInStrip;
         if (positionInStrip == mCenterPositionInStrip) {
             return mCenterSuggestionWeight;
         }

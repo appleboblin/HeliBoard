@@ -239,21 +239,22 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         toolbarExpandKey.scaleX = (if (toolbarVisible) -1f else 1f) * direction
     }
 
-    /** Whether "Toolbar keys only" mode shows the expand key with the current suggestions. */
-    private var expandableInToolbarKeysMode = false
+    /** Whether the current suggestions are Bopomofo's own list: its candidates or next words. */
+    private var bopomofoList = false
 
     /**
-     * [expandableInToolbarKeysMode]: in "Toolbar keys only" mode, show the expand key with these
-     * suggestions. Bopomofo uses it, since its candidates and next words have to hide the toolbar.
+     * [bopomofoList]: these are Bopomofo's candidates or next words. They are laid out in
+     * reading order, most likely first, and in "Toolbar keys only" mode they show the expand key,
+     * since they have to hide the toolbar.
      */
     @JvmOverloads
-    fun setSuggestions(suggestions: SuggestedWords, isRtlLanguage: Boolean, expandableInToolbarKeysMode: Boolean = false) {
-        this.expandableInToolbarKeysMode = expandableInToolbarKeysMode
+    fun setSuggestions(suggestions: SuggestedWords, isRtlLanguage: Boolean, bopomofoList: Boolean = false) {
+        this.bopomofoList = bopomofoList
         clear()
         setRtl(isRtlLanguage)
         suggestedWords = suggestions
         startIndexOfMoreSuggestions = layoutHelper.layoutAndReturnStartIndexOfMoreSuggestions(
-            context, suggestedWords, suggestionsStrip, this
+            context, suggestedWords, suggestionsStrip, this, bopomofoList
         )
         isExternalSuggestionVisible = false
         updateKeys()
@@ -518,7 +519,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         val settingsValues = Settings.getValues()
 
         val toolbarIsExpandable = settingsValues.mToolbarMode == ToolbarMode.EXPANDABLE
-                || (settingsValues.mToolbarMode == ToolbarMode.TOOLBAR_KEYS && expandableInToolbarKeysMode)
+                || (settingsValues.mToolbarMode == ToolbarMode.TOOLBAR_KEYS && bopomofoList && !suggestedWords.isEmpty())
         if (settingsValues.mIncognitoModeEnabled) {
             toolbarExpandKey.setImageDrawable(incognitoIcon)
             toolbarExpandKey.isVisible = true
