@@ -33,7 +33,7 @@ import kotlin.test.assertTrue
 @RunWith(RobolectricTestRunner::class)
 @Config(shadows = [ShadowInputMethodManager2::class, ShadowInputMethodService::class])
 class SystemSubtypeSyncTest {
-    private val latinIME = Robolectric.setupService(LatinIME::class.java)
+    private val latinIME = Robolectric.setupService(LatinIME::class.java).also(::useThisTestsInputMethodManager)
     private val shadow = shadowOf(RichInputMethodManager.getInstance().inputMethodManager)
         as ShadowInputMethodManager2
     private val en = SubtypeSettings.getResourceSubtypesForLocale(Locale.US).first()
@@ -177,4 +177,18 @@ class SystemSubtypeSyncTest {
         assertEquals(listOf(en, zhuyin), shadow.additionalSubtypes?.second)
         assertEquals(listOf(en.hashCode(), zhuyin.hashCode()), shadow.explicitHashCodes?.second)
     }
+}
+
+/**
+ * [RichInputMethodManager] is a process-wide singleton that keeps the InputMethodManager of whichever
+ * test first initialised it. Robolectric reuses the process across test classes, so after a class
+ * without [ShadowInputMethodManager2] (e.g. InputTest) it holds a manager with the plain shadow, and
+ * this test's casts and recordings miss. Drop the kept manager and initialise again with this test's.
+ */
+private fun useThisTestsInputMethodManager(latinIME: LatinIME) {
+    RichInputMethodManager::class.java.getDeclaredField("imm").apply {
+        isAccessible = true
+        set(RichInputMethodManager.getInstance(), null)
+    }
+    RichInputMethodManager.init(latinIME)
 }

@@ -1,0 +1,10 @@
+// Passed to Gradle by build-test-auto.yml. XLinkTest checks over the network that the README's
+// and wiki's links are live; that says nothing about the fork's code and fails on third-party sites.
+// Init scripts also run for the included zhuyin-engine build, so only touch HeliBoard's :app.
+beforeProject { project ->
+    if (project.gradle.parent == null && project.path == ':app') {
+        project.tasks.withType(Test).configureEach {
+            filter.excludeTestsMatching 'helium314.keyboard.XLinkTest'
+        }
+    }
+}
