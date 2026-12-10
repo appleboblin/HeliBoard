@@ -194,4 +194,75 @@ class StripVisibilityKeyboardTest {
         }
     }
 
+    @Test fun showingTheToolbarLogsTheHiddenSuggestionsStrip() {
+        val inputView = createInputView()
+        startZhuyin(FIELD_TEXT)
+        type(READING)
+        val strip = inputView.findViewById<SuggestionStripView>(R.id.suggestion_strip_view)
+        val suggestions = strip.findViewById<android.view.ViewGroup>(R.id.suggestions_strip)
+        assertTrue(suggestions.isVisible)
+
+        ShadowLog.clear()
+        strip.setToolbarVisibility(true)
+
+        val shown = lines()
+        val toolbarLog = shown.firstOrNull { it.startsWith("setToolbarVisibility: ") }
+        assertNotNull(toolbarLog, shown.toString())
+        assertTrue(toolbarLog.contains("strip=visible"), toolbarLog)
+        assertTrue(toolbarLog.contains("suggestions=gone"), toolbarLog)
+        assertTrue(toolbarLog.contains("toolbarShowing=true"), toolbarLog)
+        assertTrue(toolbarLog.contains("keyboard="), toolbarLog)
+        assertFalse(suggestions.isVisible)
+
+        strip.setToolbarVisibility(false)
+
+        val hidden = lines()
+        val backLog = hidden.lastOrNull { it.startsWith("setToolbarVisibility: ") }
+        assertNotNull(backLog, hidden.toString())
+        assertTrue(backLog.contains("suggestions=visible"), backLog)
+        assertTrue(backLog.contains("toolbarShowing=false"), backLog)
+        assertTrue(suggestions.isVisible)
+
+        (shown + hidden).forEach { line ->
+            (listOf(FIELD_TEXT, READING) + CANDIDATES).forEach { text ->
+                assertFalse(line.contains(text), "'$text' in '$line'")
+            }
+        }
+    }
+
+    @Test fun hidingTheStripItselfLogsTheCopiedSuggestionsVisibility() {
+        val inputView = createInputView()
+        startZhuyin(FIELD_TEXT)
+        type(READING)
+        val strip = inputView.findViewById<SuggestionStripView>(R.id.suggestion_strip_view)
+        val suggestions = strip.findViewById<android.view.ViewGroup>(R.id.suggestions_strip)
+        assertTrue(suggestions.isVisible)
+
+        ShadowLog.clear()
+        strip.visibility = View.GONE
+
+        val hidden = lines()
+        val hiddenLog = hidden.firstOrNull { it.startsWith("onVisibilityChanged: ") }
+        assertNotNull(hiddenLog, hidden.toString())
+        assertTrue(hiddenLog.contains("strip=gone"), hiddenLog)
+        assertTrue(hiddenLog.contains("suggestions=gone"), hiddenLog)
+        assertTrue(hiddenLog.contains("toolbarShowing="), hiddenLog)
+        assertFalse(suggestions.isVisible)
+
+        strip.visibility = View.VISIBLE
+
+        val shown = lines()
+        val shownLog = shown.lastOrNull { it.startsWith("onVisibilityChanged: ") }
+        assertNotNull(shownLog, shown.toString())
+        assertTrue(shownLog.contains("strip=visible"), shownLog)
+        assertTrue(shownLog.contains("suggestions=visible"), shownLog)
+        assertTrue(suggestions.isVisible)
+
+        (hidden + shown).forEach { line ->
+            (listOf(FIELD_TEXT, READING) + CANDIDATES).forEach { text ->
+                assertFalse(line.contains(text), "'$text' in '$line'")
+            }
+        }
+    }
+
 }
