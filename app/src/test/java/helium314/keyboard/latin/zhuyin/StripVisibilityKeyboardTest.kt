@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package helium314.keyboard.latin.zhuyin
 
+import android.app.Activity
 import android.os.Looper
 import android.text.InputType
 import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.TextView
 import androidx.core.content.edit
@@ -33,6 +35,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLog
 import kotlin.test.Test
@@ -79,6 +82,8 @@ class StripVisibilityKeyboardTest {
 
     private val latinIME = Robolectric.setupService(LatinIME::class.java)
 
+    private var activityController: ActivityController<Activity>? = null
+
     @Before fun installFakeEngine() {
         ShadowLog.setupLogging()
         ShadowLog.clear()
@@ -97,6 +102,11 @@ class StripVisibilityKeyboardTest {
     }
 
     @After fun reset() {
+        activityController?.let {
+            it.get().findViewById<ViewGroup>(android.R.id.content).removeAllViews()
+            it.pause().stop().destroy()
+        }
+        activityController = null
         RuntimeEnvironment.setQualifiers("+port")
         ShadowInputMethodService.reset()
         latinIME.prefs().edit { clear() }
@@ -106,6 +116,18 @@ class StripVisibilityKeyboardTest {
     }
 
     private fun idle() = shadowOf(Looper.getMainLooper()).idle()
+
+    /**
+     * Robolectric's input views are not in a window by default, and
+     * `onVisibilityChanged` only runs for attached views.
+     */
+    private fun attachToWindow(view: View) {
+        (view.parent as? ViewGroup)?.removeView(view)
+        val controller = Robolectric.buildActivity(Activity::class.java).setup()
+        controller.get().setContentView(view)
+        activityController = controller
+        idle()
+    }
 
     private fun createInputView(): View {
         val inputView = KeyboardSwitcher.getInstance().onCreateInputView(latinIME, true)
@@ -237,6 +259,8 @@ class StripVisibilityKeyboardTest {
         val strip = inputView.findViewById<SuggestionStripView>(R.id.suggestion_strip_view)
         val suggestions = strip.findViewById<android.view.ViewGroup>(R.id.suggestions_strip)
         assertTrue(suggestions.isVisible)
+        attachToWindow(inputView)
+        assertTrue(strip.isShown)
 
         ShadowLog.clear()
         strip.visibility = View.GONE
