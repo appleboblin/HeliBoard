@@ -70,10 +70,26 @@ class ZhuyinEngine private constructor(
          * Clears what Zhuyin learned from picks and next words, keeping the
          * user's own word list. Called when HeliBoard's "Personalized
          * suggestions" setting is off.
+         *
+         * This runs on every settings load, also for users who never type
+         * Zhuyin, so it must not load the engine. It uses the process engine
+         * if one is loaded, and otherwise opens the store the next load would
+         * use.
          */
         fun clearLearning(context: Context) {
             try {
-                get(context).store?.clearLearning()
+                val loaded = instanceForTesting ?: processInstance
+                if (loaded != null) {
+                    loaded.store?.clearLearning()
+                    return
+                }
+                // A locked first start cannot see the database, so retry the rename that
+                // load() would do before opening the store.
+                ZhuyinMigration.migrateDatabase(context)
+                if (!context.getDatabasePath(ZhuyinMigration.NEW_DATABASE).exists()) return
+                SqliteUserDictionaryStore(context, ZhuyinMigration.NEW_DATABASE).use {
+                    it.clearLearning()
+                }
             } catch (error: Throwable) {
                 Log.e(TAG, "Cannot clear Zhuyin learning", error)
             }
