@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package helium314.keyboard.latin.zhuyin
 
-import android.content.SharedPreferences
-import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -15,7 +13,6 @@ import helium314.keyboard.latin.R
 import helium314.keyboard.latin.common.Constants
 import helium314.keyboard.latin.common.StringUtils
 import helium314.keyboard.latin.dictionary.Dictionary
-import helium314.keyboard.latin.settings.Defaults
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.settings.SettingsValues
 import helium314.keyboard.latin.suggestions.SuggestedWordInfo
@@ -40,8 +37,7 @@ import io.github.appleboblin.zhuyin.ZhuyinSession
 class ZhuyinController(
     private val engineProvider: () -> ZhuyinEngine,
     private val field: ZhuyinField,
-    private val stripAccessor: SuggestionStripViewAccessor,
-    private val prefs: SharedPreferences? = null
+    private val stripAccessor: SuggestionStripViewAccessor
 ) {
     private companion object {
         const val TAG = "ZhuyinController"
@@ -220,20 +216,7 @@ class ZhuyinController(
      */
     private fun fieldWantsSuggestions(settingsValues: SettingsValues): Boolean {
         val attributes = settingsValues.mInputAttributes
-        if (attributes.mShouldShowSuggestions) return true
-        // SettingsValues does not expose the resolved override, so check its inputs here.
-        if (prefs == null || !attributes.mMayOverrideShowingSuggestions) return false
-        val alwaysShow = prefs.getBoolean(
-            Settings.PREF_ALWAYS_SHOW_SUGGESTIONS,
-            Defaults.PREF_ALWAYS_SHOW_SUGGESTIONS
-        )
-        if (!alwaysShow) return false
-        val webText = (attributes.mInputType and InputType.TYPE_MASK_VARIATION) ==
-            InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT
-        return !webText || !prefs.getBoolean(
-            Settings.PREF_ALWAYS_SHOW_SUGGESTIONS_EXCEPT_WEB_TEXT,
-            Defaults.PREF_ALWAYS_SHOW_SUGGESTIONS_EXCEPT_WEB_TEXT
-        )
+        return attributes.mShouldShowSuggestions || settingsValues.mOverrideShowingSuggestions
     }
 
     /**

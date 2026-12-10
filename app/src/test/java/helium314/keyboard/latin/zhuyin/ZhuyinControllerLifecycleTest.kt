@@ -95,7 +95,7 @@ class ZhuyinControllerLifecycleTest {
     }
 
     private fun controller(field: InMemoryZhuyinField, strip: RecordingStrip) =
-        ZhuyinController({ engine }, field, strip, context.prefs())
+        ZhuyinController({ engine }, field, strip)
 
     private fun settingsFor(inputType: Int): SettingsValues {
         val editorInfo = EditorInfo().apply { this.inputType = inputType }

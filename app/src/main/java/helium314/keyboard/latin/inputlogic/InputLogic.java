@@ -70,7 +70,6 @@ import helium314.keyboard.latin.utils.AsyncResultHolder;
 import helium314.keyboard.latin.utils.GestureDataGatheringKt;
 import helium314.keyboard.latin.utils.InputTypeUtils;
 import helium314.keyboard.latin.utils.IntentUtils;
-import helium314.keyboard.latin.utils.KtxKt;
 import helium314.keyboard.latin.utils.Log;
 import helium314.keyboard.latin.utils.BackgroundGatheringCache;
 import helium314.keyboard.latin.utils.RecapitalizeMode;
@@ -159,8 +158,7 @@ public final class InputLogic {
         mZhuyinController = new ZhuyinController(
                 () -> ZhuyinEngine.Companion.get(latinIME),
                 new ZhuyinFieldAdapter(),
-                suggestionStripViewAccessor,
-                KtxKt.prefs(latinIME));
+                suggestionStripViewAccessor);
         mInputLogicHandler = new InputLogicHandler(mLatinIME.mHandler, this);
         mSuggest = new Suggest(dictionaryFacilitator);
         mDictionaryFacilitator = dictionaryFacilitator;
