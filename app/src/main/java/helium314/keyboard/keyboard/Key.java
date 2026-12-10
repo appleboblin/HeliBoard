@@ -25,7 +25,6 @@ import helium314.keyboard.latin.utils.PopupKeysUtilsKt;
 import helium314.keyboard.latin.utils.ToolbarKey;
 import helium314.keyboard.latin.utils.ToolbarUtilsKt;
 import kotlin.Pair;
-import kotlin.collections.ArraysKt;
 
 import java.util.Arrays;
 import java.util.Locale;
@@ -944,9 +943,10 @@ public class Key implements Comparable<Key> {
     }
 
     public final boolean hasActionKeyPopups() {
-        if (!hasActionKeyBackground()) return false;
-        // only use the special action key popups for action colored keys, and only for icon popups
-        return ArraysKt.none(getPopupKeys(), (key) -> key.mIconName == null);
+        // Action keys use the action popup colours. Their popup keys can be
+        // labels as well as icons: the label is drawn with the action icon
+        // colour, so 注音 on Enter looks like the other action popups.
+        return hasActionKeyBackground();
     }
 
     public boolean hasFunctionalBackground() {

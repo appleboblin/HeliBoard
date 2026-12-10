@@ -766,6 +766,11 @@ public final class InputLogic {
         return mZhuyinController.isComposing();
     }
 
+    /** Whether the Zhuyin strip has candidates or next words to show. */
+    public boolean hasZhuyinStripContent() {
+        return mZhuyinController.hasStripContent();
+    }
+
     /** Gives the Zhuyin controller the input view it draws the composition box in. */
     public void setZhuyinInputView(final View view) {
         mZhuyinController.onInputViewReplaced(view);
@@ -774,6 +779,11 @@ public final class InputLogic {
     /** Whether these are the controller's own strip suggestions, not dictionary ones. */
     public boolean isZhuyinStripSuggestions(final SuggestedWords suggestedWords) {
         return mZhuyinController.ownsStripSuggestions(suggestedWords);
+    }
+
+    /** Drops the Zhuyin composition without committing it, as the debug test field's Clear does. */
+    public void clearZhuyinComposition() {
+        mZhuyinController.onFieldCleared();
     }
 
     /**

@@ -17,6 +17,7 @@ import helium314.keyboard.event.Event
 import helium314.keyboard.keyboard.KeyboardSwitcher
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
 import helium314.keyboard.latin.zhuyin.ZhuyinEngine
+import helium314.keyboard.latin.zhuyin.ZhuyinTestActions
 import helium314.keyboard.latin.zhuyin.ZHUYIN_PANEL_TAG
 import helium314.keyboard.latin.common.ColorType
 import helium314.keyboard.latin.common.Constants
@@ -874,6 +875,56 @@ class ZhuyinControllerTest {
         expandKey.performClick()
         assertFalse(toolbar.isVisible)
         assertTrue(list.isVisible)
+    }
+
+    @Test fun hiddenToolbarShowsTheStripWhileZhuyinHasSomethingToShow() {
+        // In "Hidden" toolbar mode the strip has no toolbar and normally no row.
+        // Zhuyin candidates are the only way to turn a reading into text, so the
+        // row appears while composing and while next words are offered.
+        ZhuyinEngine.instanceForTesting = ZhuyinEngine.forTesting(
+            FakeLexicon(
+                readings = mapOf("ㄋㄧˇ" to listOf("你", "妳")),
+                next = mapOf("你" to listOf("好", "是"))
+            ),
+            InMemoryUserDictionaryStore()
+        )
+        latinIME.prefs().edit { putString(Settings.PREF_TOOLBAR_MODE, "HIDDEN") }
+        startZhuyin()
+        val inputView = createInputView()
+        val container = inputView.findViewById<View>(R.id.strip_container)
+        assertFalse(container.isVisible)
+
+        type("ㄋㄧˇ")
+        assertEquals("你", suggestions.getWord(0))
+        assertTrue(container.isVisible)
+
+        pick(0)
+        assertEquals("你", text)
+        assertEquals("好", suggestions.getWord(0))
+        assertTrue(container.isVisible)
+
+        // Moving the cursor drops the next-word context and leaves the row empty.
+        moveSelection(0)
+        assertEquals(0, suggestions.size)
+        assertFalse(container.isVisible)
+    }
+
+    @Test fun clearingTheTestFieldDropsTheCompositionAndStrip() {
+        val inputView = createInputView()
+        startZhuyin()
+        type("ㄋㄧˇ")
+        val box = assertNotNull(compositionBox(inputView))
+        assertTrue(box.isVisible)
+        assertTrue(suggestions.size > 0)
+
+        // The debug test field's Clear empties the field and tells the keyboard.
+        ShadowInputMethodService.text = ""
+        assertNotNull(ZhuyinTestActions.clearComposition).run()
+        idle()
+
+        assertEquals("", text)
+        assertFalse(box.isVisible)
+        assertEquals(0, suggestions.size)
     }
 
     @Test fun backspacingTheWholeReadingLeavesNothingBehind() {

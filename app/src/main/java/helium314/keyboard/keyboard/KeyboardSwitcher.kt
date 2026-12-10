@@ -50,16 +50,19 @@ import helium314.keyboard.latin.utils.Log
 import helium314.keyboard.latin.utils.RecapitalizeMode
 import helium314.keyboard.latin.utils.ResourceUtils
 import helium314.keyboard.latin.utils.SubtypeUtilsAdditional.createDefaultSubtype
-import helium314.keyboard.latin.utils.ToolbarMode
 import helium314.keyboard.latin.utils.dpToPx
 import helium314.keyboard.latin.utils.prefs
 import helium314.keyboard.latin.utils.updateSoftInputWindowLayoutParameters
+import kotlin.jvm.JvmOverloads
 import helium314.keyboard.latin.zhuyin.StripVisibility
 
 class KeyboardSwitcher private constructor() {
     // created in onCreateInputView (called by LatinIME before starting input), i.e. might not exist initially
     // when using a hardware keyboard onCreateInputView might not get called at all
     private var inputView: InputViewBinding? = null
+
+    /** The root of the current input view, for callers that only need to look inside it. */
+    val currentInputView: View? get() = inputView?.root
 
     private val insetsUpdater: InsetsOutlineProvider = InsetsOutlineProvider()
 
@@ -175,7 +178,7 @@ class KeyboardSwitcher private constructor() {
             settings.loadSettings(displayContext, settings.current.mLocale, settings.current.mInputAttributes)
             if (inputView != null) latinIME.setInputView(onCreateInputView(displayContext, isHardwareAcceleratedDrawingEnabled))
         } else if (inputView != null
-            && (latinIME.hasSuggestionStripView() == (Settings.getValues().mToolbarMode == ToolbarMode.HIDDEN || latinIME.isEmojiSearch))) {
+            && (latinIME.hasSuggestionStripView() != latinIME.shouldHaveSuggestionStripView())) {
             latinIME.updateSuggestionStripView(inputView!!.root)
         }
     }
@@ -230,7 +233,7 @@ class KeyboardSwitcher private constructor() {
         if (Settings.getValues().mIsFloatingKeyboard)
             visibleTopY = themeContext.resources.displayMetrics.heightPixels
 
-        if (hasSuggestionStripView()) {
+        if (latinIME.hasSuggestionStripView()) {
             inputView.suggestionStripView.setMoreSuggestionsHeight(visibleTopY)
         }
 
@@ -261,8 +264,6 @@ class KeyboardSwitcher private constructor() {
         outInsets.visibleTopInsets = visibleTopY
         insetsUpdater.setInsets(outInsets, inputView.root)
     }
-
-    private fun hasSuggestionStripView() = Settings.getValues().mToolbarMode != ToolbarMode.HIDDEN && !latinIME.isEmojiSearch
 
     fun loadKeyboard(
         editorInfo: EditorInfo?, settingsValues: SettingsValues, currentAutoCapsState: Int,
@@ -305,7 +306,6 @@ class KeyboardSwitcher private constructor() {
     private fun setMainKeyboardFrame(settingsValues: SettingsValues, toggleState: KeyboardSwitchState) {
         val inputView = inputView ?: return
         val isGone = isImeSuppressedByHardwareKeyboard(settingsValues, toggleState)
-        inputView.stripContainer.isVisible = latinIME.hasSuggestionStripView()
         PointerTracker.switchTo(inputView.keyboardView)
         inputView.keyboardView.isGone = isGone
         inputView.keyboardFrame.isGone = isGone
@@ -314,12 +314,28 @@ class KeyboardSwitcher private constructor() {
         emojiPalettes?.stopEmojiPalettes()
         inputView.emojiTabStrip.isGone = true
         inputView.clipboardStripScrollView.isGone = true
-        inputView.suggestionStripView.isVisible = latinIME.hasSuggestionStripView()
         clipboardHistory?.isGone = true
         clipboardHistory?.stopClipboardHistory()
+        updateSuggestionStripVisibility("setMainKeyboardFrame", toggleState)
+    }
+
+    /**
+     * Shows the strip row when it has something to show. Normally that is every
+     * mode but "Hidden"; there the row appears only while Zhuyin composes or
+     * offers next words, because its candidates are needed to type at all.
+     */
+    @JvmOverloads
+    fun updateSuggestionStripVisibility(
+        site: String = "updateSuggestionStripVisibility",
+        switchState: KeyboardSwitchState = keyboardSwitchState
+    ) {
+        val inputView = inputView ?: return
+        val show = latinIME.shouldShowSuggestionStrip()
+        inputView.stripContainer.isVisible = show
+        inputView.suggestionStripView.isVisible = show
         StripVisibility.log(
-            "setMainKeyboardFrame",
-            toggleState,
+            site,
+            switchState,
             inputView.stripContainer,
             inputView.suggestionStripView,
             latinIME.currentInputEditorInfo?.packageName
