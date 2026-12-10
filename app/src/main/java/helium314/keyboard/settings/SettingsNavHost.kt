@@ -21,6 +21,7 @@ import helium314.keyboard.settings.screens.AdvancedSettingsScreen
 import helium314.keyboard.settings.screens.AppearanceScreen
 import helium314.keyboard.settings.screens.ColorsScreen
 import helium314.keyboard.settings.screens.DebugScreen
+import helium314.keyboard.settings.screens.ZhuyinSettingsScreen
 import helium314.keyboard.settings.screens.ZhuyinTestScreen
 import helium314.keyboard.settings.screens.DictionaryScreen
 import helium314.keyboard.settings.screens.GestureTypingScreen
@@ -117,6 +118,9 @@ fun SettingsNavHost(
         composable(SettingsDestination.ZhuyinTest) {
             ZhuyinTestScreen(onClickBack = ::goBack)
         }
+        composable(SettingsDestination.ZhuyinSettings) {
+            ZhuyinSettingsScreen(onClickBack = ::goBack)
+        }
         composable(SettingsDestination.Appearance) {
             AppearanceScreen(onClickBack = ::goBack)
         }
@@ -165,6 +169,7 @@ object SettingsDestination {
     const val Advanced = "advanced"
     const val Debug = "debug"
     const val ZhuyinTest = "zhuyin_test"
+    const val ZhuyinSettings = "zhuyin_settings"
     const val Appearance = "appearance"
     const val Colors = "colors/"
     const val ColorsNight = "colors_night/"

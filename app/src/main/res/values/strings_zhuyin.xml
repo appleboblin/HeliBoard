@@ -16,4 +16,28 @@
     <!-- Spoken description of the composition box in fields where the input is obscured
          (passwords), so TalkBack does not read the reading aloud. -->
     <string name="zhuyin_composition_box_description_obscured" translatable="false">Composing</string>
+
+    <!-- The Zhuyin word list in settings. -->
+    <string name="zhuyin_settings_title" translatable="false">Zhuyin words</string>
+    <string name="zhuyin_settings_add_word" translatable="false">Add word</string>
+    <string name="zhuyin_settings_reading" translatable="false">Reading</string>
+    <string name="zhuyin_settings_word" translatable="false">Word</string>
+    <string name="zhuyin_settings_invalid_entry" translatable="false">Use a reading and a word of up to 256 characters.</string>
+    <string name="zhuyin_settings_delete_word" translatable="false">Delete word</string>
+    <string name="zhuyin_settings_delete_title" translatable="false">Delete %1$s?</string>
+    <string name="zhuyin_settings_import" translatable="false">Import</string>
+    <string name="zhuyin_settings_export" translatable="false">Export</string>
+    <string name="zhuyin_settings_import_result" translatable="false">Added %1$d, skipped %2$d.</string>
+    <string name="zhuyin_settings_import_failed" translatable="false">Could not import: %1$s</string>
+    <plurals name="zhuyin_settings_export_result" translatable="false">
+        <item quantity="one">Exported %1$d word.</item>
+        <item quantity="other">Exported %1$d words.</item>
+    </plurals>
+    <string name="zhuyin_settings_export_failed" translatable="false">Could not export: %1$s</string>
+    <string name="zhuyin_settings_clear_learning" translatable="false">Clear learning</string>
+    <string name="zhuyin_settings_clear_learning_title" translatable="false">Clear learning?</string>
+    <string name="zhuyin_settings_clear_learning_message" translatable="false">Are you sure? Learned words and next words will be removed. Your word list stays.</string>
+    <string name="zhuyin_settings_clear" translatable="false">Clear</string>
+    <string name="zhuyin_settings_learning_cleared" translatable="false">Cleared learned words.</string>
+    <string name="zhuyin_settings_unknown_error" translatable="false">Unknown error</string>
 </resources>
