@@ -169,7 +169,7 @@ class StripVisibilityKeyboardTest {
         val emojiLog = hidden.firstOrNull { it.startsWith("setEmojiKeyboard: ") }
         assertNotNull(emojiLog, hidden.toString())
         assertTrue(emojiLog.contains("strip=gone"), emojiLog)
-        assertTrue(emojiLog.contains("keyboard="), emojiLog)
+        assertTrue(emojiLog.contains("keyboard=EMOJI"), emojiLog)
         assertTrue(emojiLog.contains("toolbar="), emojiLog)
         assertTrue(emojiLog.contains("locked="), emojiLog)
         assertTrue(emojiLog.contains("package="), emojiLog)
@@ -183,6 +183,7 @@ class StripVisibilityKeyboardTest {
             it.startsWith("setMainKeyboardFrame: ") && it.contains("strip=visible")
         }
         assertNotNull(keyboardLog, shown.toString())
+        assertTrue(keyboardLog.contains("keyboard=OTHER"), keyboardLog)
         assertTrue(strip.isVisible)
 
         (hidden + shown).forEach { line ->

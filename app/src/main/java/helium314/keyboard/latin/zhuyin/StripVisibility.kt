@@ -3,7 +3,7 @@ package helium314.keyboard.latin.zhuyin
 
 import android.view.View
 import helium314.keyboard.compat.isDeviceLocked
-import helium314.keyboard.keyboard.KeyboardSwitcher
+import helium314.keyboard.keyboard.KeyboardSwitcher.KeyboardSwitchState
 import helium314.keyboard.latin.BuildConfig
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.utils.Log
@@ -26,13 +26,19 @@ object StripVisibility {
     private val lastVisibility = WeakHashMap<View, Int>()
 
     @JvmStatic
-    fun log(site: String, container: View, strip: View, packageName: String?) =
-        log(site, container, strip, packageName, BuildConfig.DEBUG)
+    fun log(
+        site: String,
+        switchState: KeyboardSwitchState,
+        container: View,
+        strip: View,
+        packageName: String?
+    ) = log(site, switchState, container, strip, packageName, BuildConfig.DEBUG)
 
     /** [debugBuild] is separate so tests can check the release path in a debug build. */
     @JvmStatic
     internal fun log(
         site: String,
+        switchState: KeyboardSwitchState,
         container: View,
         strip: View,
         packageName: String?,
@@ -50,12 +56,11 @@ object StripVisibility {
         lastVisibility[strip] = stripVisibility
 
         val settings = Settings.getValues()
-        val state = KeyboardSwitcher.getInstance().keyboardSwitchState
         Log.d(
             TAG,
             "$site: container=${visibilityName(containerVisibility)}" +
                 " strip=${visibilityName(stripVisibility)}" +
-                " keyboard=$state" +
+                " keyboard=$switchState" +
                 " toolbar=${settings?.mToolbarMode ?: "?"}" +
                 " locked=${isDeviceLocked(strip.context)}" +
                 " settingsLocked=${settings?.mIsLocked ?: "?"}" +

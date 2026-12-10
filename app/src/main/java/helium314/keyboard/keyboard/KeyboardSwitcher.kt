@@ -319,6 +319,7 @@ class KeyboardSwitcher private constructor() {
         clipboardHistory?.stopClipboardHistory()
         StripVisibility.log(
             "setMainKeyboardFrame",
+            toggleState,
             inputView.stripContainer,
             inputView.suggestionStripView,
             latinIME.currentInputEditorInfo?.packageName
@@ -582,6 +583,7 @@ class KeyboardSwitcher private constructor() {
             inputView.emojiPalettesView.isGone = false
             StripVisibility.log(
                 "setEmojiKeyboard",
+                KeyboardSwitchState.EMOJI,
                 inputView.stripContainer,
                 inputView.suggestionStripView,
                 latinIME.currentInputEditorInfo?.packageName
@@ -609,6 +611,7 @@ class KeyboardSwitcher private constructor() {
             inputView.clipboardHistoryView.isGone = false
             StripVisibility.log(
                 "setClipboardKeyboard",
+                KeyboardSwitchState.CLIPBOARD,
                 inputView.stripContainer,
                 inputView.suggestionStripView,
                 latinIME.currentInputEditorInfo?.packageName

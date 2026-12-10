@@ -4,6 +4,7 @@ package helium314.keyboard.latin.zhuyin
 import android.content.Context
 import android.view.View
 import androidx.test.core.app.ApplicationProvider
+import helium314.keyboard.keyboard.KeyboardSwitcher.KeyboardSwitchState
 import org.junit.Before
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -36,18 +37,18 @@ class StripVisibilityTest {
     private fun lines() = ShadowLog.getLogsForTag(StripVisibility.TAG)
 
     @Test fun theFirstStateAndEveryChangeLogOneLine() {
-        StripVisibility.log(SITE, container, strip, PACKAGE)
+        StripVisibility.log(SITE, KeyboardSwitchState.OTHER, container, strip, PACKAGE)
         assertEquals(1, lines().size)
 
         container.visibility = View.GONE
-        StripVisibility.log(SITE, container, strip, PACKAGE)
+        StripVisibility.log(SITE, KeyboardSwitchState.OTHER, container, strip, PACKAGE)
 
         assertEquals(2, lines().size)
         val line = lines().last().msg
         assertTrue(line.startsWith("$SITE: "), line)
         assertTrue(line.contains("container=gone"), line)
         assertTrue(line.contains("strip=visible"), line)
-        assertTrue(line.contains("keyboard="), line)
+        assertTrue(line.contains("keyboard=OTHER"), line)
         assertTrue(line.contains("toolbar="), line)
         assertTrue(line.contains("locked="), line)
         assertTrue(line.contains("settingsLocked="), line)
@@ -58,42 +59,42 @@ class StripVisibilityTest {
     }
 
     @Test fun anUnchangedStateDoesNotLogAgain() {
-        StripVisibility.log(SITE, container, strip, PACKAGE)
+        StripVisibility.log(SITE, KeyboardSwitchState.OTHER, container, strip, PACKAGE)
         assertEquals(1, lines().size)
 
-        StripVisibility.log(SITE, container, strip, PACKAGE)
-        StripVisibility.log("setEmojiKeyboard", container, strip, PACKAGE)
+        StripVisibility.log(SITE, KeyboardSwitchState.OTHER, container, strip, PACKAGE)
+        StripVisibility.log("setEmojiKeyboard", KeyboardSwitchState.OTHER, container, strip, PACKAGE)
 
         assertEquals(1, lines().size)
     }
 
     @Test fun aBuildWithoutDebugLogsNothing() {
         // The release build passes BuildConfig.DEBUG, which is false there.
-        StripVisibility.log(SITE, container, strip, PACKAGE, debugBuild = false)
+        StripVisibility.log(SITE, KeyboardSwitchState.OTHER, container, strip, PACKAGE, debugBuild = false)
 
         assertTrue(lines().isEmpty())
     }
 
     @Test fun showingTheStripAgainLogsAgain() {
         container.visibility = View.GONE
-        StripVisibility.log(SITE, container, strip, PACKAGE)
+        StripVisibility.log(SITE, KeyboardSwitchState.OTHER, container, strip, PACKAGE)
 
         container.visibility = View.VISIBLE
-        StripVisibility.log(SITE, container, strip, PACKAGE)
+        StripVisibility.log(SITE, KeyboardSwitchState.OTHER, container, strip, PACKAGE)
 
         assertEquals(2, lines().size)
         assertTrue(lines().last().msg.contains("container=visible"), lines().last().msg)
     }
 
     @Test fun aNewStripViewLogsItsInitialState() {
-        StripVisibility.log(SITE, container, strip, PACKAGE)
+        StripVisibility.log(SITE, KeyboardSwitchState.OTHER, container, strip, PACKAGE)
         assertEquals(1, lines().size)
 
         // A recreation (e.g. a theme change) makes a new strip, whose state the
         // next keyboard load must log even if it matches the old view's.
         val newContainer = View(context).apply { visibility = View.VISIBLE }
         val newStrip = View(context).apply { visibility = View.VISIBLE }
-        StripVisibility.log(SITE, newContainer, newStrip, PACKAGE)
+        StripVisibility.log(SITE, KeyboardSwitchState.OTHER, newContainer, newStrip, PACKAGE)
 
         assertEquals(2, lines().size)
     }
