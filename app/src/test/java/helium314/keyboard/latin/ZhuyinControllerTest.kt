@@ -710,7 +710,8 @@ class ZhuyinControllerTest {
                     // The untoned key lets the engine split ㄓㄜˋ into a syllable.
                     "ㄓㄜ" to listOf("這", "蔗"),
                     "ㄓㄜˋ" to listOf("這", "蔗"),
-                    "ㄓㄜˋㄕˋ" to listOf("這")
+                    "ㄓㄜˋㄕˋ" to listOf("這"),
+                    "ㄕˋ" to listOf("是", "事")
                 )
             ),
             InMemoryUserDictionaryStore()
