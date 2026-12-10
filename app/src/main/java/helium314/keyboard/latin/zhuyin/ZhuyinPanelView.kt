@@ -3,13 +3,20 @@ package helium314.keyboard.latin.zhuyin
 
 import android.content.Context
 import android.graphics.drawable.ColorDrawable
+import android.os.Handler
+import android.os.Looper
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.ImageButton
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
 import helium314.keyboard.event.HapticEvent
+import helium314.keyboard.keyboard.internal.KeyboardIconsSet
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
 import helium314.keyboard.latin.AudioAndHapticFeedbackManager
 import helium314.keyboard.latin.R
@@ -23,58 +30,84 @@ const val ZHUYIN_PANEL_TAG = "zhuyin_panel"
 
 /**
  * The panel that takes the keys' place while a Zhuyin reading is open. It
- * draws the candidates the strip could not fit, one cell per word, in rows as
- * tall as the keyboard's. The strip stays above it; this view only draws what
+ * draws one page of the candidates the strip could not fit, one cell per word,
+ * in rows as tall as the keyboard's, with a column of paging, Backspace and
+ * Enter keys on the right. The strip stays above it; this view only draws what
  * it is given and reports taps.
  */
 class ZhuyinPanelView(context: Context) : FrameLayout(context) {
+    /** Everything the controller hands the panel for one draw. */
+    data class Content(
+        val words: List<String>,
+        val startIndex: Int,
+        val page: Int,
+        val rowCount: Int,
+        val rowHeight: Int,
+        val topPadding: Int,
+        val columnWidth: Int,
+        val enterLabel: String?,
+        val enterIconName: String?,
+        val enterDescription: String,
+        val obscureInput: Boolean
+    )
+
     private companion object {
         /** Rows used before the keyboard tells the panel its height. */
         const val FALLBACK_ROWS = 4
         const val DIVIDER_ALPHA = 0x55
+        const val ACTION_COUNT = 4
+        const val DISABLED_IMAGE_ALPHA = 0x61
     }
 
     /** Called with the candidate's index in the session's list. */
     var onPick: ((Int) -> Unit)? = null
 
+    /** Called with the repeat count: 0 for the press, then 1, 2, ... while held. */
+    var onBackspace: ((Int) -> Unit)? = null
+    var onEnter: (() -> Unit)? = null
+    var onPageUp: (() -> Unit)? = null
+    var onPageDown: (() -> Unit)? = null
+
     private val colors = Settings.getValues().mColors
     private val dividerWidth = max(1, (resources.displayMetrics.density).toInt())
+    private val repeatHandler = Handler(Looper.getMainLooper())
+    private val repeatStartTimeout: Int
+    private val repeatInterval: Int
 
-    private var words: List<String> = emptyList()
-    private var startIndex = 0
-    private var rowCount = 0
-    private var rowHeight = 0
-    private var topPadding = 0
-    private var obscureInput = false
+    private var content: Content? = null
+    private var repeatingBackspace = false
+    private var repeatCount = 0
+    private val repeatTick = object : Runnable {
+        override fun run() {
+            if (!repeatingBackspace) return
+            repeatBackspace()
+            if (repeatingBackspace) {
+                repeatHandler.postDelayed(this, repeatInterval.toLong())
+            }
+        }
+    }
 
     init {
         tag = ZHUYIN_PANEL_TAG
         visibility = GONE
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
         colors.setBackground(this, ColorType.STRIP_BACKGROUND)
+        val attrs = context.obtainStyledAttributes(
+            intArrayOf(R.attr.keyRepeatStartTimeout, R.attr.keyRepeatInterval)
+        )
+        repeatStartTimeout = attrs.getInt(0, 400)
+        repeatInterval = attrs.getInt(1, 50)
+        attrs.recycle()
     }
 
     /**
-     * Replaces the panel's contents. [rowCount] is the keyboard's number of key
-     * rows, [rowHeight] a key row's height including its gap, and [topPadding]
-     * the keyboard's padding above the first row. A zero [rowCount] falls back
-     * to the rows the panel's own height holds.
+     * Replaces the panel's contents and draws [Content.page], or the last page
+     * when that one no longer exists. Returns the page actually drawn, so the
+     * controller can keep its page in step with the measured layout.
      */
-    fun update(
-        words: List<String>,
-        startIndex: Int,
-        rowCount: Int,
-        rowHeight: Int,
-        topPadding: Int,
-        obscureInput: Boolean
-    ) {
-        this.words = words
-        this.startIndex = startIndex
-        this.rowCount = rowCount
-        this.rowHeight = rowHeight
-        this.topPadding = topPadding
-        this.obscureInput = obscureInput
-        layoutCells()
+    fun update(content: Content): Int {
+        this.content = content
+        return layoutCells()
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -106,49 +139,90 @@ class ZhuyinPanelView(context: Context) : FrameLayout(context) {
         }
     }
 
-    private fun layoutCells() {
-        removeAllViews()
-        if (width <= 0 || height <= 0) return
-        if (startIndex >= words.size) return
-        val rows = rowsThatFit()
-        if (rows <= 0) return
+    override fun onDetachedFromWindow() {
+        stopRepeating()
+        super.onDetachedFromWindow()
+    }
 
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (visibility != VISIBLE) stopRepeating()
+    }
+
+    /** One repeat tick, as the timer would send it. */
+    internal fun repeatBackspace() {
+        repeatCount++
+        onBackspace?.invoke(repeatCount)
+    }
+
+    private fun layoutCells(): Int {
+        removeAllViews()
+        stopRepeating()
+        val state = content ?: return 0
+        if (width <= 0 || height <= 0) return state.page
+        if (state.startIndex >= state.words.size) return state.page
+        val rows = rowsThatFit()
+        if (rows <= 0) return state.page
+
+        val columnWidth = state.columnWidth.coerceIn(0, (width - 1).coerceAtLeast(0))
+        val wordWidth = (width - columnWidth - if (columnWidth > 0) dividerWidth else 0)
+            .coerceAtLeast(1)
         val sample = TextView(context, null, R.attr.suggestionWordStyle)
         val paint = sample.paint
         val padding = sample.paddingLeft + sample.paddingRight
         val minWidth = sample.minWidth
-        val widths = IntArray(words.size) { index ->
-            max(minWidth, ceil(paint.measureText(words[index])).toInt() + padding)
+        val widths = IntArray(state.words.size) { index ->
+            max(minWidth, ceil(paint.measureText(state.words[index])).toInt() + padding)
         }
-        val cells = ZhuyinPanelLayout.fit(
-            widths, width, rows, startIndex, dividerWidth
-        )
 
-        var y = topPadding
+        var page = 0
+        var pageStart = state.startIndex
+        var cells = ZhuyinPanelLayout.fit(widths, wordWidth, rows, pageStart, dividerWidth)
+        while (page < state.page && cells.isNotEmpty()) {
+            val next = cells.last().last().index + 1
+            if (next >= state.words.size) break
+            pageStart = next
+            cells = ZhuyinPanelLayout.fit(widths, wordWidth, rows, pageStart, dividerWidth)
+            page++
+        }
+        if (cells.isEmpty()) return page
+
+        var y = state.topPadding
         for (row in cells) {
             var x = 0
             row.forEachIndexed { position, cell ->
                 if (position != 0) {
-                    addDivider(x, y, dividerWidth, rowHeight)
+                    addDivider(x, y, dividerWidth, state.rowHeight)
                     x += dividerWidth
                 }
-                addCell(cell, x, y, rowHeight)
+                addCell(state, cell, x, y, state.rowHeight)
                 x += cell.width
             }
             // A thin line under the row, as Gboard's grid has.
-            addDivider(0, y + rowHeight - dividerWidth, width, dividerWidth)
-            y += rowHeight
+            addDivider(0, y + state.rowHeight - dividerWidth, wordWidth, dividerWidth)
+            y += state.rowHeight
         }
+
+        if (columnWidth > 0) {
+            addDivider(wordWidth, state.topPadding, dividerWidth, y - state.topPadding)
+            val hasPrevious = page > 0
+            val hasNext = cells.last().last().index + 1 < state.words.size
+            addActionColumn(state, wordWidth + dividerWidth, y - state.topPadding, columnWidth, hasPrevious, hasNext)
+        }
+        return page
     }
 
     private fun rowsThatFit(): Int {
-        if (rowCount > 0) return rowCount
-        if (rowHeight > 0) return ((height - topPadding) / rowHeight).coerceAtLeast(1)
+        val state = content ?: return FALLBACK_ROWS
+        if (state.rowCount > 0) return state.rowCount
+        if (state.rowHeight > 0) {
+            return ((height - state.topPadding) / state.rowHeight).coerceAtLeast(1)
+        }
         return FALLBACK_ROWS
     }
 
-    private fun addCell(cell: ZhuyinPanelLayout.Cell, x: Int, y: Int, height: Int) {
-        val word = words[cell.index]
+    private fun addCell(state: Content, cell: ZhuyinPanelLayout.Cell, x: Int, y: Int, height: Int) {
+        val word = state.words[cell.index]
         val view = TextView(context, null, R.attr.suggestionWordStyle).apply {
             text = word
             isSingleLine = true
@@ -156,7 +230,7 @@ class ZhuyinPanelView(context: Context) : FrameLayout(context) {
             ellipsize = TextUtils.TruncateAt.END
             setTextColor(colors.get(ColorType.SUGGESTED_WORD))
             colors.setBackground(this, ColorType.STRIP_BACKGROUND)
-            contentDescription = if (obscureInput) {
+            contentDescription = if (state.obscureInput) {
                 context.getString(R.string.zhuyin_candidate)
             } else {
                 word
@@ -171,6 +245,164 @@ class ZhuyinPanelView(context: Context) : FrameLayout(context) {
             }
         }
         addView(view, layoutParams(cell.width, height, x, y))
+    }
+
+    private fun addActionColumn(
+        state: Content,
+        x: Int,
+        columnHeight: Int,
+        columnWidth: Int,
+        hasPrevious: Boolean,
+        hasNext: Boolean
+    ) {
+        val column = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            colors.setBackground(this, ColorType.STRIP_BACKGROUND)
+        }
+        val segment = columnHeight / ACTION_COUNT
+        val lastSegment = columnHeight - segment * (ACTION_COUNT - 1)
+        for (index in 0 until ACTION_COUNT) {
+            val height = if (index == ACTION_COUNT - 1) lastSegment else segment - dividerWidth
+            val button = when (index) {
+                0 -> pageButton(
+                    KeyboardIconsSet.NAME_TOOLBAR_KEY, -90f, hasPrevious,
+                    context.getString(R.string.zhuyin_previous_page)
+                ) { onPageUp?.invoke() }
+                1 -> pageButton(
+                    KeyboardIconsSet.NAME_TOOLBAR_KEY, 90f, hasNext,
+                    context.getString(R.string.zhuyin_next_page)
+                ) { onPageDown?.invoke() }
+                2 -> backspaceButton()
+                else -> enterButton(state)
+            }
+            column.addView(
+                button,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    height.coerceAtLeast(0)
+                )
+            )
+            if (index < ACTION_COUNT - 1) {
+                column.addView(
+                    View(context).apply {
+                        background = ColorDrawable(
+                            ColorUtils.setAlphaComponent(
+                                colors.get(ColorType.KEY_HINT_TEXT), DIVIDER_ALPHA
+                            )
+                        )
+                        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+                    },
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dividerWidth)
+                )
+            }
+        }
+        addView(column, layoutParams(columnWidth, columnHeight, x, state.topPadding))
+    }
+
+    private fun pageButton(
+        iconName: String,
+        rotation: Float,
+        enabled: Boolean,
+        description: String,
+        onClick: () -> Unit
+    ): View = styleActionButton(
+        ImageButton(context, null, R.attr.suggestionWordStyle).apply {
+            setImageDrawable(KeyboardIconsSet.instance.getNewDrawable(iconName, context))
+            this.rotation = rotation
+            imageAlpha = if (enabled) 255 else DISABLED_IMAGE_ALPHA
+            colors.setColor(this, ColorType.KEY_HINT_TEXT)
+        },
+        description,
+        enabled
+    ) {
+        AudioAndHapticFeedbackManager.getInstance().performHapticAndAudioFeedback(
+            KeyCode.NOT_SPECIFIED, this, HapticEvent.KEY_PRESS
+        )
+        onClick()
+    }
+
+    private fun backspaceButton(): View {
+        val button = ImageButton(context, null, R.attr.suggestionWordStyle).apply {
+            setImageDrawable(
+                KeyboardIconsSet.instance.getNewDrawable(KeyboardIconsSet.NAME_DELETE_KEY, context)
+            )
+            colors.setColor(this, ColorType.KEY_HINT_TEXT)
+        }
+        return styleActionButton(button, deleteDescription(), true) {
+            onBackspace?.invoke(0)
+        }.apply {
+            setOnTouchListener { view, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        view.isPressed = true
+                        startRepeating()
+                        true
+                    }
+                    MotionEvent.ACTION_UP,
+                    MotionEvent.ACTION_CANCEL -> {
+                        view.isPressed = false
+                        stopRepeating()
+                        true
+                    }
+                    else -> false
+                }
+            }
+        }
+    }
+
+    private fun enterButton(state: Content): View {
+        if (state.enterIconName != null) {
+            val button = ImageButton(context, null, R.attr.suggestionWordStyle).apply {
+                setImageDrawable(
+                    KeyboardIconsSet.instance.getNewDrawable(state.enterIconName, context)
+                )
+                colors.setColor(this, ColorType.KEY_HINT_TEXT)
+            }
+            return styleActionButton(button, state.enterDescription, true) {
+                onEnter?.invoke()
+            }
+        }
+        val label = TextView(context, null, R.attr.suggestionWordStyle).apply {
+            text = state.enterLabel ?: context.getString(R.string.label_enter_key)
+            isSingleLine = true
+            gravity = Gravity.CENTER
+            ellipsize = TextUtils.TruncateAt.END
+            setTextColor(colors.get(ColorType.SUGGESTED_WORD))
+        }
+        return styleActionButton(label, state.enterDescription, true) {
+            onEnter?.invoke()
+        }
+    }
+
+    private fun styleActionButton(
+        button: View,
+        description: String,
+        enabled: Boolean,
+        onClick: () -> Unit
+    ): View {
+        button.contentDescription = description
+        button.isEnabled = enabled
+        button.isClickable = true
+        button.isFocusable = true
+        colors.setBackground(button, ColorType.STRIP_BACKGROUND)
+        button.setOnClickListener { onClick() }
+        return button
+    }
+
+    private fun deleteDescription(): String =
+        context.getString(R.string.spoken_description_delete)
+
+    private fun startRepeating() {
+        stopRepeating()
+        repeatingBackspace = true
+        repeatCount = 0
+        onBackspace?.invoke(0)
+        repeatHandler.postDelayed(repeatTick, repeatStartTimeout.toLong())
+    }
+
+    private fun stopRepeating() {
+        repeatingBackspace = false
+        repeatHandler.removeCallbacks(repeatTick)
     }
 
     private fun addDivider(x: Int, y: Int, width: Int, height: Int) {

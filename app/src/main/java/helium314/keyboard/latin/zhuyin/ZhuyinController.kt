@@ -7,6 +7,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import helium314.keyboard.accessibility.AccessibilityUtils
+import helium314.keyboard.accessibility.KeyCodeDescriptionMapper
 import helium314.keyboard.event.Event
 import helium314.keyboard.keyboard.MainKeyboardView
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
@@ -106,6 +107,9 @@ class ZhuyinController(
     private var panelOpen = false
     private var panelView: ZhuyinPanelView? = null
     private var panelLayoutListener: View.OnLayoutChangeListener? = null
+
+    /** The page the panel shows, from zero. Reset whenever its list changes. */
+    private var panelPage = 0
 
     /** The strip of the current input view, which the panel's arrow and list belong to. */
     private var stripView: SuggestionStripView? = null
@@ -557,6 +561,10 @@ class ZhuyinController(
         val root = inputView as? ViewGroup ?: return
         val panel = panelView ?: ZhuyinPanelView(inputView.context).also {
             it.onPick = ::pickPanelCandidate
+            it.onBackspace = ::panelBackspace
+            it.onEnter = ::panelEnter
+            it.onPageUp = { turnPanelPage(-1) }
+            it.onPageDown = { turnPanelPage(1) }
             panelView = it
         }
         if (panel.parent !== root) {
@@ -648,9 +656,10 @@ class ZhuyinController(
 
     private fun openPanel() {
         panelOpen = true
-        stripView?.setZhuyinPanelOpen(true)
+        panelPage = 0
         // Making room for the arrow can move the last candidates into the strip
         // row; if nothing is left for the panel, stay on the keys.
+        stripView?.setZhuyinPanelOpen(true)
         if (!panelOpen) return
         hideKeys()
         refreshPanel()
@@ -694,15 +703,56 @@ class ZhuyinController(
         val keyboard = (currentInputView?.findViewById<View>(R.id.keyboard_view)
             as? MainKeyboardView)?.keyboard
         val keyRows = keyboard?.sortedKeys?.map { it.y }?.distinct()?.size ?: 0
+        val enterKey = keyboard?.sortedKeys?.firstOrNull { it.code == Constants.CODE_ENTER }
+        val enterDescription = if (keyboard != null && enterKey != null) {
+            KeyCodeDescriptionMapper.instance.getDescriptionForKey(
+                panel.context, keyboard, enterKey, obscureInput
+            ) ?: panel.context.getString(R.string.spoken_description_return)
+        } else {
+            panel.context.getString(R.string.spoken_description_return)
+        }
+        val enterLabel = if (enterKey == null) {
+            panel.context.getString(R.string.label_enter_key)
+        } else {
+            enterKey.label
+        }
         panel.visibility = View.VISIBLE
-        panel.update(
-            entries,
-            start,
-            keyRows,
-            keyboard?.mMostCommonKeyHeight ?: 0,
-            keyboard?.mTopPadding ?: 0,
-            obscureInput
+        panelPage = panel.update(
+            ZhuyinPanelView.Content(
+                words = entries,
+                startIndex = start,
+                page = panelPage,
+                rowCount = keyRows,
+                rowHeight = keyboard?.mMostCommonKeyHeight ?: 0,
+                topPadding = keyboard?.mTopPadding ?: 0,
+                columnWidth = keyboard?.mMostCommonKeyWidth ?: 0,
+                enterLabel = enterLabel,
+                enterIconName = enterKey?.iconName,
+                enterDescription = enterDescription,
+                obscureInput = obscureInput
+            )
         )
+    }
+
+    /** Turns the panel's page, clamped by what the view actually drew. */
+    private fun turnPanelPage(delta: Int) {
+        if (!active || !panelOpen) return
+        val target = (panelPage + delta).coerceAtLeast(0)
+        if (target == panelPage) return
+        panelPage = target
+        refreshPanel()
+    }
+
+    /** Feeds the panel's Backspace through the same path as the keys' Backspace. */
+    private fun panelBackspace(repeatCount: Int) {
+        if (!active || !panelOpen) return
+        stripView?.inputZhuyinKey(KeyCode.DELETE, repeatCount)
+    }
+
+    /** Feeds the panel's Enter through the same path as the keys' Enter. */
+    private fun panelEnter() {
+        if (!active || !panelOpen) return
+        stripView?.inputZhuyinKey(Constants.CODE_ENTER, 0)
     }
 
     /** The candidate the panel starts at: after the strip's window and its laid-out row. */
@@ -728,6 +778,8 @@ class ZhuyinController(
     }
 
     private fun updateStrip() {
+        // The list is about to change, so the panel starts again at its best page.
+        panelPage = 0
         val current = session ?: return
         val composing = current.composing.isNotEmpty()
         val allEntries = if (composing) {

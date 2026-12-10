@@ -127,6 +127,7 @@ class ZhuyinPanelTest {
 
     private fun startInput(inputType: Int = InputType.TYPE_CLASS_TEXT, imeOptions: Int = 0) {
         ShadowInputMethodService.currentInputType = inputType
+        ShadowInputMethodService.currentImeOptions = imeOptions
         val editorInfo = EditorInfo().apply {
             this.inputType = inputType
             this.imeOptions = imeOptions
@@ -217,6 +218,19 @@ class ZhuyinPanelTest {
             return null
         }
         return find(panel)
+    }
+
+    private fun panelDescriptions(inputView: View): List<String> {
+        val panel = panelOf(inputView) as? ViewGroup ?: return emptyList()
+        val descriptions = mutableListOf<String>()
+        fun collect(view: View) {
+            view.contentDescription?.toString()?.let { descriptions.add(it) }
+            if (view is ViewGroup) {
+                for (index in 0 until view.childCount) collect(view.getChildAt(index))
+            }
+        }
+        collect(panel)
+        return descriptions
     }
 
     /** Gives the engine the same long list for each reading these tests type. */
@@ -648,7 +662,8 @@ class ZhuyinPanelTest {
         openPanel(inputView, strip)
 
         val enter = assertNotNull(
-            panelButton(inputView, latinIME.getString(R.string.label_search_key))
+            panelButton(inputView, latinIME.getString(R.string.label_search_key)),
+            panelDescriptions(inputView).toString()
         )
         enter.performClick()
         idle()
@@ -715,7 +730,13 @@ class ZhuyinPanelTest {
         layoutPanel(rotatedView, width = 200)
 
         assertTrue(assertNotNull(panelOf(rotatedView)).isVisible)
-        assertEquals(firstPage, panelWords(rotatedView))
+        // Page one continues right after the rotated strip's row, which can hold
+        // a different number of candidates in landscape.
+        val rotated = panelWords(rotatedView)
+        val expected = manyCandidates.drop(stripWords(rotatedStrip).size)
+        assertTrue(rotated.isNotEmpty())
+        assertTrue(rotated.size < expected.size, "there is a next page to come back from")
+        assertEquals(expected.take(rotated.size), rotated)
     }
 
     @Test fun theRightColumnNamesItsKeysAndGivesEachOneKeyWidth() {
