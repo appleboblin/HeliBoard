@@ -83,6 +83,7 @@ class StripVisibilityKeyboardTest {
         ShadowLog.setupLogging()
         ShadowLog.clear()
         StripVisibility.reset()
+        StripVisibility.debugBuildForTesting = true
         ZhuyinEngine.instanceForTesting = ZhuyinEngine.forTesting(
             FakeLexicon(
                 readings = mapOf(

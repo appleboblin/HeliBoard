@@ -21,6 +21,13 @@ import java.util.WeakHashMap
 object StripVisibility {
     const val TAG = "StripVisibility"
 
+    /**
+     * Test hook: overrides [BuildConfig.DEBUG], which is false in the CI's
+     * runTests build, so the tests can exercise the debug lines there.
+     */
+    @Volatile
+    internal var debugBuildForTesting: Boolean? = null
+
     // Views are recreated with the input view, so a weak map neither leaks them
     // nor lets an old view's state suppress a new view's first line.
     private val lastVisibility = WeakHashMap<View, Int>()
@@ -32,19 +39,8 @@ object StripVisibility {
         container: View,
         strip: View,
         packageName: String?
-    ) = log(site, switchState, container, strip, packageName, BuildConfig.DEBUG)
-
-    /** [debugBuild] is separate so tests can check the release path in a debug build. */
-    @JvmStatic
-    internal fun log(
-        site: String,
-        switchState: KeyboardSwitchState,
-        container: View,
-        strip: View,
-        packageName: String?,
-        debugBuild: Boolean
     ) {
-        if (!debugBuild) return
+        if (!(debugBuildForTesting ?: BuildConfig.DEBUG)) return
         val containerVisibility = container.visibility
         val stripVisibility = strip.visibility
         if (lastVisibility[container] == containerVisibility &&
@@ -74,9 +70,10 @@ object StripVisibility {
         else -> "gone"
     }
 
-    /** Forgets what was last logged, so tests start from a clean slate. */
+    /** Forgets what was last logged and the test override, so tests start clean. */
     @JvmStatic
     internal fun reset() {
+        debugBuildForTesting = null
         lastVisibility.clear()
     }
 }

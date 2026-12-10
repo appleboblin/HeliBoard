@@ -5,6 +5,7 @@ import android.content.Context
 import android.view.View
 import androidx.test.core.app.ApplicationProvider
 import helium314.keyboard.keyboard.KeyboardSwitcher.KeyboardSwitchState
+import org.junit.After
 import org.junit.Before
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -30,8 +31,13 @@ class StripVisibilityTest {
         ShadowLog.setupLogging()
         ShadowLog.clear()
         StripVisibility.reset()
+        StripVisibility.debugBuildForTesting = true
         container = View(context).apply { visibility = View.VISIBLE }
         strip = View(context).apply { visibility = View.VISIBLE }
+    }
+
+    @After fun tearDown() {
+        StripVisibility.reset()
     }
 
     private fun lines() = ShadowLog.getLogsForTag(StripVisibility.TAG)
@@ -69,8 +75,10 @@ class StripVisibilityTest {
     }
 
     @Test fun aBuildWithoutDebugLogsNothing() {
-        // The release build passes BuildConfig.DEBUG, which is false there.
-        StripVisibility.log(SITE, KeyboardSwitchState.OTHER, container, strip, PACKAGE, debugBuild = false)
+        // The release build has BuildConfig.DEBUG false; the hook stands in for
+        // the CI's runTests build, where the same flag is false.
+        StripVisibility.debugBuildForTesting = false
+        StripVisibility.log(SITE, KeyboardSwitchState.OTHER, container, strip, PACKAGE)
 
         assertTrue(lines().isEmpty())
     }
