@@ -299,17 +299,22 @@ class ZhuyinController(
 
     fun pickSuggestion(suggestionInfo: SuggestedWordInfo) {
         if (!active) return
-        // A pick can be the moment a toolbar change takes effect, and the
-        // engine stores whether this pick may be learned with the pick.
+        // A pick can be the moment a toolbar change takes effect. Re-reading the
+        // flags may change the candidate list, so the tapped word, not its old
+        // position, chooses what is picked.
         updatePrivacyFlags(Settings.getValues())
         val current = session ?: return
-        val index = stripSuggestions.indexOf(suggestionInfo)
-        if (index < 0) return
-        val edit = if (current.composing.isNotEmpty()) {
-            current.pick(candidateWindowStart + index)
+        val composing = current.composing.isNotEmpty()
+        val index = if (composing) {
+            current.candidates.indexOfFirst { it.text == suggestionInfo.word }
         } else {
-            current.pickNextWord(index)
+            current.nextWords.indexOf(suggestionInfo.word)
         }
+        if (index < 0) {
+            updateStrip()
+            return
+        }
+        val edit = if (composing) current.pick(index) else current.pickNextWord(index)
         applyEdit(edit)
         updateStrip()
     }

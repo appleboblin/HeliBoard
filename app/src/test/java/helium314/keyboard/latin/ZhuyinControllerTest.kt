@@ -687,6 +687,22 @@ class ZhuyinControllerTest {
         assertEquals(listOf("ㄋㄧˇ" to "你"), store.getLearning().map { it.reading to it.word })
     }
 
+    @Test fun aPickRightAfterIncognitoTurnsOnStillCommitsTheTappedWord() {
+        repeat(10) { store.recordSelection("ㄋㄧˇ", "擬") }
+        startZhuyin()
+        type("ㄋㄧˇ")
+        // The learned word is ranked first, so the strip's order differs from
+        // the private list the controller reads again at the pick.
+        assertEquals(listOf("擬", "你", "妳"), suggestions.map { it.word })
+        assertEquals(1, store.learningEntryCount())
+
+        toggleIncognito()
+        pickWord("你")
+
+        assertEquals("你", text)
+        assertEquals(1, store.learningEntryCount())
+    }
+
     /** What the toolbar's incognito key does: flips the setting, not the session's flags. */
     private fun toggleIncognito() {
         Settings.getInstance().toggleAlwaysIncognitoMode()
