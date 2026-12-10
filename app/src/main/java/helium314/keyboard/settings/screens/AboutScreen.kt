@@ -32,6 +32,7 @@ import helium314.keyboard.latin.utils.SpannableStringUtils
 import helium314.keyboard.latin.utils.getActivity
 import helium314.keyboard.latin.utils.prefs
 import helium314.keyboard.settings.SettingsContainer
+import helium314.keyboard.settings.SettingsDestination
 import helium314.keyboard.settings.SettingsWithoutKey
 import helium314.keyboard.settings.Setting
 import helium314.keyboard.settings.preferences.Preference
@@ -95,17 +96,11 @@ fun createAboutSettings(context: Context) = listOf(
             icon = R.drawable.ic_settings_about_version
         )
     },
-    Setting(context, SettingsWithoutKey.LICENSE, R.string.license, R.string.gnu_gpl) {
-        val ctx = LocalContext.current
+    Setting(context, SettingsWithoutKey.LICENSE, R.string.license, R.string.zhuyin_licence_summary) {
         Preference(
             name = it.title,
             description = it.description,
-            onClick = {
-                val intent = Intent()
-                intent.data = Links.LICENSE.toUri()
-                intent.action = Intent.ACTION_VIEW
-                ctx.startActivity(intent)
-            },
+            onClick = { SettingsDestination.navigateTo(ZhuyinLicencesDestination) },
             icon = R.drawable.ic_settings_about_license
         )
     },

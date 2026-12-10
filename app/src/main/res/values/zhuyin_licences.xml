@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    SPDX-License-Identifier: GPL-3.0-only
+-->
+<resources
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:ignore="MissingTranslation">
+    <string name="zhuyin_licence_summary">GNU GPL-3.0 and the Zhuyin licences</string>
+    <string name="zhuyin_licence_engine_title">Zhuyin engine and Dynamic Zhuyin Keyboard</string>
+    <string name="zhuyin_licence_apache">Apache License 2.0</string>
+    <string name="zhuyin_licence_engine_link">zhuyin-engine on GitHub</string>
+    <string name="zhuyin_licence_dynamic_link">Dynamic Zhuyin Keyboard on GitHub</string>
+    <string name="zhuyin_licence_cedict_title">CC-CEDICT dictionary data</string>
+    <string name="zhuyin_licence_cc_by_sa">CC BY-SA 4.0</string>
+    <string name="zhuyin_licence_cedict_link">CC-CEDICT project page</string>
+    <string name="zhuyin_licence_mcbopomofo_title">McBopomofo phrase data</string>
+    <string name="zhuyin_licence_mit">MIT License</string>
+    <string name="zhuyin_licence_mcbopomofo_link">McBopomofo on GitHub</string>
+    <string name="zhuyin_licence_libtabe_title">libtabe</string>
+    <string name="zhuyin_licence_bsd">BSD-style licence</string>
+    <string name="zhuyin_licence_libtabe_link">libtabe licence sources</string>
+</resources>
