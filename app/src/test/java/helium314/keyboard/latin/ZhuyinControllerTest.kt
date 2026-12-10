@@ -758,7 +758,7 @@ class ZhuyinControllerTest {
         assertEquals(1, store.learningEntryCount())
     }
 
-    @Test fun tappingTheSecondOfTwoEqualCandidatesConsumesItsOwnSpan() {
+    @Test fun aWordOfferedForBothSpansIsListedOnceAtItsFirstPlace() {
         ZhuyinEngine.instanceForTesting = ZhuyinEngine.forTesting(
             FakeLexicon(
                 readings = mapOf(
@@ -775,20 +775,21 @@ class ZhuyinControllerTest {
         startZhuyin()
 
         type("ㄓㄜˋㄕˋ")
-        // The same word is offered twice: first for the whole reading, then for
-        // ㄓㄜˋ alone, so the two entries differ only in the span they cover.
-        assertEquals(listOf("這", "這", "蔗"), suggestions.map { it.word })
+        // 這 is offered for the whole reading and again for ㄓㄜˋ alone. The
+        // engine's longer list keeps it only at the first place, for the whole
+        // reading; 蔗 still covers just ㄓㄜˋ.
+        assertEquals(listOf("這", "蔗"), suggestions.map { it.word })
 
-        pick(1)
+        pickWord("蔗")
 
-        // The tap must take its own entry, leaving ㄕˋ to be typed.
+        // The partial pick leaves ㄕˋ to be typed.
         assertEquals("", text)
         assertEquals("", composingText)
-        assertEquals("這ㄕˋ", assertNotNull(compositionBox(inputView)).text.toString())
+        assertEquals("蔗ㄕˋ", assertNotNull(compositionBox(inputView)).text.toString())
         assertEquals(listOf("是", "事"), suggestions.map { it.word })
 
         pickWord("是")
-        assertEquals("這是", text)
+        assertEquals("蔗是", text)
     }
 
     /** What the toolbar's incognito key does: flips the setting, not the session's flags. */
