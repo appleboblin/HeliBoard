@@ -4,10 +4,13 @@
 //   nothing about the fork's code and fails on third-party sites, so CI leaves it out.
 // - Each test is logged as it starts and ends, so a hanging test shows by name in the CI log, and
 //   the test task gives up after 20 minutes instead of running until the job's limit.
+// - The full suite builds many keyboards in one worker, and the default 512 MB heap ran out once
+//   the candidate-panel tests were added, so give the worker room.
 beforeProject { project ->
     if (project.gradle.parent == null && project.path == ':app') {
         project.tasks.withType(Test).configureEach {
             filter.excludeTestsMatching 'helium314.keyboard.XLinkTest'
+            maxHeapSize = '1g'
             timeout = java.time.Duration.ofMinutes(20)
             testLogging {
                 events 'started', 'passed', 'skipped', 'failed'
