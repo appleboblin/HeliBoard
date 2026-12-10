@@ -56,10 +56,13 @@ class ShadowInputMethodManager2 : ShadowInputMethodManager() {
     )
     @Implementation
     fun getShortcutInputMethodsAndSubtypes() = emptyMap<InputMethodInfo, List<InputMethodSubtype>>()
-    @Implementation
-    override fun getCurrentInputMethodSubtype() = InputMethodSubtype.InputMethodSubtypeBuilder()
+
+    var currentSubtype = InputMethodSubtype.InputMethodSubtypeBuilder()
         .setSubtypeLocale("en")
         .build()
+
+    @Implementation
+    override fun getCurrentInputMethodSubtype() = currentSubtype
 
     @Implementation
     fun setAdditionalInputMethodSubtypes(imeId: String, subtypes: Array<InputMethodSubtype>) {
@@ -177,6 +180,19 @@ class ShadowInputMethodService {
             currentImeOptions = 0
             lastEditorAction = 0
         }
+    }
+
+    /** InputMethodService.switchInputMethod(imeId, subtype), the way Android is told the subtype. */
+    var switchedSubtype: Pair<String, InputMethodSubtype>? = null
+        private set
+
+    fun clearSwitchedSubtype() {
+        switchedSubtype = null
+    }
+
+    @Implementation
+    fun switchInputMethod(id: String, subtype: InputMethodSubtype) {
+        switchedSubtype = id to subtype
     }
 
     @Implementation

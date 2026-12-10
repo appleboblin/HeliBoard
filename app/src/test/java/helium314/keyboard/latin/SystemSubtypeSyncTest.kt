@@ -3,6 +3,7 @@ package helium314.keyboard.latin
 
 import android.app.KeyguardManager
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodSubtype
 import helium314.keyboard.ShadowInputMethodManager2
 import helium314.keyboard.ShadowInputMethodService
 import helium314.keyboard.latin.common.LocaleUtils.constructLocale
@@ -18,6 +19,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadow.api.Shadow
 import java.util.Locale
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -39,6 +41,13 @@ class SystemSubtypeSyncTest {
     private val en = SubtypeSettings.getResourceSubtypesForLocale(Locale.US).first()
     private val zhuyin = SubtypeSettings.getResourceSubtypesForLocale("zh-TW".constructLocale())
         .first { it.mainLayoutNameOrQwerty() == "zhuyin" }
+
+    // method_dummy.xml's placeholder, which Android falls back to after a reinstall
+    private fun dummySubtype() = InputMethodSubtype.InputMethodSubtypeBuilder()
+        .setSubtypeId(0x7000000f)
+        .setSubtypeLocale("en")
+        .setSubtypeMode("keyboard")
+        .build()
 
     @BeforeTest
     fun startWithoutEnabledSubtypes() {
@@ -83,6 +92,55 @@ class SystemSubtypeSyncTest {
         assertEquals(zhuyin, zhuyinForAndroid)
         assertEquals(zhuyin.extraValue, zhuyinForAndroid.extraValue)
         assertEquals(zhuyin.languageTag, zhuyinForAndroid.languageTag)
+    }
+
+    @Test
+    fun startInputTellsAndroidTheSelectedSubtypeWhenItResetIt() {
+        SubtypeSettings.addEnabledSubtype(latinIME.prefs(), en)
+        SubtypeSettings.addEnabledSubtype(latinIME.prefs(), zhuyin)
+        latinIME.switchToSubtype(zhuyin)
+        // What a reinstall leaves behind: method_dummy.xml's placeholder, not HeliBoard's subtype.
+        shadow.currentSubtype = dummySubtype()
+        val service = Shadow.extract<ShadowInputMethodService>(latinIME)
+        service.clearSwitchedSubtype()
+
+        latinIME.mHandler.onStartInput(EditorInfo(), false)
+
+        val switched = service.switchedSubtype
+        assertEquals(RichInputMethodManager.getInstance().inputMethodInfoOfThisIme.id, switched?.first)
+        // Android must get the copy it knows, with the same subtype ID and its space-bar name.
+        assertEquals(zhuyin.hashCode(), switched?.second?.hashCode())
+        assertEquals("繁體注音", switched?.second?.nameOverride.toString())
+    }
+
+    @Test
+    fun startInputLeavesAndroidAloneWhenItsSubtypeAlreadyMatches() {
+        SubtypeSettings.addEnabledSubtype(latinIME.prefs(), en)
+        SubtypeSettings.addEnabledSubtype(latinIME.prefs(), zhuyin)
+        latinIME.switchToSubtype(zhuyin)
+        shadow.currentSubtype = SystemSubtypeSync.forAndroid(zhuyin)
+        val service = Shadow.extract<ShadowInputMethodService>(latinIME)
+        service.clearSwitchedSubtype()
+
+        latinIME.mHandler.onStartInput(EditorInfo(), false)
+        latinIME.mHandler.onStartInput(EditorInfo(), false)
+
+        assertNull(service.switchedSubtype)
+    }
+
+    @Test
+    @Config(sdk = [33], shadows = [ShadowInputMethodManager2::class, ShadowInputMethodService::class])
+    fun startInputDoesNothingBelowAndroid14() {
+        SubtypeSettings.addEnabledSubtype(latinIME.prefs(), en)
+        SubtypeSettings.addEnabledSubtype(latinIME.prefs(), zhuyin)
+        latinIME.switchToSubtype(zhuyin)
+        shadow.currentSubtype = dummySubtype()
+        val service = Shadow.extract<ShadowInputMethodService>(latinIME)
+        service.clearSwitchedSubtype()
+
+        latinIME.mHandler.onStartInput(EditorInfo(), false)
+
+        assertNull(service.switchedSubtype)
     }
 
     @Test
