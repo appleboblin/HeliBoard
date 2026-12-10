@@ -300,7 +300,9 @@ class ZhuyinPanelTest {
         assertEquals(sixCandidates, suggestions.map { it.word })
     }
 
-    @Test fun aTapOnACellPicksThatCandidateAndAFullCommitClosesThePanel() {
+    @Test fun aFullPickWithNoNextWordsClosesThePanel() {
+        // Incognito turns next words off, so nothing is left to show after the pick.
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ALWAYS_INCOGNITO_MODE, true) }
         val inputView = createInputView()
         val strip = stripOf(inputView)
         layoutStrip(strip)
@@ -502,7 +504,10 @@ class ZhuyinPanelTest {
 
         assertEquals(picked + secondPick, text)
         assertEquals("", composingText)
-        assertFalse(assertNotNull(panelOf(inputView)).isVisible)
+        // Everything is committed, so the panel has turned to next words; the
+        // engine's punctuation fallback stands in with nothing else to offer.
+        assertTrue(assertNotNull(panelOf(inputView)).isVisible)
+        assertTrue(panelWords(inputView).isNotEmpty())
     }
 
     @Test fun aRotationKeepsThePanelOpenOnTheRest() {
