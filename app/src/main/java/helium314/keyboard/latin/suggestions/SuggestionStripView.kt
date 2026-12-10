@@ -331,6 +331,9 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     /** Whether the current suggestions are Zhuyin's own list: its candidates or next words. */
     private var zhuyinList = false
 
+    /** Whether a Zhuyin list is waiting for the row to be laid out with a width. */
+    private var waitingForZhuyinStripWidth = false
+
     /**
      * [zhuyinList]: these are Zhuyin's candidates or next words. They are laid out in
      * reading order, most likely first, and in "Toolbar keys only" mode they show the expand key,
@@ -348,7 +351,34 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         )
         isExternalSuggestionVisible = false
         updateKeys()
-        if (zhuyinList) zhuyinListChangedListener?.invoke()
+        if (zhuyinList) {
+            // A cold start still shows the toolbar, which hides the row, when the
+            // first list arrives. Lay the list out again once the row has a width.
+            if (suggestionsStrip.width <= 0) relayoutZhuyinWhenStripHasWidth()
+            zhuyinListChangedListener?.invoke()
+        }
+    }
+
+    /**
+     * Lays the current Zhuyin list out again once the row has a width. Without
+     * this the first list of a cold start keeps the row that was fitted to the
+     * zero-width fallback, even after the toolbar hides and shows the row.
+     */
+    private fun relayoutZhuyinWhenStripHasWidth() {
+        if (waitingForZhuyinStripWidth) return
+        waitingForZhuyinStripWidth = true
+        suggestionsStrip.doOnNextLayout {
+            if (suggestionsStrip.width <= 0) {
+                // Still hidden; wait for the layout that shows the row.
+                waitingForZhuyinStripWidth = false
+                if (zhuyinList && suggestedWords.isNotEmpty()) relayoutZhuyinWhenStripHasWidth()
+                return@doOnNextLayout
+            }
+            waitingForZhuyinStripWidth = false
+            if (zhuyinList && suggestedWords.isNotEmpty()) {
+                setSuggestions(suggestedWords, direction != 1, true)
+            }
+        }
     }
 
     fun setExternalSuggestionView(view: View?, addCloseButton: Boolean) {
