@@ -24,6 +24,7 @@ import android.view.View.OnLongClickListener
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityEvent
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.RelativeLayout
 import android.widget.TextView
@@ -181,7 +182,29 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     private var suggestedWords = SuggestedWords.emptyInstance
     private var startIndexOfMoreSuggestions = 0
     private var isExternalSuggestionVisible = false // Required to disable the more suggestions if other suggestions are visible
-    private val layoutHelper = SuggestionStripLayoutHelper(context, attrs, defStyle, wordViews, dividerViews, debugInfoViews)
+
+    /**
+     * Zhuyin's down arrow at the end of the strip. It opens the rest of the
+     * candidates in the more-suggestions view; HeliBoard#36 will point it up
+     * and switch it to the candidate panel.
+     */
+    private val zhuyinMoreKey = ImageButton(context, null, R.attr.suggestionWordStyle).apply {
+        id = R.id.zhuyin_more_key
+        setImageDrawable(KeyboardIconsSet.instance.getNewDrawable(KeyboardIconsSet.NAME_TOOLBAR_KEY, context))
+        scaleType = ImageView.ScaleType.CENTER
+        setPadding(0, 0, 0, 0)
+        rotation = 90f // the toolbar arrow turned to point down
+        contentDescription = context.getString(R.string.zhuyin_more_candidates)
+        setOnClickListener(this@SuggestionStripView)
+        setOnLongClickListener(this@SuggestionStripView)
+        val colors = Settings.getValues().mColors
+        colors.setBackground(this, ColorType.STRIP_BACKGROUND)
+        colors.setColor(this, ColorType.KEY_HINT_TEXT)
+    }
+
+    private val layoutHelper = SuggestionStripLayoutHelper(
+        context, attrs, defStyle, wordViews, dividerViews, debugInfoViews, zhuyinMoreKey
+    )
     private val moreSuggestionsView = moreSuggestionsContainer.findViewById<MoreSuggestionsView>(R.id.more_suggestions_view).apply {
         val slidingListener = object : SimpleOnGestureListener() {
             override fun onScroll(down: MotionEvent?, me: MotionEvent, deltaX: Float, deltaY: Float): Boolean {
@@ -318,6 +341,15 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         // Called by the framework when the size is known. Show the important notice if applicable.
         // This may be overridden by showing suggestions later, if applicable.
+        if (w != oldw && zhuyinList && suggestedWords.isNotEmpty()) {
+            // The row was laid out before a rotation or resize gave it its new
+            // width. Lay the candidates out again once the children have it.
+            suggestionsStrip.post {
+                if (zhuyinList && suggestedWords.isNotEmpty()) {
+                    setSuggestions(suggestedWords, direction != 1, true)
+                }
+            }
+        }
     }
 
     override fun dispatchPopulateAccessibilityEvent(event: AccessibilityEvent): Boolean {
@@ -343,6 +375,10 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             return
         }
         AudioAndHapticFeedbackManager.getInstance().performHapticAndAudioFeedback(KeyCode.NOT_SPECIFIED, this, HapticEvent.KEY_PRESS)
+        if (view === zhuyinMoreKey) {
+            showMoreSuggestions()
+            return
+        }
         if (view === toolbarExpandKey) {
             setToolbarVisibility(toolbarContainer.visibility != VISIBLE)
         }

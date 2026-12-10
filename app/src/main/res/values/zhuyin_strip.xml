@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<resources>
+    <!-- The down arrow at the end of the Zhuyin strip that opens the rest of the candidates. -->
+    <item name="zhuyin_more_key" type="id" />
+    <string name="zhuyin_more_candidates">More candidates</string>
+</resources>

@@ -35,10 +35,12 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -935,13 +937,17 @@ class ZhuyinControllerTest {
         )
         val inputView = createInputView()
         val strip = inputView.findViewById<SuggestionStripView>(R.id.suggestion_strip_view)
+        layoutStrip(strip, 240)
         startZhuyin()
 
         type("ㄋㄧˇ")
-        assertEquals(listOf("你", "妳", "擬"), stripWords(strip))
+        // More than three fit, and the down arrow leads to the rest.
+        val firstRow = stripWords(strip)
+        assertEquals(listOf("你", "妳", "擬"), firstRow)
+        assertNotNull(strip.findViewById<View>(R.id.zhuyin_more_key))
 
-        // The fourth candidate is past the three visible slots, so the strip
-        // scrolls and keeps the selected one in the last slot.
+        // Space through the visible candidates; once the selection passes the
+        // last one, the strip scrolls and keeps the selected one in the row.
         codePoint(Constants.CODE_SPACE)
         codePoint(Constants.CODE_SPACE)
         codePoint(Constants.CODE_SPACE)
@@ -971,6 +977,7 @@ class ZhuyinControllerTest {
         )
         val inputView = createInputView()
         val strip = inputView.findViewById<SuggestionStripView>(R.id.suggestion_strip_view)
+        layoutStrip(strip, 240)
         startZhuyin()
 
         type("ㄋㄧˇ")
@@ -983,6 +990,30 @@ class ZhuyinControllerTest {
         assertEquals("子", highlightedWord(strip))
         assertEquals("ㄋㄧˇ", assertNotNull(compositionBox(inputView)).text.toString())
         assertEquals("", text)
+    }
+
+    @Test fun afterSpaceScrollsPastTheWindowTheArrowKeepsTheFollowingCandidates() {
+        val candidates = "一二三四五六七八九十甲乙丙丁戊己庚辛壬癸子丑寅"
+            .map { it.toString() }
+        ZhuyinEngine.instanceForTesting = ZhuyinEngine.forTesting(
+            FakeLexicon(readings = mapOf("ㄋㄧˇ" to candidates)),
+            InMemoryUserDictionaryStore()
+        )
+        val strip = realStrip(240)
+        startZhuyin()
+
+        type("ㄋㄧˇ")
+        repeat(20) { codePoint(Constants.CODE_SPACE) }
+        assertEquals("子", highlightedWord(strip))
+
+        // The window around the selected candidate keeps the ones after it,
+        // so the arrow continues the list without skipping any.
+        val arrow = assertNotNull(strip.findViewById<View>(R.id.zhuyin_more_key))
+        arrow.performClick()
+        idle()
+
+        assertTrue(strip.isShowingMoreSuggestionPanel)
+        assertEquals(listOf("丑", "寅"), moreSuggestionLabels(strip))
     }
 
     @Test fun enterCommitsTheSelectedCandidate() {
@@ -1119,8 +1150,29 @@ class ZhuyinControllerTest {
             ?.text?.toString()
     }
 
-    private fun realStrip(): SuggestionStripView =
-        createInputView().findViewById(R.id.suggestion_strip_view)
+    /** A real strip laid out at [width] pixels, as it is on the phone. */
+    private fun realStrip(width: Int = 1080): SuggestionStripView {
+        val strip = createInputView().findViewById<SuggestionStripView>(R.id.suggestion_strip_view)
+        layoutStrip(strip, width)
+        return strip
+    }
+
+    private fun layoutStrip(strip: SuggestionStripView, width: Int) {
+        strip.measure(
+            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        )
+        strip.layout(0, 0, width, strip.measuredHeight)
+    }
+
+    /** The labels in the more-suggestions popup, top to bottom, left to right. */
+    private fun moreSuggestionLabels(strip: SuggestionStripView): List<String> {
+        val popup = SuggestionStripView::class.java.getDeclaredField("moreSuggestionsView")
+            .apply { isAccessible = true }.get(strip) as helium314.keyboard.keyboard.KeyboardView
+        val keys = popup.keyboard!!.sortedKeys.filter { !it.label.isNullOrEmpty() }
+        return keys.groupBy { it.y }.toSortedMap().values
+            .flatMap { row -> row.sortedBy { it.x }.map { it.label!! } }
+    }
 
     @Test fun candidatesReadLeftToRightMostLikelyFirst() {
         val strip = realStrip()
@@ -1191,13 +1243,8 @@ class ZhuyinControllerTest {
             FakeLexicon(readings = mapOf("ㄋㄧˇ" to listOf("你", "妳", "擬", "旎", "薿", "伱"))),
             InMemoryUserDictionaryStore()
         )
-        val strip = realStrip()
-        // a phone-width strip, so the popup lays the three out in one row as on the phone
-        strip.measure(
-            View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-        )
-        strip.layout(0, 0, 1080, strip.measuredHeight)
+        // A narrow phone-width strip, so only three fit and the popup holds the rest.
+        val strip = realStrip(240)
         startZhuyin()
         type("ㄋㄧˇ")
         assertEquals(listOf("你", "妳", "擬"), stripWords(strip))
@@ -1210,12 +1257,119 @@ class ZhuyinControllerTest {
         idle()
 
         assertTrue(strip.isShowingMoreSuggestionPanel)
-        val popup = SuggestionStripView::class.java.getDeclaredField("moreSuggestionsView")
-            .apply { isAccessible = true }.get(strip) as helium314.keyboard.keyboard.KeyboardView
-        val keys = popup.keyboard!!.sortedKeys.filter { !it.label.isNullOrEmpty() }
-        assertEquals(1, keys.map { it.y }.distinct().size, "the three share one row")
-        val row = keys.sortedBy { it.x }.map { it.label }
-        // the 4th, 5th and 6th candidates, most likely on the left
-        assertEquals(listOf("旎", "薿", "伱"), row)
+        assertEquals(listOf("旎", "薿", "伱"), moreSuggestionLabels(strip))
+    }
+
+    @Test fun shortCandidatesFillTheRowInsteadOfThreeFixedSlots() {
+        ZhuyinEngine.instanceForTesting = ZhuyinEngine.forTesting(
+            FakeLexicon(readings = mapOf("ㄋㄧˇ" to listOf("你", "妳", "擬", "旎", "薿", "伱"))),
+            InMemoryUserDictionaryStore()
+        )
+        val strip = realStrip()
+        startZhuyin()
+
+        type("ㄋㄧˇ")
+
+        // All six fit, most likely on the left, and there is no arrow.
+        assertEquals(listOf("你", "妳", "擬", "旎", "薿", "伱"), stripWords(strip))
+        assertNull(strip.findViewById<View>(R.id.zhuyin_more_key))
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun aLongCandidateTakesTheWidthItNeeds() {
+        ZhuyinEngine.instanceForTesting = ZhuyinEngine.forTesting(
+            FakeLexicon(readings = mapOf("ㄋㄧˇ" to listOf("你", "這是一個很長的詞", "妳"))),
+            InMemoryUserDictionaryStore()
+        )
+        val strip = realStrip()
+        startZhuyin()
+
+        type("ㄋㄧˇ")
+
+        val views = stripWordViews(strip)
+        assertEquals(listOf("你", "這是一個很長的詞", "妳"), views.map { it.text.toString() })
+        // The phrase is wider than the one-character candidates, not an equal slot.
+        assertTrue(views[1].layoutParams.width > views[0].layoutParams.width)
+        assertTrue(views[1].layoutParams.width > views[2].layoutParams.width)
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun aPhraseWiderThanTheRowGetsTheRowAndTheArrowStillShows() {
+        val phrase = "這是一個非常非常非常長的詞語"
+        ZhuyinEngine.instanceForTesting = ZhuyinEngine.forTesting(
+            FakeLexicon(readings = mapOf("ㄋㄧˇ" to listOf(phrase, "你", "妳"))),
+            InMemoryUserDictionaryStore()
+        )
+        val strip = realStrip(220)
+        startZhuyin()
+
+        type("ㄋㄧˇ")
+
+        val words = stripWordViews(strip)
+        assertEquals(1, words.size)
+        val arrow = assertNotNull(strip.findViewById<View>(R.id.zhuyin_more_key))
+        val list = strip.findViewById<View>(R.id.suggestions_strip)
+        // The phrase gets the row that is left beside the arrow.
+        assertEquals(list.width - arrow.layoutParams.width, words[0].layoutParams.width)
+    }
+
+    @Test fun theArrowOpensTheRestAfterTheStripWithNothingSkipped() {
+        val candidates = listOf("你", "妳", "擬", "旎", "薿", "伱")
+        ZhuyinEngine.instanceForTesting = ZhuyinEngine.forTesting(
+            FakeLexicon(readings = mapOf("ㄋㄧˇ" to candidates)),
+            InMemoryUserDictionaryStore()
+        )
+        val strip = realStrip(240)
+        startZhuyin()
+
+        type("ㄋㄧˇ")
+        val shown = stripWords(strip).size
+        assertEquals(3, shown)
+
+        val arrow = assertNotNull(strip.findViewById<View>(R.id.zhuyin_more_key))
+        arrow.performClick()
+        idle()
+
+        assertTrue(strip.isShowingMoreSuggestionPanel)
+        // The popup starts with the first candidate the strip could not show.
+        assertEquals(candidates.drop(shown), moreSuggestionLabels(strip))
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun aTooLongCandidateDoesNotCollapseTheStripOntoTheWrongOne() {
+        val phrase = "這是一個非常非常非常長的詞語"
+        ZhuyinEngine.instanceForTesting = ZhuyinEngine.forTesting(
+            FakeLexicon(readings = mapOf("ㄋㄧˇ" to listOf(phrase, "你", "妳"))),
+            InMemoryUserDictionaryStore()
+        )
+        val strip = realStrip(220)
+        startZhuyin()
+
+        type("ㄋㄧˇ")
+        codePoint(Constants.CODE_SPACE)
+
+        // The wide phrase took the row on its own. After Space the next
+        // candidate is the highlighted one and is visible, not pushed out.
+        assertEquals("你", highlightedWord(strip))
+        assertTrue(stripWords(strip).contains("你"))
+        assertNotNull(strip.findViewById<View>(R.id.zhuyin_more_key))
+    }
+
+    @Test fun nextWordsFillTheRowToo() {
+        ZhuyinEngine.instanceForTesting = ZhuyinEngine.forTesting(
+            FakeLexicon(
+                readings = mapOf("ㄋㄧˇ" to listOf("你", "妳")),
+                next = mapOf("你" to listOf("好", "是", "的", "嗎", "呢", "吧"))
+            ),
+            InMemoryUserDictionaryStore()
+        )
+        val strip = realStrip()
+        startZhuyin()
+
+        type("ㄋㄧˇ")
+        pick(0)
+
+        assertEquals(listOf("好", "是", "的", "嗎", "呢", "吧"), stripWords(strip))
+        assertNull(strip.findViewById<View>(R.id.zhuyin_more_key))
     }
 }

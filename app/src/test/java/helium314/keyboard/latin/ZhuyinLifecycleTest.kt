@@ -143,8 +143,8 @@ class ZhuyinLifecycleTest {
     }
 
     /** Rotates and restarts input, returning the input view rebuilt for the new orientation. */
-    private fun rotateAndRestart(): View {
-        RuntimeEnvironment.setQualifiers("+land")
+    private fun rotateAndRestart(qualifiers: String = "+land"): View {
+        RuntimeEnvironment.setQualifiers(qualifiers)
         val configuration = Configuration(latinIME.resources.configuration)
         latinIME.onConfigurationChanged(configuration)
         // The rebuilt input view arrives before input restarts, so the controller redraws
@@ -234,6 +234,36 @@ class ZhuyinLifecycleTest {
         assertEquals("你", text)
         assertEquals("", composingText)
         assertEquals(1, cursor)
+    }
+
+    @Test fun aSecondRotationKeepsTheReadingAndTheNextKeyComposes() {
+        createInputView()
+        startZhuyin()
+        type("ㄋ")
+        assertEquals("", text)
+        assertEquals(listOf("呢"), suggestions.map { it.word })
+
+        // Landscape: the app recreates its activity and Android starts input in
+        // what it reports as a new field.
+        val landscapeView = rotateAndRestart()
+        val landscapeBox = assertNotNull(compositionBox(landscapeView))
+        assertTrue(landscapeBox.isVisible)
+        assertEquals("ㄋ", landscapeBox.text.toString())
+        assertEquals("", text)
+
+        // Back to portrait: the same restart, a second time.
+        val portraitView = rotateAndRestart("+port")
+        val portraitBox = assertNotNull(compositionBox(portraitView))
+        assertTrue(portraitBox.isVisible)
+        assertEquals("ㄋ", portraitBox.text.toString())
+        assertEquals("", text)
+
+        // The reading is still open, so the next key composes into it instead
+        // of typing a raw symbol into the field or starting a new reading.
+        type("ㄧ")
+        assertEquals("", text)
+        assertEquals("ㄋㄧ", portraitBox.text.toString())
+        assertEquals(listOf("尼"), suggestions.map { it.word })
     }
 
     @Test fun aRestartWithANewInputTypeCommitsTheReading() {

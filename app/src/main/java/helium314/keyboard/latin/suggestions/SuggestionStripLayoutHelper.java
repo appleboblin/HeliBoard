@@ -46,6 +46,7 @@ import helium314.keyboard.latin.settings.Settings;
 import helium314.keyboard.latin.settings.SettingsValues;
 import helium314.keyboard.latin.utils.ResourceUtils;
 import helium314.keyboard.latin.utils.ViewLayoutUtils;
+import helium314.keyboard.latin.zhuyin.ZhuyinStripLayout;
 
 import java.util.ArrayList;
 
@@ -72,6 +73,9 @@ final class SuggestionStripLayoutHelper {
     private final ArrayList<TextView> mWordViews;
     private final ArrayList<View> mDividerViews;
     private final ArrayList<TextView> mDebugInfoViews;
+    // Zhuyin's down arrow for the candidates that do not fit. It is added to the
+    // strip only when the layout says there are more, so it is always detached.
+    private final View mZhuyinMoreKey;
 
     private final int mColorValidTypedWord;
     private final int mColorTypedWord;
@@ -105,10 +109,12 @@ final class SuggestionStripLayoutHelper {
 
     public SuggestionStripLayoutHelper(final Context context, final AttributeSet attrs,
             final int defStyle, final ArrayList<TextView> wordViews,
-            final ArrayList<View> dividerViews, final ArrayList<TextView> debugInfoViews) {
+            final ArrayList<View> dividerViews, final ArrayList<TextView> debugInfoViews,
+            final View zhuyinMoreKey) {
         mWordViews = wordViews;
         mDividerViews = dividerViews;
         mDebugInfoViews = debugInfoViews;
+        mZhuyinMoreKey = zhuyinMoreKey;
 
         final TextView wordView = wordViews.get(0);
         final View dividerView = dividerViews.get(0);
@@ -349,10 +355,15 @@ final class SuggestionStripLayoutHelper {
         mInReadingOrder = inReadingOrder;
         mSelectedIndex = inReadingOrder
                 ? suggestedWords.getSelectedIndex() : SuggestedWords.NOT_A_SELECTED_INDEX;
-        mFirstVisibleIndex = mInReadingOrder && mSelectedIndex >= mSuggestionsCountInStrip
-                ? mSelectedIndex - (mSuggestionsCountInStrip - 1) : 0;
+        mFirstVisibleIndex = mInReadingOrder ? 0
+                : (mSelectedIndex >= mSuggestionsCountInStrip
+                        ? mSelectedIndex - (mSuggestionsCountInStrip - 1) : 0);
         if (suggestedWords instanceof PunctuationSuggestions punc) {
             return layoutPunctuationsAndReturnStartIndexOfMoreSuggestions(punc, stripView);
+        }
+        if (mInReadingOrder) {
+            return layoutZhuyinAndReturnStartIndexOfMoreSuggestions(
+                    suggestedWords, stripView, placerView);
         }
 
         final int wordCountToShow = suggestedWords.getWordCountToShow();
@@ -406,6 +417,95 @@ final class SuggestionStripLayoutHelper {
     }
 
     /**
+     * Zhuyin's row: every candidate as wide as its word, most likely first, and
+     * the down arrow at the end when the row cannot hold them all. The row is
+     * measured from real text widths, so a long phrase takes the width it needs
+     * instead of a fixed slot.
+     */
+    private int layoutZhuyinAndReturnStartIndexOfMoreSuggestions(
+            final SuggestedWords suggestedWords, final ViewGroup stripView,
+            final ViewGroup placerView) {
+        for (int position = 0; position < SuggestedWords.MAX_SUGGESTIONS; position++) {
+            final TextView wordView = mWordViews.get(position);
+            wordView.setText(null);
+            wordView.setTag(null);
+            if (SuggestionStripView.DEBUG_SUGGESTIONS) {
+                mDebugInfoViews.get(position).setText(null);
+            }
+        }
+        final int wordCount = Math.max(0, Math.min(suggestedWords.getWordCountToShow(),
+                SuggestedWords.MAX_SUGGESTIONS));
+        if (wordCount == 0) {
+            mMoreSuggestionsAvailable = false;
+            return 0;
+        }
+
+        final TextView sample = mWordViews.get(0);
+        final TextPaint paint = sample.getPaint();
+        final int minWidth = sample.getMinWidth();
+        final int[] widths = new int[wordCount];
+        for (int index = 0; index < wordCount; index++) {
+            final int textWidth = getTextWidth(getStyledSuggestedWord(suggestedWords, index), paint);
+            widths[index] = Math.max(minWidth, textWidth + mPadding);
+        }
+
+        int availableWidth = stripView.getWidth();
+        if (availableWidth <= 0) {
+            // The strip has no width before its first layout. Show everything;
+            // the view lays itself out again when the width arrives.
+            for (int index = 0; index < wordCount; index++) {
+                availableWidth += widths[index] + (index == 0 ? 0 : mDividerWidth);
+            }
+        }
+        final int arrowWidth = mSuggestionsStripHeight;
+        final int selectedIndex = suggestedWords.getSelectedIndex();
+        final ZhuyinStripLayout.Row row = ZhuyinStripLayout.fit(
+                widths, availableWidth, mDividerWidth, arrowWidth, selectedIndex);
+        mSelectedIndex = selectedIndex;
+        mFirstVisibleIndex = row.getStartIndex();
+        mMoreSuggestionsAvailable = row.getShowArrow();
+
+        final int wordArea = row.getShowArrow()
+                ? Math.max(1, availableWidth - arrowWidth) : availableWidth;
+        for (int position = 0; position < row.getCount(); position++) {
+            final int index = row.getStartIndex() + position;
+            if (position != 0) {
+                addDivider(stripView, mDividerViews.get(position));
+            }
+            final TextView wordView = mWordViews.get(position);
+            wordView.setText(getStyledSuggestedWord(suggestedWords, index));
+            wordView.setTextColor(getSuggestionTextColor(suggestedWords, index));
+            // The tag is the index in SuggestedWords, which the click needs.
+            wordView.setTag(index);
+            KeyboardTypeface.applyToTextView(wordView);
+            if (SuggestionStripView.DEBUG_SUGGESTIONS) {
+                mDebugInfoViews.get(position).setText(
+                        suggestedWords.getDebugString(index));
+            }
+            final int width = Math.min(widths[index], wordArea);
+            layoutWord(stripView.getContext(), position, Math.max(0, width - mPadding));
+            stripView.addView(wordView);
+            setFixedWidth(wordView, width, ViewGroup.LayoutParams.MATCH_PARENT);
+        }
+
+        // The words stay left-aligned; a weighted spacer pushes the arrow to
+        // the end. With no arrow it just absorbs the unused width.
+        final View spacer = new View(stripView.getContext());
+        stripView.addView(spacer);
+        final ViewGroup.LayoutParams spacerParams = spacer.getLayoutParams();
+        if (spacerParams instanceof final LinearLayout.LayoutParams params) {
+            params.width = 0;
+            params.height = ViewGroup.LayoutParams.MATCH_PARENT;
+            params.weight = 1.0f;
+        }
+        if (row.getShowArrow()) {
+            stripView.addView(mZhuyinMoreKey);
+            setFixedWidth(mZhuyinMoreKey, arrowWidth, ViewGroup.LayoutParams.MATCH_PARENT);
+        }
+        return row.getStartIndex() + row.getCount();
+    }
+
+    /**
      * Format appropriately the suggested word in {@link #mWordViews} specified by
      * <code>positionInStrip</code>. When the suggested word doesn't exist, the corresponding
      * {@link TextView} will be disabled and never respond to user interaction. The suggested word
@@ -424,7 +524,8 @@ final class SuggestionStripLayoutHelper {
     private TextView layoutWord(final Context context, final int positionInStrip, final int width) {
         final TextView wordView = mWordViews.get(positionInStrip);
         final CharSequence word = wordView.getText();
-        if (positionInStrip == getPrimaryPositionInStrip() && mMoreSuggestionsAvailable) {
+        if (!mInReadingOrder && positionInStrip == getPrimaryPositionInStrip()
+                && mMoreSuggestionsAvailable) {
             wordView.setCompoundDrawablesWithIntrinsicBounds(null, null, null, mMoreSuggestionsHint);
             // HACK: Align with other TextViews that have no compound drawables.
             wordView.setCompoundDrawablePadding(-mMoreSuggestionsHint.getIntrinsicHeight());
@@ -552,6 +653,15 @@ final class SuggestionStripLayoutHelper {
         if (lp instanceof final LinearLayout.LayoutParams llp) {
             llp.weight = weight;
             llp.width = 0;
+            llp.height = height;
+        }
+    }
+
+    static void setFixedWidth(final View v, final int width, final int height) {
+        final ViewGroup.LayoutParams lp = v.getLayoutParams();
+        if (lp instanceof final LinearLayout.LayoutParams llp) {
+            llp.weight = 0f;
+            llp.width = width;
             llp.height = height;
         }
     }

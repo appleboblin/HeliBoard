@@ -532,10 +532,12 @@ class ZhuyinController(
             current.nextWords
         }
         val selectedIndex = if (composing) current.selectedIndex else SuggestedWords.NOT_A_SELECTED_INDEX
-        // The strip holds 18 entries. Once the selected one moves past them, show the
-        // window that ends with it, so Space never moves the highlight out of the strip.
-        candidateWindowStart = if (selectedIndex >= SuggestedWords.MAX_SUGGESTIONS) {
-            selectedIndex - SuggestedWords.MAX_SUGGESTIONS + 1
+        // The strip holds at most 18 entries; the row shows as many as fit and scrolls
+        // to keep the selection visible. Keep the selected entry in the middle of the
+        // window, so the entries after it stay there for the down arrow and Space.
+        candidateWindowStart = if (selectedIndex >= 0 && allEntries.size > SuggestedWords.MAX_SUGGESTIONS) {
+            (selectedIndex - SuggestedWords.MAX_SUGGESTIONS / 2)
+                .coerceIn(0, allEntries.size - SuggestedWords.MAX_SUGGESTIONS)
         } else {
             0
         }
