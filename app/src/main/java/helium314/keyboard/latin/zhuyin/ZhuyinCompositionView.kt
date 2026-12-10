@@ -69,8 +69,18 @@ class ZhuyinCompositionView(context: Context) : TextView(context) {
      * Shows [composing] with its first [convertedLength] characters styled as
      * converted text. The session's selection is drawn as a caret (or a
      * highlighted range) when it is not the end of the composition.
+     *
+     * In an [obscured] field (a password field where the system hides what is
+     * typed) the description is neutral and the box is not a live region, so
+     * TalkBack does not read the reading aloud.
      */
-    fun show(composing: String, convertedLength: Int, selectionStart: Int, selectionEnd: Int) {
+    fun show(
+        composing: String,
+        convertedLength: Int,
+        selectionStart: Int,
+        selectionEnd: Int,
+        obscured: Boolean
+    ) {
         if (composing.isEmpty()) {
             hide()
             return
@@ -105,7 +115,13 @@ class ZhuyinCompositionView(context: Context) : TextView(context) {
             }
         }
         setText(display, TextView.BufferType.SPANNABLE)
-        contentDescription = context.getString(R.string.zhuyin_composition_box_description, composing)
+        if (obscured) {
+            contentDescription = context.getString(R.string.zhuyin_composition_box_description_obscured)
+            accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_NONE
+        } else {
+            contentDescription = context.getString(R.string.zhuyin_composition_box_description, composing)
+            accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
+        }
         visibility = VISIBLE
     }
 
