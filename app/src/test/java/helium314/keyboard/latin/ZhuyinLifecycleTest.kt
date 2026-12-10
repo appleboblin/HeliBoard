@@ -17,6 +17,7 @@ import helium314.keyboard.keyboard.KeyboardSwitcher
 import helium314.keyboard.latin.common.Constants
 import helium314.keyboard.latin.common.LocaleUtils.constructLocale
 import helium314.keyboard.latin.settings.Settings
+import helium314.keyboard.latin.suggestions.SuggestionStripView
 import helium314.keyboard.latin.utils.SubtypeSettings
 import helium314.keyboard.latin.utils.mainLayoutNameOrQwerty
 import helium314.keyboard.latin.utils.prefs
@@ -110,6 +111,15 @@ class ZhuyinLifecycleTest {
     private fun compositionBox(inputView: View): TextView? =
         inputView.findViewWithTag(COMPOSITION_BOX_TAG)
 
+    private fun stripWords(inputView: View): List<String> {
+        val strip = inputView.findViewById<SuggestionStripView>(R.id.suggestion_strip_view)
+        val list = strip.findViewById<android.view.ViewGroup>(R.id.suggestions_strip)
+        return (0 until list.childCount).map { list.getChildAt(it) }
+            .filterIsInstance<TextView>()
+            .filter { it.text.isNotEmpty() }
+            .map { it.text.toString() }
+    }
+
     private fun startZhuyin(fieldText: String = "") {
         ShadowInputMethodService.reset()
         ShadowInputMethodService.text = fieldText
@@ -202,6 +212,7 @@ class ZhuyinLifecycleTest {
         assertEquals("ㄋㄧˇ", box.text.toString())
         assertEquals("", text)
         assertEquals(listOf("你", "妳", "擬"), suggestions.map { it.word })
+        assertEquals(listOf("你", "妳", "擬"), stripWords(newInputView))
 
         codePoint(Constants.CODE_ENTER)
 

@@ -684,7 +684,6 @@ public class LatinIME extends InputMethodService implements
     }
 
     public void updateSuggestionStripView(View view) {
-        mInputLogic.setZhuyinInputView(view);
         mSuggestionStripView = mSettings.getCurrent().mToolbarMode == ToolbarMode.HIDDEN || isEmojiSearch()
                                ? null
                                : view.findViewById(R.id.suggestion_strip_view);
@@ -692,6 +691,8 @@ public class LatinIME extends InputMethodService implements
             mSuggestionStripView.setRtl(mRichImm.getCurrentSubtype().isRtlSubtype());
             mSuggestionStripView.setListener(this, view);
         }
+        // After the strip exists, so a replaced input view redraws the Zhuyin composition.
+        mInputLogic.setZhuyinInputView(view);
     }
 
     @Override
@@ -860,7 +861,8 @@ public class LatinIME extends InputMethodService implements
             // span, so we should reset our state unconditionally, even if restarting is true.
             // We also tell the input logic about the combining rules for the current subtype, so
             // it can adjust its combiners if needed.
-            mInputLogic.startInput(mRichImm.getCombiningRulesExtraValueOfCurrentSubtype(), currentSettingsValues);
+            mInputLogic.startInput(mRichImm.getCombiningRulesExtraValueOfCurrentSubtype(),
+                    currentSettingsValues, isDifferentTextField);
 
             resetDictionaryFacilitatorIfNecessary();
 

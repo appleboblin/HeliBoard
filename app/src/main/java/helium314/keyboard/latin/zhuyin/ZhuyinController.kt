@@ -8,9 +8,7 @@ import android.widget.FrameLayout
 import helium314.keyboard.event.Event
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
 import helium314.keyboard.latin.InputStyle
-import helium314.keyboard.latin.LatinIME
 import helium314.keyboard.latin.R
-import helium314.keyboard.latin.RichInputMethodManager
 import helium314.keyboard.latin.common.Constants
 import helium314.keyboard.latin.common.StringUtils
 import helium314.keyboard.latin.dictionary.Dictionary
@@ -35,7 +33,7 @@ import io.github.appleboblin.zhuyin.ZhuyinSession
  * reading commits the whole composition at once.
  */
 class ZhuyinController(
-    private val latinIME: LatinIME,
+    private val engineProvider: () -> ZhuyinEngine,
     private val field: ZhuyinField,
     private val stripAccessor: SuggestionStripViewAccessor
 ) {
@@ -81,9 +79,22 @@ class ZhuyinController(
     private var currentInputView: View? = null
     private var compositionBoxLayoutListener: View.OnLayoutChangeListener? = null
 
-    /** Called when the input view is created or replaced, so the box follows it. */
-    fun setInputView(view: View) {
+    /** Called when Android creates or replaces the input view, so the box follows it. */
+    fun onInputViewReplaced(view: View) {
         currentInputView = view
+        if (!active) return
+        val current = session ?: return
+        if (current.composing.isEmpty()) {
+            hideComposition()
+        } else {
+            showComposition(
+                SessionEdit(
+                    "", current.composing, current.selectionStart, current.selectionEnd,
+                    current.convertedLength
+                )
+            )
+        }
+        updateStrip()
     }
 
     fun isActive(): Boolean = active
@@ -96,14 +107,15 @@ class ZhuyinController(
     /** The list currently shown in the strip, for tests and the guards. */
     fun suggestions(): SuggestedWords = stripSuggestions
 
-    fun startInput(settingsValues: SettingsValues) {
-        active = RichInputMethodManager.getInstance().currentSubtype.mainLayoutName == "zhuyin"
+    /** A new field, or a restart with a different input type. */
+    fun onFieldStarted(zhuyinOn: Boolean, settingsValues: SettingsValues) {
+        active = zhuyinOn
         readingStarted = false
         hideComposition()
         if (!active) return
 
         val currentSession = try {
-            val engine = ZhuyinEngine.get(latinIME)
+            val engine = engineProvider()
             session ?: ZhuyinSession(engine.lexicon, engine.store) { error ->
                 Log.e(TAG, "Zhuyin store failed", error)
             }.also { session = it }
@@ -121,8 +133,35 @@ class ZhuyinController(
         showStrip(SuggestedWords.emptyInstance)
     }
 
-    fun finishInput() {
+    /**
+     * The same field restarted. A configuration change, such as a rotation, keeps the
+     * reading; any other restart commits it and carries on with Zhuyin still on.
+     */
+    fun onFieldRestarted(configChange: Boolean) {
+        if (configChange || !active) return
+        endField()
+    }
+
+    /** The user left the field, or the subtype changed. */
+    fun onFieldLeft() {
         if (!active) return
+        endField()
+        active = false
+    }
+
+    /** A space-bar or delete-key swipe is about to move the cursor. */
+    fun onHostMovingCursor() {
+        if (!active) return
+        val current = session ?: return
+        if (current.composing.isNotEmpty()) {
+            current.confirm()?.let(::applyEdit)
+        } else {
+            current.forgetContext()
+        }
+        updateStrip()
+    }
+
+    private fun endField() {
         session?.let { current ->
             current.finish(learn = false)?.let(::applyEdit)
             current.reset()
@@ -130,7 +169,6 @@ class ZhuyinController(
         readingStarted = false
         hideComposition()
         showStrip(SuggestedWords.emptyInstance)
-        active = false
     }
 
     /**
