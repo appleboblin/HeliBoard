@@ -22,6 +22,13 @@ class InMemoryZhuyinField : ZhuyinField {
         cursor = (cursor + steps).coerceIn(0, text.length)
     }
 
+    /** Simulates HeliBoard's delete at the cursor, which the controller leaves to it. */
+    fun deleteBeforeCursor() {
+        if (cursor == 0) return
+        text = text.substring(0, cursor - 1) + text.substring(cursor)
+        cursor--
+    }
+
     override fun endOtherComposing() {
         otherComposingEnded++
     }

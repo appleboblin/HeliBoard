@@ -13,6 +13,7 @@ import androidx.test.core.app.ApplicationProvider
 import helium314.keyboard.accessibility.AccessibilityUtils
 import helium314.keyboard.event.Event
 import helium314.keyboard.keyboard.KeyboardTheme
+import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
 import helium314.keyboard.latin.InputAttributes
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.common.ColorType
@@ -76,6 +77,7 @@ class ZhuyinControllerLifecycleTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()
     private lateinit var settings: SettingsValues
+    private val store = InMemoryUserDictionaryStore()
     private val engine = ZhuyinEngine.forTesting(
         FakeLexicon(
             readings = mapOf(
@@ -84,7 +86,7 @@ class ZhuyinControllerLifecycleTest {
                 "ㄋㄧˇ" to listOf("你", "妳", "擬")
             )
         ),
-        InMemoryUserDictionaryStore()
+        store
     )
 
     @Before fun loadSettings() {
@@ -92,6 +94,19 @@ class ZhuyinControllerLifecycleTest {
         Settings.init(context)
         Settings.getInstance().loadSettings(context)
         settings = Settings.getValues()
+    }
+
+    /** Reloads the settings as a text field, where Zhuyin learning is on. */
+    private fun useTextField(incognito: Boolean = false) {
+        val editorInfo = EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_TEXT
+            if (incognito) imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+        }
+        Settings.getInstance().loadSettings(
+            context,
+            settings.mLocale,
+            InputAttributes(editorInfo, false, context.packageName)
+        )
     }
 
     private fun controller(field: InMemoryZhuyinField, strip: RecordingStrip) =
@@ -114,6 +129,25 @@ class ZhuyinControllerLifecycleTest {
     }
 
     private fun codePoint(codePoint: Int) = Event.createEventForCodePointFromUnknownSource(codePoint)
+
+    private fun pick(controller: ZhuyinController, strip: RecordingStrip, word: String) {
+        controller.pickSuggestion(strip.suggestions.first { it.word == word })
+    }
+
+    /** Returns whether the controller consumed the Backspace; false means HeliBoard deletes. */
+    private fun pressBackspace(controller: ZhuyinController): Boolean =
+        controller.handleCodeInput(
+            Event.createSoftwareKeypressEvent(
+                KeyCode.DELETE,
+                0,
+                Constants.NOT_A_COORDINATE,
+                Constants.NOT_A_COORDINATE,
+                false
+            )
+        )
+
+    private fun learnedCount(reading: String, word: String): Int =
+        store.getLearningCounts(listOf(reading))[word] ?: 0
 
     @Test fun aSpaceBarSwipeCommitsTheHighlightedCandidateAndKeepsZhuyinOn() {
         val field = InMemoryZhuyinField().apply { setText("abc") }
@@ -280,5 +314,128 @@ class ZhuyinControllerLifecycleTest {
         val secondBox = assertNotNull(secondView.findViewWithTag<TextView>(COMPOSITION_BOX_TAG))
         assertEquals(newColor, secondBox.currentTextColor)
         assertEquals("ㄋㄧˇ", secondBox.text.toString())
+    }
+
+    @Test fun aBackspaceRightAfterAPickUnlearnsIt() {
+        useTextField()
+        val field = InMemoryZhuyinField()
+        val strip = RecordingStrip()
+        val controller = controller(field, strip)
+        controller.onFieldStarted(true, Settings.getValues())
+
+        type(controller, "ㄋㄧˇ")
+        pick(controller, strip, "妳")
+        assertEquals("妳", field.text)
+        assertEquals(1, learnedCount("ㄋㄧˇ", "妳"))
+
+        assertFalse(pressBackspace(controller))
+
+        assertEquals(0, learnedCount("ㄋㄧˇ", "妳"))
+    }
+
+    @Test fun aBackspaceUnlearnsOneCountOfTwoPicks() {
+        useTextField()
+        val field = InMemoryZhuyinField()
+        val strip = RecordingStrip()
+        val controller = controller(field, strip)
+        controller.onFieldStarted(true, Settings.getValues())
+
+        type(controller, "ㄋㄧˇ")
+        pick(controller, strip, "妳")
+        type(controller, "ㄋㄧˇ")
+        pick(controller, strip, "妳")
+        assertEquals("妳妳", field.text)
+        assertEquals(2, learnedCount("ㄋㄧˇ", "妳"))
+
+        assertFalse(pressBackspace(controller))
+
+        assertEquals(1, learnedCount("ㄋㄧˇ", "妳"))
+    }
+
+    @Test fun aBackspaceAfterAPunctuationKeepsThePickLearned() {
+        useTextField()
+        val field = InMemoryZhuyinField()
+        val strip = RecordingStrip()
+        val controller = controller(field, strip)
+        controller.onFieldStarted(true, Settings.getValues())
+
+        type(controller, "ㄋㄧˇ")
+        pick(controller, strip, "妳")
+        assertFalse(controller.handleCodeInput(codePoint('，'.code)))
+        // HeliBoard types the literal after the controller finishes its reading.
+        field.commit("，")
+        assertEquals("妳，", field.text)
+
+        assertFalse(pressBackspace(controller))
+        field.deleteBeforeCursor()
+
+        assertEquals("妳", field.text)
+        assertEquals(1, learnedCount("ㄋㄧˇ", "妳"))
+    }
+
+    @Test fun aCursorMoveBetweenThePickAndBackspaceKeepsItLearned() {
+        useTextField()
+        val field = InMemoryZhuyinField()
+        val strip = RecordingStrip()
+        val controller = controller(field, strip)
+        controller.onFieldStarted(true, Settings.getValues())
+
+        type(controller, "ㄋㄧˇ")
+        pick(controller, strip, "妳")
+        controller.onCursorMoved()
+
+        assertFalse(pressBackspace(controller))
+
+        assertEquals(1, learnedCount("ㄋㄧˇ", "妳"))
+    }
+
+    @Test fun aHostTypedSpaceBetweenThePickAndBackspaceKeepsItLearned() {
+        useTextField()
+        val field = InMemoryZhuyinField()
+        val strip = RecordingStrip()
+        val controller = controller(field, strip)
+        controller.onFieldStarted(true, Settings.getValues())
+
+        type(controller, "ㄋㄧˇ")
+        pick(controller, strip, "妳")
+        assertFalse(controller.handleCodeInput(codePoint(Constants.CODE_SPACE)))
+        field.commit(" ")
+
+        assertFalse(pressBackspace(controller))
+        field.deleteBeforeCursor()
+
+        assertEquals("妳", field.text)
+        assertEquals(1, learnedCount("ㄋㄧˇ", "妳"))
+    }
+
+    @Test fun aFieldRestartBetweenThePickAndBackspaceKeepsItLearned() {
+        useTextField()
+        val field = InMemoryZhuyinField()
+        val strip = RecordingStrip()
+        val controller = controller(field, strip)
+        controller.onFieldStarted(true, Settings.getValues())
+
+        type(controller, "ㄋㄧˇ")
+        pick(controller, strip, "妳")
+        controller.onFieldRestarted(true)
+
+        assertFalse(pressBackspace(controller))
+
+        assertEquals(1, learnedCount("ㄋㄧˇ", "妳"))
+    }
+
+    @Test fun anIncognitoFieldLeavesNothingToUnlearn() {
+        useTextField(incognito = true)
+        val field = InMemoryZhuyinField()
+        val strip = RecordingStrip()
+        val controller = controller(field, strip)
+        controller.onFieldStarted(true, Settings.getValues())
+
+        type(controller, "ㄋㄧˇ")
+        pick(controller, strip, "妳")
+
+        assertFalse(pressBackspace(controller))
+
+        assertEquals(0, learnedCount("ㄋㄧˇ", "妳"))
     }
 }
