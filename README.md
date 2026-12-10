@@ -1,3 +1,18 @@
+**HeliBoard with Zhuyin.** A personal fork of [HeliBoard](https://github.com/HeliBorg/HeliBoard) that adds a Zhuyin (注音) keyboard for Traditional Chinese, using [zhuyin-engine](https://github.com/appleboblin/zhuyin-engine). It's built for one person's daily use: no releases, no support, and it isn't affiliated with HeliBoard. Issues and pull requests are welcome, but there's no guarantee they'll be looked at. Feel free to fork it.
+
+To build it, clone with the engine submodule, then use the Nix dev shell, which provides JDK 17 and the Android SDK and NDK:
+
+```
+git clone --recurse-submodules https://github.com/appleboblin/HeliBoard.git
+cd HeliBoard
+nix develop
+./gradlew assembleDebug
+```
+
+The APK lands in `app/build/outputs/apk/debug/`. Its package name ends in `.debug`, so it installs alongside the official HeliBoard. Everything below is upstream's README.
+
+---
+
 # HeliBoard
 HeliBoard is a privacy-conscious and customizable open-source keyboard, based on AOSP / OpenBoard.
 Does not use internet permission, and thus is 100% offline.
