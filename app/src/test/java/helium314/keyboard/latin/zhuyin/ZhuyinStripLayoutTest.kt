@@ -24,8 +24,9 @@ class ZhuyinStripLayoutTest {
     }
 
     @Test fun onlyTheCandidatesThatFitShowAndTheArrowTakesTheRest() {
-        // 180 - 36 = 144 for words: 40+2+40+2+40 = 124 fits, a fourth needs 166.
-        val row = fit(intArrayOf(40, 40, 40, 40), availableWidth = 180, arrowWidth = 36)
+        // The full row fits four (166 <= 180), but the arrow takes 36, so only
+        // three fit beside it (124 <= 144; a fourth needs 166).
+        val row = fit(intArrayOf(40, 40, 40, 40, 40), availableWidth = 180, arrowWidth = 36)
 
         assertEquals(0, row.startIndex)
         assertEquals(3, row.count)
@@ -60,8 +61,10 @@ class ZhuyinStripLayoutTest {
     @Test fun theSelectedLastCandidateFillsBackwardsWithoutAnArrow() {
         val row = fit(IntArray(10) { 40 }, availableWidth = 180, selectedIndex = 9)
 
+        // Four cells of 40 fit in 180 with three 2-pixel dividers.
         assertEquals(10, row.startIndex + row.count)
-        assertEquals(5, row.startIndex)
+        assertEquals(6, row.startIndex)
+        assertEquals(4, row.count)
         assertFalse(row.showArrow)
     }
 
