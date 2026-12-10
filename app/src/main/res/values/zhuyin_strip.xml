@@ -4,4 +4,8 @@
     <!-- The down arrow at the end of the Zhuyin strip that opens the rest of the candidates. -->
     <item name="zhuyin_more_key" type="id" />
     <string name="zhuyin_more_candidates">More candidates</string>
+    <!-- The same arrow while the candidate panel is open; it closes the panel. -->
+    <string name="zhuyin_close_candidates">Close candidates</string>
+    <!-- What a panel cell says in a field where the input is obscured. -->
+    <string name="zhuyin_candidate">Candidate</string>
 </resources>

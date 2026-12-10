@@ -17,6 +17,7 @@ import helium314.keyboard.event.Event
 import helium314.keyboard.keyboard.KeyboardSwitcher
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
 import helium314.keyboard.latin.zhuyin.ZhuyinEngine
+import helium314.keyboard.latin.zhuyin.ZHUYIN_PANEL_TAG
 import helium314.keyboard.latin.common.ColorType
 import helium314.keyboard.latin.common.Constants
 import helium314.keyboard.latin.common.LocaleUtils.constructLocale
@@ -999,7 +1000,9 @@ class ZhuyinControllerTest {
             FakeLexicon(readings = mapOf("ㄋㄧˇ" to candidates)),
             InMemoryUserDictionaryStore()
         )
-        val strip = realStrip(240)
+        val inputView = createInputView()
+        val strip = inputView.findViewById<SuggestionStripView>(R.id.suggestion_strip_view)
+        layoutStrip(strip, 240)
         startZhuyin()
 
         type("ㄋㄧˇ")
@@ -1007,13 +1010,13 @@ class ZhuyinControllerTest {
         assertEquals("子", highlightedWord(strip))
 
         // The window around the selected candidate keeps the ones after it,
-        // so the arrow continues the list without skipping any.
+        // so the panel continues the list without skipping any.
         val arrow = assertNotNull(strip.findViewById<View>(R.id.zhuyin_more_key))
         arrow.performClick()
         idle()
+        layoutPanel(inputView)
 
-        assertTrue(strip.isShowingMoreSuggestionPanel)
-        assertEquals(listOf("丑", "寅"), moreSuggestionLabels(strip))
+        assertEquals(listOf("丑", "寅"), panelWords(inputView))
     }
 
     @Test fun enterCommitsTheSelectedCandidate() {
@@ -1163,6 +1166,24 @@ class ZhuyinControllerTest {
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
         )
         strip.layout(0, 0, width, strip.measuredHeight)
+    }
+
+    /** Gives the panel a phone-sized area, as the keyboard view gives it one. */
+    private fun layoutPanel(inputView: View, width: Int = 1080, height: Int = 400) {
+        val panel = assertNotNull(inputView.findViewWithTag<View>(ZHUYIN_PANEL_TAG))
+        panel.measure(
+            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY)
+        )
+        panel.layout(0, 0, width, height)
+    }
+
+    private fun panelWords(inputView: View): List<String> {
+        val panel = inputView.findViewWithTag<android.view.ViewGroup>(ZHUYIN_PANEL_TAG)
+            ?: return emptyList()
+        return (0 until panel.childCount).map { panel.getChildAt(it) }
+            .filterIsInstance<TextView>()
+            .map { it.text.toString() }
     }
 
     /** The labels in the more-suggestions popup, top to bottom, left to right. */
@@ -1319,7 +1340,9 @@ class ZhuyinControllerTest {
             FakeLexicon(readings = mapOf("ㄋㄧˇ" to candidates)),
             InMemoryUserDictionaryStore()
         )
-        val strip = realStrip(240)
+        val inputView = createInputView()
+        val strip = inputView.findViewById<SuggestionStripView>(R.id.suggestion_strip_view)
+        layoutStrip(strip, 240)
         startZhuyin()
 
         type("ㄋㄧˇ")
@@ -1329,10 +1352,10 @@ class ZhuyinControllerTest {
         val arrow = assertNotNull(strip.findViewById<View>(R.id.zhuyin_more_key))
         arrow.performClick()
         idle()
+        layoutPanel(inputView)
 
-        assertTrue(strip.isShowingMoreSuggestionPanel)
-        // The popup starts with the first candidate the strip could not show.
-        assertEquals(candidates.drop(shown), moreSuggestionLabels(strip))
+        // The panel starts with the first candidate the strip could not show.
+        assertEquals(candidates.drop(shown), panelWords(inputView))
     }
 
     @GraphicsMode(GraphicsMode.Mode.NATIVE)

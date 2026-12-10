@@ -90,6 +90,8 @@ final class SuggestionStripLayoutHelper {
     // Zhuyin's list is laid out in reading order: index 0 in the first slot, all slots the same
     // width. Set for each layout.
     private boolean mInReadingOrder;
+    // Whether Zhuyin's arrow shows even when the row holds every entry (the panel is open).
+    private boolean mForceZhuyinArrow;
     // Zhuyin's highlighted candidate, and the entry shown in the first slot when the strip has
     // scrolled to keep the highlight visible. Both are set for each layout.
     private int mSelectedIndex = SuggestedWords.NOT_A_SELECTED_INDEX;
@@ -352,7 +354,20 @@ final class SuggestionStripLayoutHelper {
     public int layoutAndReturnStartIndexOfMoreSuggestions(Context context, SuggestedWords suggestedWords,
                                                           ViewGroup stripView, ViewGroup placerView,
                                                           boolean inReadingOrder) {
+        return layoutAndReturnStartIndexOfMoreSuggestions(
+                context, suggestedWords, stripView, placerView, inReadingOrder, false);
+    }
+
+    /**
+     * Same as above, with {@code forceZhuyinArrow} showing Zhuyin's arrow even
+     * when the row holds every candidate, so a panel it opened can be closed.
+     */
+    public int layoutAndReturnStartIndexOfMoreSuggestions(Context context, SuggestedWords suggestedWords,
+                                                          ViewGroup stripView, ViewGroup placerView,
+                                                          boolean inReadingOrder,
+                                                          boolean forceZhuyinArrow) {
         mInReadingOrder = inReadingOrder;
+        mForceZhuyinArrow = forceZhuyinArrow;
         mSelectedIndex = inReadingOrder
                 ? suggestedWords.getSelectedIndex() : SuggestedWords.NOT_A_SELECTED_INDEX;
         mFirstVisibleIndex = mInReadingOrder ? 0
@@ -460,7 +475,7 @@ final class SuggestionStripLayoutHelper {
         final int arrowWidth = mSuggestionsStripHeight;
         final int selectedIndex = suggestedWords.getSelectedIndex();
         final ZhuyinStripLayout.Row row = ZhuyinStripLayout.fit(
-                widths, availableWidth, mDividerWidth, arrowWidth, selectedIndex);
+                widths, availableWidth, mDividerWidth, arrowWidth, selectedIndex, mForceZhuyinArrow);
         mSelectedIndex = selectedIndex;
         mFirstVisibleIndex = row.getStartIndex();
         mMoreSuggestionsAvailable = row.getShowArrow();
