@@ -64,6 +64,17 @@ class ZhuyinController(
     private var readingStarted = false
 
     /**
+     * Whether the next Backspace deletes into text this controller committed
+     * last, so the commit's learning can be taken back before the deletion.
+     * Set after a commit that may have learned, and cleared by anything else
+     * that can put text in the field or move the caret (a literal, a
+     * host-typed space or newline), by any cursor move, and by field lifecycle
+     * events. The session drops its own record on those keys too; this flag
+     * only says whether calling [ZhuyinSession.unlearnLastCommit] is right.
+     */
+    private var unlearnCommitOnBackspace = false
+
+    /**
      * The last list this controller put in the strip. The identity lets
      * InputLogic and LatinIME tell a controller update from a dictionary one
      * while Zhuyin is active.
@@ -122,6 +133,7 @@ class ZhuyinController(
 
     /** A new field, or a restart with a different input type. */
     fun onFieldStarted(zhuyinOn: Boolean, settingsValues: SettingsValues) {
+        unlearnCommitOnBackspace = false
         if (session?.composing?.isNotEmpty() == true) {
             // Android does not send finish-input before a restart, so an open reading
             // must be committed here rather than dropped with the previous field.
@@ -157,6 +169,7 @@ class ZhuyinController(
      * reading; any other restart commits it and carries on with Zhuyin still on.
      */
     fun onFieldRestarted(configChange: Boolean) {
+        unlearnCommitOnBackspace = false
         if (configChange || !active) return
         endField()
     }
@@ -177,6 +190,8 @@ class ZhuyinController(
         } else {
             current.forgetContext()
         }
+        // The swipe moves the caret after this, so Backspace will not delete the commit.
+        unlearnCommitOnBackspace = false
         updateStrip()
     }
 
@@ -186,6 +201,7 @@ class ZhuyinController(
             current.reset()
         }
         readingStarted = false
+        unlearnCommitOnBackspace = false
         hideComposition()
         showStrip(SuggestedWords.emptyInstance)
     }
@@ -201,9 +217,16 @@ class ZhuyinController(
         val current = session ?: return false
         val personalized =
             settingsValues.mUsePersonalizedDicts && !settingsValues.mIncognitoModeEnabled
+        val learning = personalized && fieldWantsSuggestions(settingsValues)
         val changed = current.personalized != personalized
+        val learningChanged = current.learning != learning
         current.personalized = personalized
-        current.learning = personalized && fieldWantsSuggestions(settingsValues)
+        current.learning = learning
+        if (changed || learningChanged) {
+            // The session drops its own record when the flags change; a commit
+            // made before turning private must not be unlearned after it.
+            unlearnCommitOnBackspace = false
+        }
         return changed
     }
 
@@ -234,6 +257,18 @@ class ZhuyinController(
 
         if (event.isFunctionalKeyEvent) {
             if (event.keyCode == KeyCode.DELETE) {
+                // The first Backspace after a commit deletes into the text it put
+                // in the field, so take that commit's learning back before the
+                // host deletes the character. Any other Backspace only edits the
+                // composition or deletes something else.
+                val unlearn = unlearnCommitOnBackspace && current.composing.isEmpty()
+                unlearnCommitOnBackspace = false
+                if (unlearn) {
+                    current.unlearnLastCommit()
+                    current.forgetContext()
+                    updateStrip()
+                    return false
+                }
                 val edit = current.backspace()
                 if (edit != null) {
                     applyEdit(edit)
@@ -262,6 +297,8 @@ class ZhuyinController(
         val codePoint = event.codePoint
         val text = StringUtils.newSingleCodePointString(codePoint)
         if (text.length == 1 && (text[0] in ZHUYIN_SYMBOLS || text[0] in TONE_CHARS)) {
+            // The key changes the session and drops its unlearn record.
+            unlearnCommitOnBackspace = false
             val edit = current.type(text)
             if (edit != null) {
                 applyEdit(edit)
@@ -279,6 +316,7 @@ class ZhuyinController(
                 return true
             }
             // Nothing composing: the host types the literal space.
+            unlearnCommitOnBackspace = false
             hideComposition()
             updateStrip()
             return false
@@ -291,6 +329,8 @@ class ZhuyinController(
                 updateStrip()
                 return true
             }
+            // Nothing composing: the host types the newline.
+            unlearnCommitOnBackspace = false
             return false
         }
 
@@ -311,7 +351,11 @@ class ZhuyinController(
         current.finish()?.let(::applyEdit)
         // A literal ends the sentence: next words of the committed word would describe
         // a context that the literal has left.
-        if (clearNextWords) current.forgetContext()
+        if (clearNextWords) {
+            current.forgetContext()
+            // The host types the literal next, so Backspace deletes that, not the commit.
+            unlearnCommitOnBackspace = false
+        }
         updateStrip()
     }
 
@@ -322,6 +366,7 @@ class ZhuyinController(
      * continuations of a word that is no longer at the cursor.
      */
     fun onCursorMoved() {
+        unlearnCommitOnBackspace = false
         if (!active) return
         val current = session ?: return
         if (current.composing.isNotEmpty()) return
@@ -373,6 +418,9 @@ class ZhuyinController(
         if (edit.commit.isNotEmpty()) {
             field.commit(edit.commit)
         }
+        // Only a commit can leave text for the next Backspace to delete into it.
+        // Nothing was learned in a private field or with learning off.
+        unlearnCommitOnBackspace = edit.commit.isNotEmpty() && session?.learning == true
         readingStarted = edit.composing.isNotEmpty()
         showComposition(edit)
     }
