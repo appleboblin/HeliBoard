@@ -20,6 +20,7 @@ import helium314.keyboard.latin.suggestions.SuggestedWords
 import helium314.keyboard.latin.suggestions.SuggestionStripViewAccessor
 import helium314.keyboard.latin.utils.Log
 import io.github.appleboblin.zhuyin.SessionEdit
+import io.github.appleboblin.zhuyin.UserDictionaryStore
 import io.github.appleboblin.zhuyin.ZhuyinSession
 
 /**
@@ -54,6 +55,7 @@ class ZhuyinController(
     }
 
     private var session: ZhuyinSession? = null
+    private var sessionStore: UserDictionaryStore? = null
     private var active = false
 
     /**
@@ -149,9 +151,16 @@ class ZhuyinController(
 
         val currentSession = try {
             val engine = engineProvider()
-            session ?: ZhuyinSession(engine.lexicon, engine.store) { error ->
-                Log.e(TAG, "Zhuyin store failed", error)
-            }.also { session = it }
+            // A settings restore replaces the store object, so a session built
+            // on the old one must be rebuilt rather than keep a closed store.
+            val store = engine.store
+            if (session == null || sessionStore !== store) {
+                session = ZhuyinSession(engine.lexicon, store) { error ->
+                    Log.e(TAG, "Zhuyin store failed", error)
+                }
+                sessionStore = store
+            }
+            session!!
         } catch (error: Throwable) {
             // Keep the old raw-Zhuyin path usable instead of dropping keys.
             Log.e(TAG, "Cannot load the Zhuyin engine", error)

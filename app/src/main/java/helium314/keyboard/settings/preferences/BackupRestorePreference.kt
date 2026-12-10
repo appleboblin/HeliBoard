@@ -53,6 +53,7 @@ import helium314.keyboard.latin.checkVersionUpgrade
 import helium314.keyboard.latin.transferOldPinnedClips
 import helium314.keyboard.latin.utils.IntentUtils
 import helium314.keyboard.latin.utils.ZhuyinMigration
+import helium314.keyboard.latin.zhuyin.ZhuyinBackup
 
 @Composable
 fun BackupRestorePreference(setting: Setting) {
@@ -162,6 +163,7 @@ internal fun writeSettingsBackup(context: Context, outputStream: OutputStream) {
         fileStream.close()
         zipStream.closeEntry()
     }
+    ZhuyinBackup.addToBackup(context, zipStream)
     zipStream.putNextEntry(ZipEntry(PREFS_FILE_NAME))
     settingsToJsonStream(context.prefs().all, zipStream)
     zipStream.closeEntry()
@@ -240,6 +242,8 @@ internal fun restoreSettingsBackup(context: Context, inputStream: InputStream) {
                 } else if (entry.name == Database.NAME) {
                     anyMatch = true
                     FileUtils.copyStreamToNewFile(zip, restoredDb)
+                } else if (ZhuyinBackup.readRestoreEntry(context, entry.name, zip)) {
+                    anyMatch = true
                 } else if (entry.name == PREFS_FILE_NAME) {
                     val prefLines = String(zip.readBytes()).split("\n")
                     val prefs = context.prefs()
@@ -261,9 +265,11 @@ internal fun restoreSettingsBackup(context: Context, inputStream: InputStream) {
             throw Exception("nothing to restore in the given file")
 
         Database.copyFromDb(restoredDb, context)
+        ZhuyinBackup.applyRestore(context)
         filesDir2.deleteRecursively()
         deviceProtectedFilesDir2.deleteRecursively()
     } catch (t: Throwable) {
+        ZhuyinBackup.clearPendingRestore(context)
         filesDir.deleteRecursively()
         filesDir2.renameTo(filesDir)
         deviceProtectedFilesDir.deleteRecursively()

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Android 7 added device-protected storage, where this app keeps its databases.
+The Zhuyin word list stays in the backup; only the learning database and its
+SQLite side files are left out. Everything else keeps the default rules.
+-->
+<full-backup-content>
+    <exclude domain="database" path="zhuyin_learning.db" />
+    <exclude domain="database" path="zhuyin_learning.db-wal" />
+    <exclude domain="database" path="zhuyin_learning.db-shm" />
+    <exclude domain="database" path="zhuyin_learning.db-journal" />
+    <exclude domain="device_database" path="zhuyin_learning.db" />
+    <exclude domain="device_database" path="zhuyin_learning.db-wal" />
+    <exclude domain="device_database" path="zhuyin_learning.db-shm" />
+    <exclude domain="device_database" path="zhuyin_learning.db-journal" />
+</full-backup-content>

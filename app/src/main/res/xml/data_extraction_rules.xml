@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Android 12+ automatic backup and device transfer. The Zhuyin word list is
+backed up as before; only the learning database and its SQLite side files are
+left out, in both the credential- and device-protected database domains.
+Everything else keeps the default rules.
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="database" path="zhuyin_learning.db" />
+        <exclude domain="database" path="zhuyin_learning.db-wal" />
+        <exclude domain="database" path="zhuyin_learning.db-shm" />
+        <exclude domain="database" path="zhuyin_learning.db-journal" />
+        <exclude domain="device_database" path="zhuyin_learning.db" />
+        <exclude domain="device_database" path="zhuyin_learning.db-wal" />
+        <exclude domain="device_database" path="zhuyin_learning.db-shm" />
+        <exclude domain="device_database" path="zhuyin_learning.db-journal" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="database" path="zhuyin_learning.db" />
+        <exclude domain="database" path="zhuyin_learning.db-wal" />
+        <exclude domain="database" path="zhuyin_learning.db-shm" />
+        <exclude domain="database" path="zhuyin_learning.db-journal" />
+        <exclude domain="device_database" path="zhuyin_learning.db" />
+        <exclude domain="device_database" path="zhuyin_learning.db-wal" />
+        <exclude domain="device_database" path="zhuyin_learning.db-shm" />
+        <exclude domain="device_database" path="zhuyin_learning.db-journal" />
+    </device-transfer>
+</data-extraction-rules>
