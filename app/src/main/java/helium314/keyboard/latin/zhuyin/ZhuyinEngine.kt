@@ -63,6 +63,19 @@ class ZhuyinEngine private constructor(
             }
         }
 
+        /**
+         * Clears what Zhuyin learned from picks and next words, keeping the
+         * user's own word list. Called when HeliBoard's "Personalized
+         * suggestions" setting is off.
+         */
+        fun clearLearning(context: Context) {
+            try {
+                get(context).store?.clearLearning()
+            } catch (error: Throwable) {
+                Log.e(TAG, "Cannot clear Zhuyin learning", error)
+            }
+        }
+
         /** Creates an engine over a test lexicon and store. */
         fun forTesting(
             lexicon: ZhuyinLexicon,

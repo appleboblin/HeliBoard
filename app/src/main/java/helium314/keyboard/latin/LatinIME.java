@@ -79,6 +79,7 @@ import helium314.keyboard.latin.utils.SubtypeSettings;
 import helium314.keyboard.latin.utils.SubtypeState;
 import helium314.keyboard.latin.utils.SystemSubtypeSync;
 import helium314.keyboard.latin.utils.ToolbarMode;
+import helium314.keyboard.latin.zhuyin.ZhuyinEngine;
 import helium314.keyboard.settings.SettingsActivity2;
 import kotlin.Unit;
 
@@ -533,6 +534,7 @@ public class LatinIME extends InputMethodService implements
             // Remove user history dictionaries.
             UserHistoryDictUtils.removeAllUserHistoryDictionaries(this);
             mDictionaryFacilitator.clearUserHistoryDictionary(this);
+            ZhuyinEngine.Companion.clearLearning(this);
         }
     }
 
