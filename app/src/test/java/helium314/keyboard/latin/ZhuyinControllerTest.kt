@@ -124,15 +124,16 @@ class ZhuyinControllerTest {
     private fun compositionBox(inputView: View): TextView? =
         inputView.findViewWithTag(COMPOSITION_BOX_TAG)
 
-    private fun startZhuyin() {
+    private fun startZhuyin(inputType: Int = InputType.TYPE_CLASS_TEXT) {
         ShadowInputMethodService.reset()
-        startInput()
+        startInput(inputType)
         latinIME.switchToSubtype(zhuyinSubtype)
         idle()
     }
 
-    private fun startInput() {
-        val editorInfo = EditorInfo().apply { inputType = InputType.TYPE_CLASS_TEXT }
+    private fun startInput(inputType: Int = InputType.TYPE_CLASS_TEXT) {
+        ShadowInputMethodService.currentInputType = inputType
+        val editorInfo = EditorInfo().apply { this.inputType = inputType }
         latinIME.mHandler.onStartInput(editorInfo, false)
         latinIME.mHandler.onStartInputView(editorInfo, false)
         idle()
@@ -685,6 +686,22 @@ class ZhuyinControllerTest {
 
         assertEquals("你", text)
         assertEquals(listOf("ㄋㄧˇ" to "你"), store.getLearning().map { it.reading to it.word })
+    }
+
+    @Test fun aNoSuggestionsFieldDoesNotLearnButStillRanksStoredWords() {
+        repeat(10) { store.recordSelection("ㄋㄧˇ", "擬") }
+        startZhuyin(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
+
+        type("ㄋㄧˇ")
+        // Stored words still rank while learning is off, as if the field were private.
+        assertEquals(listOf("擬", "你", "妳"), suggestions.map { it.word })
+        assertEquals(1, store.learningEntryCount())
+
+        pickWord("你")
+
+        assertEquals("你", text)
+        assertEquals(1, store.learningEntryCount())
+        assertEquals(listOf("ㄋㄧˇ" to "擬"), store.getLearning().map { it.reading to it.word })
     }
 
     @Test fun aPickRightAfterIncognitoTurnsOnStillCommitsTheTappedWord() {
