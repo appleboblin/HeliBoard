@@ -28,9 +28,13 @@ class ZhuyinSettingsActions(
     private val scratchStore: () -> UserDictionaryStore = { InMemoryUserDictionaryStore() },
     private val clock: () -> Long = System::currentTimeMillis
 ) {
-    /** The words matching [query] by reading or word, newest first. */
+    /**
+     * The words matching [query] by reading or word, newest first. With no
+     * query it returns the whole list, so the screen does not stop at the
+     * store's search limit.
+     */
     fun entries(query: String = ""): List<UserDictionaryEntry> =
-        store.search(query)
+        if (query.isBlank()) store.allEntries() else store.search(query)
 
     /**
      * Adds a word with its reading, validated by the engine's import rules.
