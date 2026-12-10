@@ -255,7 +255,7 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
     }
 
     override fun onMoveDeletePointer(steps: Int) {
-        inputLogic.finishInput()
+        inputLogic.onHostMovingCursor()
         val end = connection.expectedSelectionEnd
         val actualSteps = actualSteps(steps)
         val start = connection.expectedSelectionStart + actualSteps
@@ -278,7 +278,7 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
 
     override fun onUpWithDeletePointerActive() {
         if (!connection.hasSelection()) return
-        inputLogic.finishInput()
+        inputLogic.onHostMovingCursor()
         onCodeInput(KeyCode.DELETE, Constants.NOT_A_COORDINATE, Constants.NOT_A_COORDINATE, false)
     }
 
@@ -385,7 +385,7 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
             return true
         }
 
-        inputLogic.finishInput()
+        inputLogic.onHostMovingCursor()
         val newPosition = connection.expectedSelectionStart + moveSteps
         connection.setSelection(newPosition, newPosition)
         inputLogic.restartSuggestionsOnWordTouchedByCursor(settings.current)

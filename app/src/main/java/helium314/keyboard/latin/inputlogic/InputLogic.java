@@ -45,9 +45,11 @@ import helium314.keyboard.latin.LastComposedWord;
 import helium314.keyboard.latin.LatinIME;
 import helium314.keyboard.latin.NgramContext;
 import helium314.keyboard.latin.RichInputConnection;
+import helium314.keyboard.latin.RichInputMethodManager;
 import helium314.keyboard.latin.SingleDictionaryFacilitator;
 import helium314.keyboard.latin.WordComposer;
 import helium314.keyboard.latin.zhuyin.ZhuyinController;
+import helium314.keyboard.latin.zhuyin.ZhuyinEngine;
 import helium314.keyboard.latin.zhuyin.ZhuyinField;
 import helium314.keyboard.latin.common.Constants;
 import helium314.keyboard.latin.common.InputPointers;
@@ -136,6 +138,9 @@ public final class InputLogic {
 
     private long mCursorMoveExpectedUntil = 0L;
 
+    // The next input start is the first one after an orientation change.
+    private boolean mOrientationChanged;
+
     /**
      * Create a new instance of the input logic.
      * @param latinIME the instance of the parent LatinIME. We should remove this when we can.
@@ -150,7 +155,10 @@ public final class InputLogic {
         mSuggestionStripViewAccessor = suggestionStripViewAccessor;
         mWordComposer = new WordComposer();
         mConnection = new RichInputConnection(latinIME);
-        mZhuyinController = new ZhuyinController(latinIME, new ZhuyinFieldAdapter(), suggestionStripViewAccessor);
+        mZhuyinController = new ZhuyinController(
+                () -> ZhuyinEngine.Companion.get(latinIME),
+                new ZhuyinFieldAdapter(),
+                suggestionStripViewAccessor);
         mInputLogicHandler = new InputLogicHandler(mLatinIME.mHandler, this);
         mSuggest = new Suggest(dictionaryFacilitator);
         mDictionaryFacilitator = dictionaryFacilitator;
@@ -188,8 +196,10 @@ public final class InputLogic {
      *
      * @param combiningSpec the combining spec string for this subtype (from extra value)
      * @param settingsValues the current settings values
+     * @param isDifferentTextField whether this is a new field, not a restart of the same one
      */
-    public void startInput(String combiningSpec, SettingsValues settingsValues) {
+    public void startInput(String combiningSpec, SettingsValues settingsValues,
+            boolean isDifferentTextField) {
         mConnection.onStartInput();
         if (!mWordComposer.getTypedWord().isEmpty()) {
             // For messaging apps that offer send button, the IME does not get the opportunity
@@ -211,7 +221,19 @@ public final class InputLogic {
         mInputLogicHandler.reset();
         mConnection.requestCursorUpdates(true, true);
         setInlineEmojiSearchAction(false);
-        mZhuyinController.startInput(settingsValues);
+        if (mOrientationChanged) {
+            // The app recreated its activity, so the device starts input in what it reports
+            // as a new field. The reading is still ours: keep it and redraw it in the
+            // rebuilt view, whichever field Android says this is.
+            mZhuyinController.onFieldRestarted(true);
+        } else if (isDifferentTextField) {
+            boolean zhuyinOn = RichInputMethodManager.getInstance().getCurrentSubtype()
+                    .getMainLayoutName().equals("zhuyin");
+            mZhuyinController.onFieldStarted(zhuyinOn, settingsValues);
+        } else {
+            mZhuyinController.onFieldRestarted(false);
+        }
+        mOrientationChanged = false;
     }
 
     /**
@@ -221,7 +243,7 @@ public final class InputLogic {
      */
     public void onSubtypeChanged(final String combiningSpec, final SettingsValues settingsValues) {
         finishInput();
-        startInput(combiningSpec, settingsValues);
+        startInput(combiningSpec, settingsValues, true /* isDifferentTextField */);
     }
 
     /**
@@ -229,6 +251,7 @@ public final class InputLogic {
      * @param settingsValues the current values of the settings.
      */
     public void onOrientationChange(final SettingsValues settingsValues) {
+        mOrientationChanged = true;
         // If !isComposingWord, #commitTyped() is a no-op, but still, it's better to avoid
         // the useless IPC of {begin,end}BatchEdit.
         if (mWordComposer.isComposingWord()) {
@@ -245,7 +268,20 @@ public final class InputLogic {
      * Clean up the input logic after input is finished.
      */
     public void finishInput() {
-        mZhuyinController.finishInput();
+        mZhuyinController.onFieldLeft();
+        finishInputForOtherPaths();
+    }
+
+    /**
+     * A space-bar or delete-key swipe is about to move the cursor. Zhuyin commits the
+     * highlighted candidate and stays on; the English path cleans up as {@link #finishInput} does.
+     */
+    public void onHostMovingCursor() {
+        mZhuyinController.onHostMovingCursor();
+        finishInputForOtherPaths();
+    }
+
+    private void finishInputForOtherPaths() {
         if (mWordComposer.isComposingWord()) {
             mConnection.finishComposingText();
             StatsUtils.onWordCommitUserTyped(mWordComposer.getTypedWord(), mWordComposer.isBatchMode());
@@ -725,9 +761,14 @@ public final class InputLogic {
         return mZhuyinController.isActive();
     }
 
+    /** Whether a Zhuyin reading is open and drawn in the composition box. */
+    public boolean isZhuyinComposing() {
+        return mZhuyinController.isComposing();
+    }
+
     /** Gives the Zhuyin controller the input view it draws the composition box in. */
     public void setZhuyinInputView(final View view) {
-        mZhuyinController.setInputView(view);
+        mZhuyinController.onInputViewReplaced(view);
     }
 
     /** Whether these are the controller's own strip suggestions, not dictionary ones. */
