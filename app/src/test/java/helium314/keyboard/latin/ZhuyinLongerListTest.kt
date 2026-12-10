@@ -23,6 +23,7 @@ import helium314.keyboard.latin.utils.SubtypeSettings
 import helium314.keyboard.latin.utils.mainLayoutNameOrQwerty
 import helium314.keyboard.latin.utils.prefs
 import helium314.keyboard.latin.zhuyin.ZhuyinEngine
+import helium314.keyboard.latin.zhuyin.ZHUYIN_COMPOSITION_BOX_TAG
 import helium314.keyboard.latin.zhuyin.ZHUYIN_PANEL_TAG
 import io.github.appleboblin.zhuyin.InMemoryUserDictionaryStore
 import org.junit.After
@@ -237,10 +238,10 @@ class ZhuyinLongerListTest {
         assertTrue(secondPage.isNotEmpty(), "the second page must not be empty")
         assertNotEquals(firstPage, secondPage)
         assertEquals(secondPage.size, (secondPage - firstPage.toSet()).size)
-        assertFalse(
+        assertTrue(
             assertNotNull(
                 panelButton(inputView, latinIME.getString(R.string.zhuyin_previous_page))
-            ).let { !it.isEnabled }
+            ).isEnabled
         )
     }
 
@@ -263,11 +264,7 @@ class ZhuyinLongerListTest {
         // and nothing has reached the field.
         assertEquals("", text)
         assertEquals("", composingText)
-        val box = assertNotNull(
-            inputView.findViewWithTag<TextView>(
-                helium314.keyboard.latin.zhuyin.ZHUYIN_COMPOSITION_BOX_TAG
-            )
-        )
+        val box = assertNotNull(inputView.findViewWithTag<TextView>(ZHUYIN_COMPOSITION_BOX_TAG))
         assertEquals("無ㄇㄣˊ", box.text.toString())
         assertEquals("門", suggestions.getWord(0))
 
