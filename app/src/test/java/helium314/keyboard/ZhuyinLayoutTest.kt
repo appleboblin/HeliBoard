@@ -308,6 +308,13 @@ class ZhuyinLayoutTest {
         val popupKeyboard = PopupKeysKeyboard.Builder(latinIME, enter, keyboard, false, 0, 0, Paint()).build()
         val popup = popupKeyboard.sortedKeys.first { it.label == "注音" }
         assertEquals(Key.BACKGROUND_TYPE_ACTION, popup.backgroundType)
+
+        // Releasing without moving takes the key at the default position, 注音.
+        val bottomRow = popupKeyboard.sortedKeys.filterNot { it.isSpacer }
+            .filter { it.y == popupKeyboard.sortedKeys.filterNot { key -> key.isSpacer }.maxOf { key -> key.y } }
+            .sortedBy { it.x }
+        val defaultX = popupKeyboard.defaultCoordX
+        assertEquals("注音", bottomRow.first { defaultX >= it.x && defaultX < it.x + it.width }.label)
     }
 
     private fun buildAllKeyboards(settings: SettingsValues) {
