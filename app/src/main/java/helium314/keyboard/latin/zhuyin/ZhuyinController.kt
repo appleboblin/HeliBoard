@@ -693,10 +693,12 @@ class ZhuyinController(
         }
         val keyboard = (currentInputView?.findViewById<View>(R.id.keyboard_view)
             as? MainKeyboardView)?.keyboard
+        val keyRows = keyboard?.sortedKeys?.map { it.y }?.distinct()?.size ?: 0
         panel.visibility = View.VISIBLE
         panel.update(
             entries,
             start,
+            keyRows,
             keyboard?.mMostCommonKeyHeight ?: 0,
             keyboard?.mTopPadding ?: 0,
             obscureInput
@@ -751,6 +753,11 @@ class ZhuyinController(
         } else {
             SuggestedWords.NOT_A_SELECTED_INDEX
         }
+        // Candidates past the strip's 18-entry window are the panel's too, so
+        // the arrow must show even when the whole window fits in the row.
+        stripView?.setZhuyinHasMoreCandidates(
+            composing && candidateWindowStart + entries.size < allEntries.size
+        )
 
         if (entries.isEmpty()) {
             candidateWindowStart = 0

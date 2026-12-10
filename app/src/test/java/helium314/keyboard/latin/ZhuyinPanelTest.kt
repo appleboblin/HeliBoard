@@ -15,6 +15,7 @@ import helium314.keyboard.ShadowInputMethodService
 import helium314.keyboard.ShadowLocaleManagerCompat
 import helium314.keyboard.event.Event
 import helium314.keyboard.keyboard.KeyboardSwitcher
+import helium314.keyboard.keyboard.MainKeyboardView
 import helium314.keyboard.latin.common.LocaleUtils.constructLocale
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.suggestions.SuggestionStripView
@@ -409,6 +410,65 @@ class ZhuyinPanelTest {
         // The row is as tall as a key row, not the text's own height.
         assertTrue(cells[0].height > cells[0].textSize)
         assertEquals(cells[0].height, cells[1].height)
+    }
+
+    @Test fun theArrowShowsWhenTheStripHoldsItsWholeWindowButCandidatesRemain() {
+        val manyCandidates = "一二三四五六七八九十甲乙丙丁戊己庚辛壬癸子丑寅卯辰".map { it.toString() }
+        ZhuyinEngine.instanceForTesting = ZhuyinEngine.forTesting(
+            FakeLexicon(readings = mapOf("ㄋㄧˇ" to manyCandidates)),
+            InMemoryUserDictionaryStore()
+        )
+        val inputView = createInputView()
+        val strip = stripOf(inputView)
+        // Wide enough for all 18 entries the strip is given.
+        layoutStrip(strip, width = 4000)
+        startZhuyin()
+
+        type("ㄋㄧˇ")
+        assertEquals(18, stripWords(strip).size)
+        val arrow = assertNotNull(strip.findViewById<View>(R.id.zhuyin_more_key))
+        assertTrue(arrow.isVisible)
+
+        arrow.performClick()
+        idle()
+        layoutPanel(inputView)
+
+        assertTrue(assertNotNull(panelOf(inputView)).isVisible)
+        assertEquals(manyCandidates.drop(18), panelWords(inputView))
+    }
+
+    @Test fun thePanelHasAsManyRowsAsTheKeyboard() {
+        val manyCandidates = "一二三四五六七八九十甲乙丙丁戊己庚辛壬癸".map { it.toString() }
+        ZhuyinEngine.instanceForTesting = ZhuyinEngine.forTesting(
+            FakeLexicon(readings = mapOf("ㄋㄧˇ" to manyCandidates)),
+            InMemoryUserDictionaryStore()
+        )
+        val inputView = createInputView()
+        val strip = stripOf(inputView)
+        layoutStrip(strip)
+        startZhuyin()
+
+        type("ㄋㄧˇ")
+        openPanel(inputView, strip)
+
+        val keyboard = assertNotNull(
+            inputView.findViewById<MainKeyboardView>(R.id.keyboard_view).keyboard
+        )
+        val keyRows = keyboard.sortedKeys.map { it.y }.distinct().size
+        val rowHeight = keyboard.mMostCommonKeyHeight
+        assertTrue(keyRows > 1 && rowHeight > 0)
+        // Give the panel less than the keyboard's full height. It must still
+        // draw one row per key row, not squeeze in only the rows that fit.
+        layoutPanel(
+            inputView,
+            width = 220,
+            height = keyboard.mTopPadding + rowHeight * (keyRows - 1) + rowHeight / 2
+        )
+
+        val cells = panelCells(inputView)
+        assertEquals(keyRows, cells.map { it.top }.distinct().size)
+        assertTrue(cells.isNotEmpty())
+        assertTrue(cells.all { it.height == rowHeight }, "cells are key-row tall")
     }
 
     @Test fun aPasswordFieldReadsOnlyCandidate() {

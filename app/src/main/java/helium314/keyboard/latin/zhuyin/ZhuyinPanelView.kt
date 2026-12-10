@@ -42,6 +42,7 @@ class ZhuyinPanelView(context: Context) : FrameLayout(context) {
 
     private var words: List<String> = emptyList()
     private var startIndex = 0
+    private var rowCount = 0
     private var rowHeight = 0
     private var topPadding = 0
     private var obscureInput = false
@@ -54,18 +55,22 @@ class ZhuyinPanelView(context: Context) : FrameLayout(context) {
     }
 
     /**
-     * Replaces the panel's contents. [rowHeight] is a key row's height including
-     * its gap, and [topPadding] the keyboard's padding above the first row.
+     * Replaces the panel's contents. [rowCount] is the keyboard's number of key
+     * rows, [rowHeight] a key row's height including its gap, and [topPadding]
+     * the keyboard's padding above the first row. A zero [rowCount] falls back
+     * to the rows the panel's own height holds.
      */
     fun update(
         words: List<String>,
         startIndex: Int,
+        rowCount: Int,
         rowHeight: Int,
         topPadding: Int,
         obscureInput: Boolean
     ) {
         this.words = words
         this.startIndex = startIndex
+        this.rowCount = rowCount
         this.rowHeight = rowHeight
         this.topPadding = topPadding
         this.obscureInput = obscureInput
@@ -105,7 +110,7 @@ class ZhuyinPanelView(context: Context) : FrameLayout(context) {
         removeAllViews()
         if (width <= 0 || height <= 0) return
         if (startIndex >= words.size) return
-        val rows = rowCount()
+        val rows = rowsThatFit()
         if (rows <= 0) return
 
         val sample = TextView(context, null, R.attr.suggestionWordStyle)
@@ -136,9 +141,10 @@ class ZhuyinPanelView(context: Context) : FrameLayout(context) {
         }
     }
 
-    private fun rowCount(): Int {
-        if (rowHeight <= 0) return FALLBACK_ROWS
-        return ((height - topPadding) / rowHeight).coerceAtLeast(1)
+    private fun rowsThatFit(): Int {
+        if (rowCount > 0) return rowCount
+        if (rowHeight > 0) return ((height - topPadding) / rowHeight).coerceAtLeast(1)
+        return FALLBACK_ROWS
     }
 
     private fun addCell(cell: ZhuyinPanelLayout.Cell, x: Int, y: Int, height: Int) {

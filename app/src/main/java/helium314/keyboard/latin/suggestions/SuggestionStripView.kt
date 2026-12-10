@@ -218,6 +218,21 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     /** Whether the candidate panel is open over the keys, so the arrow closes it. */
     private var zhuyinPanelOpen = false
 
+    /** Whether Zhuyin has candidates after the entries this strip was given. */
+    private var zhuyinHasMoreCandidates = false
+
+    /**
+     * Tells the strip that the panel continues after its entries, so the arrow
+     * shows even when the whole list it was given fits in the row.
+     */
+    fun setZhuyinHasMoreCandidates(more: Boolean) {
+        if (more == zhuyinHasMoreCandidates) return
+        zhuyinHasMoreCandidates = more
+        if (zhuyinList && suggestedWords.isNotEmpty()) {
+            setSuggestions(suggestedWords, direction != 1, true)
+        }
+    }
+
     /** Points the arrow up while the panel is open, and down again when it closes. */
     fun setZhuyinPanelOpen(open: Boolean) {
         if (open == zhuyinPanelOpen) return
@@ -308,7 +323,8 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         setRtl(isRtlLanguage)
         suggestedWords = suggestions
         startIndexOfMoreSuggestions = layoutHelper.layoutAndReturnStartIndexOfMoreSuggestions(
-            context, suggestedWords, suggestionsStrip, this, zhuyinList, zhuyinPanelOpen
+            context, suggestedWords, suggestionsStrip, this, zhuyinList,
+            zhuyinList && (zhuyinPanelOpen || zhuyinHasMoreCandidates)
         )
         isExternalSuggestionVisible = false
         updateKeys()
