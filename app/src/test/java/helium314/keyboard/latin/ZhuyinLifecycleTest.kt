@@ -34,6 +34,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -141,13 +142,18 @@ class ZhuyinLifecycleTest {
         idle()
     }
 
-    private fun rotateAndRestart() {
+    /** Rotates and restarts input, returning the input view rebuilt for the new orientation. */
+    private fun rotateAndRestart(): View {
         RuntimeEnvironment.setQualifiers("+land")
         val configuration = Configuration(latinIME.resources.configuration)
         latinIME.onConfigurationChanged(configuration)
+        // The rebuilt input view arrives before input restarts, so the controller redraws
+        // the reading into it and the restart's own toolbar handling runs afterwards.
+        val newInputView = createInputView()
         // The app recreates its activity, so Android starts input in what it reports
         // as a new field: restarting is false and no finish-input comes first.
         startInput(restarting = false)
+        return newInputView
     }
 
     private fun type(reading: String) {
@@ -202,21 +208,26 @@ class ZhuyinLifecycleTest {
 
     @Test fun aRotationRestartKeepsTheReadingAndItsCandidates() {
         createInputView()
+        // On the owner's phone, "Auto show toolbar" is on. It must not cover the
+        // candidates the controller redraws after the rotation.
+        latinIME.prefs().edit { putBoolean(Settings.PREF_AUTO_SHOW_TOOLBAR, true) }
         startZhuyin()
         type("ㄋㄧˇ")
         assertEquals(listOf("你", "妳", "擬"), suggestions.map { it.word })
 
-        rotateAndRestart()
+        // The app recreates its activity, so Android starts input in what it reports
+        // as a new field, with no finish-input first. The reading must survive.
+        val newInputView = rotateAndRestart()
 
-        // A new input view arrives after the restart. The controller must draw
-        // the reading and its candidates into it again.
-        val newInputView = createInputView()
+        // The controller must draw the reading and its candidates into the rebuilt view.
         val box = assertNotNull(compositionBox(newInputView))
         assertTrue(box.isVisible)
         assertEquals("ㄋㄧˇ", box.text.toString())
         assertEquals("", text)
-        assertEquals(listOf("你", "妳", "擬"), suggestions.map { it.word })
         assertEquals(listOf("你", "妳", "擬"), stripWords(newInputView))
+        val strip = newInputView.findViewById<SuggestionStripView>(R.id.suggestion_strip_view)
+        assertFalse(strip.findViewById<View>(R.id.toolbar_container).isVisible)
+        assertTrue(strip.findViewById<View>(R.id.suggestions_strip).isVisible)
 
         codePoint(Constants.CODE_ENTER)
 
