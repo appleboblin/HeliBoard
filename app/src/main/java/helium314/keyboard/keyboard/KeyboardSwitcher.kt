@@ -55,6 +55,8 @@ import helium314.keyboard.latin.utils.prefs
 import helium314.keyboard.latin.utils.updateSoftInputWindowLayoutParameters
 import kotlin.jvm.JvmOverloads
 import helium314.keyboard.latin.zhuyin.StripVisibility
+import helium314.keyboard.latin.zhuyin.ZHUYIN_COMPOSITION_BOX_TAG
+import helium314.keyboard.latin.zhuyin.ZhuyinCompositionView
 
 class KeyboardSwitcher private constructor() {
     // created in onCreateInputView (called by LatinIME before starting input), i.e. might not exist initially
@@ -243,6 +245,14 @@ class KeyboardSwitcher private constructor() {
         if (visibleKeyboardView.isShown || (Settings.getValues().mIsFloatingKeyboard && inputView.root.isShown)) {
             var touchLeft = 0
             var touchTop = if (isShowingPopupKeysPanel) 0 else visibleTopY
+            // While the candidate panel is open, the reading box above the
+            // strip takes syllable taps; extend the region to cover it.
+            val compositionBox = inputView.root.findViewWithTag<ZhuyinCompositionView>(
+                ZHUYIN_COMPOSITION_BOX_TAG
+            )
+            if (compositionBox != null && compositionBox.takesSyllableTaps) {
+                touchTop = minOf(touchTop, (compositionBox.top + compositionBox.translationY).toInt())
+            }
             var touchRight = visibleKeyboardView.width
             var touchBottom = inputHeight + EXTENDED_TOUCHABLE_REGION_HEIGHT // Extend touchable region below the keyboard.
             if (Settings.getValues().mIsFloatingKeyboard) {

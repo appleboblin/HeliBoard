@@ -56,6 +56,8 @@ class ZhuyinController(
             'ㄢ', 'ㄣ', 'ㄤ', 'ㄥ', 'ㄦ'
         )
         val TONE_CHARS = setOf('ˉ', '˙', 'ˊ', 'ˇ', 'ˋ')
+        val NEXT_WORD_PUNCTUATION = listOf("？", "！", "……", "～")
+        const val SINGLE_CHARACTERS_LABEL = "單字"
     }
 
     private var session: ZhuyinSession? = null
@@ -111,6 +113,12 @@ class ZhuyinController(
     /** The page the panel shows, from zero. Reset whenever its list changes. */
     private var panelPage = 0
 
+    /** The reading syllable the panel's left column works on, from zero. */
+    private var selectedSyllableIndex = 0
+
+    /** Whether next words are narrowed to single characters, as the column's 單字 does. */
+    private var nextWordsSingleCharactersOnly = false
+
     /** The strip of the current input view, which the panel's arrow and list belong to. */
     private var stripView: SuggestionStripView? = null
 
@@ -165,6 +173,8 @@ class ZhuyinController(
     /** A new field, or a restart with a different input type. */
     fun onFieldStarted(zhuyinOn: Boolean, settingsValues: SettingsValues) {
         unlearnCommitOnBackspace = false
+        selectedSyllableIndex = 0
+        nextWordsSingleCharactersOnly = false
         closePanel()
         if (session?.composing?.isNotEmpty() == true) {
             // Android does not send finish-input before a restart, so an open reading
@@ -244,6 +254,8 @@ class ZhuyinController(
         if (!active) return
         session?.reset()
         readingStarted = false
+        selectedSyllableIndex = 0
+        nextWordsSingleCharactersOnly = false
         hideComposition()
         closePanel()
         showStrip(SuggestedWords.emptyInstance)
@@ -270,6 +282,8 @@ class ZhuyinController(
         }
         readingStarted = false
         unlearnCommitOnBackspace = false
+        selectedSyllableIndex = 0
+        nextWordsSingleCharactersOnly = false
         hideComposition()
         closePanel()
         showStrip(SuggestedWords.emptyInstance)
@@ -458,17 +472,22 @@ class ZhuyinController(
         val current = session ?: return
         val composing = current.composing.isNotEmpty()
         val tappedIndex = stripSuggestions.indexOfFirst { it === suggestionInfo }
+        val nextWords = visibleNextWords(current)
+        val nextWordIndices = visibleNextWordIndices(current)
         val index = when {
-            !flagsChanged -> tappedIndex
+            composing && !flagsChanged -> {
+                if (tappedIndex < 0) -1 else candidateWindowStart + tappedIndex
+            }
             composing -> current.candidates.indexOfFirst { it.text == suggestionInfo.word }
-            else -> current.nextWords.indexOf(suggestionInfo.word)
+            !flagsChanged -> nextWordIndices.getOrNull(tappedIndex) ?: -1
+            else -> nextWordIndices.getOrNull(nextWords.indexOf(suggestionInfo.word)) ?: -1
         }
         if (index < 0) {
             updateStrip()
             return
         }
         val edit = if (composing) {
-            current.pick(if (flagsChanged) index else candidateWindowStart + index)
+            current.pick(index)
         } else {
             current.pickNextWord(index)
         }
@@ -495,6 +514,10 @@ class ZhuyinController(
         // Nothing was learned in a private field or with learning off.
         unlearnCommitOnBackspace = edit.commit.isNotEmpty() && session?.learning == true
         readingStarted = edit.composing.isNotEmpty()
+        // The reading changed, so the column starts again at the first syllable
+        // that is not converted. 單字 belongs to the reading it was chosen for.
+        selectedSyllableIndex = 0
+        if (edit.composing.isNotEmpty()) nextWordsSingleCharactersOnly = false
         showComposition(edit)
     }
 
@@ -504,14 +527,75 @@ class ZhuyinController(
         if (edit.composing.isEmpty()) {
             box.hide()
         } else {
+            val current = session
+            val syllables = if (panelOpen && current != null) {
+                syllableRanges(current)
+            } else {
+                emptyList()
+            }
             box.show(
                 edit.composing,
                 edit.convertedLength,
                 edit.selectionStart,
                 edit.selectionEnd,
-                obscureInput
+                obscureInput,
+                syllables.getOrNull(selectedSyllableIndex),
+                syllables,
+                panelOpen
             )
         }
+    }
+
+    /** Redraws the box without a session edit, to move the highlight or end tapping. */
+    private fun refreshCompositionBox() {
+        val current = session ?: run {
+            hideComposition()
+            return
+        }
+        if (current.composing.isEmpty()) {
+            hideComposition()
+            return
+        }
+        showComposition(
+            SessionEdit(
+                "",
+                current.composing,
+                current.selectionStart,
+                current.selectionEnd,
+                current.convertedLength
+            )
+        )
+    }
+
+    /** Every syllable of the unconverted reading, as ranges in the composition. */
+    private fun syllableRanges(current: ZhuyinSession): List<IntRange> {
+        val ranges = mutableListOf<IntRange>()
+        var index = 0
+        while (true) {
+            val alternatives = current.alternativeReadings(index) ?: break
+            ranges.add(alternatives.start until alternatives.end)
+            index++
+        }
+        return ranges
+    }
+
+    private fun isSingleCharacter(value: String): Boolean =
+        value.isNotEmpty() && value.codePointCount(0, value.length) == 1
+
+    /** Next words as the strip and panel show them, after the column's 單字. */
+    private fun visibleNextWords(current: ZhuyinSession): List<String> {
+        val words = current.nextWords
+        return if (nextWordsSingleCharactersOnly) {
+            words.filter(::isSingleCharacter)
+        } else {
+            words
+        }
+    }
+
+    /** The original next-word indices of [visibleNextWords], for picks. */
+    private fun visibleNextWordIndices(current: ZhuyinSession): List<Int> {
+        if (!nextWordsSingleCharactersOnly) return current.nextWords.indices.toList()
+        return current.nextWords.indices.filter { isSingleCharacter(current.nextWords[it]) }
     }
 
     private fun hideComposition() {
@@ -527,7 +611,10 @@ class ZhuyinController(
      */
     private fun compositionBox(): ZhuyinCompositionView? {
         val inputView = currentInputView as? ViewGroup ?: return null
-        val box = compositionBox ?: ZhuyinCompositionView(inputView.context).also { compositionBox = it }
+        val box = compositionBox ?: ZhuyinCompositionView(inputView.context).also {
+            it.onSyllableTapped = ::selectSyllable
+            compositionBox = it
+        }
         if (box.parent !== inputView) {
             val oldParent = box.parent as? ViewGroup
             compositionBoxLayoutListener?.let { oldParent?.removeOnLayoutChangeListener(it) }
@@ -585,6 +672,7 @@ class ZhuyinController(
             it.onEnter = ::panelEnter
             it.onPageUp = { turnPanelPage(-1) }
             it.onPageDown = { turnPanelPage(1) }
+            it.onColumnPick = ::onColumnPick
             panelView = it
         }
         if (panel.parent !== root) {
@@ -666,7 +754,7 @@ class ZhuyinController(
         val entries = if (composing) {
             current.candidates.map { it.text }
         } else {
-            current.nextWords
+            visibleNextWords(current)
         }
         if (entries.isEmpty()) return false
         if (panelStartIndex(composing, entries.size) >= entries.size) return false
@@ -682,23 +770,27 @@ class ZhuyinController(
     private fun openPanel() {
         panelOpen = true
         panelPage = 0
+        selectedSyllableIndex = 0
         // Making room for the arrow can move the last candidates into the strip
         // row; if nothing is left for the panel, stay on the keys.
         stripView?.setZhuyinPanelOpen(true)
         if (!panelOpen) return
         hideKeys()
         refreshPanel()
+        refreshCompositionBox()
     }
 
     private fun closePanel() {
         val wasOpen = panelOpen
         panelOpen = false
+        nextWordsSingleCharactersOnly = false
         panelView?.visibility = View.GONE
         stripView?.setZhuyinPanelOpen(false)
         if (wasOpen) {
             val keys = currentInputView?.findViewById<View>(R.id.keyboard_view)
             if (keys?.visibility == View.INVISIBLE) keys.visibility = View.VISIBLE
         }
+        refreshCompositionBox()
     }
 
     /** Redraws the panel with the candidates or next words after the strip's current row. */
@@ -717,23 +809,34 @@ class ZhuyinController(
         val entries = if (composing) {
             current.candidates.map { it.text }
         } else {
-            current.nextWords
+            visibleNextWords(current)
         }
-        if (entries.isEmpty()) {
+        val column = columnEntries(current, composing)
+        // A reading keeps the panel open on its column even when the candidates
+        // fit in the strip, so another reading or 單字 stays reachable.
+        if (entries.isEmpty() && (!composing || column.isEmpty())) {
             closePanel()
             return
         }
         val start = panelStartIndex(composing, entries.size)
         val pageStart = if (start >= entries.size) {
             if (composing) {
-                // Before the rebuilt strip has a width it lays everything out; wait
-                // for its next layout instead of closing on that apparent list end.
-                if ((stripView?.width ?: 0) > 0) closePanel()
-                return
+                if (column.isNotEmpty()) {
+                    // The strip now holds every candidate (after an alternative
+                    // or 單字), but the column still needs the panel. Show the
+                    // list from its start rather than an empty grid.
+                    0
+                } else {
+                    // Before the rebuilt strip has a width it lays everything out; wait
+                    // for its next layout instead of closing on that apparent list end.
+                    if ((stripView?.width ?: 0) > 0) closePanel()
+                    return
+                }
+            } else {
+                // A wide strip, such as landscape, can hold every next word. Keep
+                // the panel open on the full list rather than closing on a rotation.
+                0
             }
-            // A wide strip, such as landscape, can hold every next word. Keep
-            // the panel open on the full list rather than closing on a rotation.
-            0
         } else {
             start
         }
@@ -766,7 +869,8 @@ class ZhuyinController(
                 enterLabel = enterLabel,
                 enterIconName = enterKey?.iconName,
                 enterDescription = enterDescription,
-                obscureInput = obscureInput
+                obscureInput = obscureInput,
+                columnEntries = column
             )
         )
     }
@@ -807,14 +911,121 @@ class ZhuyinController(
         if (!active || !panelOpen) return
         val current = session ?: return
         val composing = current.composing.isNotEmpty()
-        val entryCount = if (composing) current.candidates.size else current.nextWords.size
+        val entryCount = if (composing) current.candidates.size else visibleNextWords(current).size
         if (index !in 0 until entryCount) {
             refreshPanel()
             return
         }
-        val edit = if (composing) current.pick(index) else current.pickNextWord(index)
+        val edit = if (composing) {
+            current.pick(index)
+        } else {
+            val originalIndex = visibleNextWordIndices(current).getOrNull(index) ?: return
+            current.pickNextWord(originalIndex)
+        }
         applyEdit(edit)
         updateStrip()
+    }
+
+    /** One entry of the panel's left column: a reading, 單字 or punctuation. */
+    private fun columnEntries(
+        current: ZhuyinSession,
+        composing: Boolean
+    ): List<ZhuyinColumnEntry> {
+        if (!composing) {
+            val entries = NEXT_WORD_PUNCTUATION.mapTo(mutableListOf()) {
+                ZhuyinColumnEntry(it, ZhuyinColumnKind.PUNCTUATION)
+            }
+            entries.add(
+                ZhuyinColumnEntry(
+                    SINGLE_CHARACTERS_LABEL,
+                    ZhuyinColumnKind.SINGLE_CHARACTERS,
+                    nextWordsSingleCharactersOnly
+                )
+            )
+            return entries
+        }
+        val alternatives = current.alternativeReadings(selectedSyllableIndex)
+            ?: return emptyList()
+        val chosen = current.chosenAlternative
+        val entries = alternatives.readings.mapTo(mutableListOf()) { reading ->
+            ZhuyinColumnEntry(
+                reading,
+                ZhuyinColumnKind.READING,
+                chosen == reading
+            )
+        }
+        entries.add(
+            ZhuyinColumnEntry(
+                SINGLE_CHARACTERS_LABEL,
+                ZhuyinColumnKind.SINGLE_CHARACTERS,
+                current.singleCharactersOnly
+            )
+        )
+        return entries
+    }
+
+    private fun onColumnPick(index: Int) {
+        if (!active || !panelOpen) return
+        val current = session ?: return
+        val composing = current.composing.isNotEmpty()
+        val entries = columnEntries(current, composing)
+        if (index !in entries.indices) return
+        if (!composing) {
+            if (index < NEXT_WORD_PUNCTUATION.size) {
+                typePunctuation(NEXT_WORD_PUNCTUATION[index])
+            } else {
+                nextWordsSingleCharactersOnly = !nextWordsSingleCharactersOnly
+                updateStrip()
+                refreshPanel()
+            }
+            return
+        }
+        val alternatives = current.alternativeReadings(selectedSyllableIndex) ?: return
+        if (index < alternatives.readings.size) {
+            val reading = alternatives.readings[index]
+            if (reading == current.chosenAlternative) {
+                current.clearAlternative()
+            } else {
+                current.chooseAlternative(selectedSyllableIndex, reading)
+            }
+            updateStrip()
+            refreshPanel()
+            refreshCompositionBox()
+        } else {
+            current.singleCharactersOnly = !current.singleCharactersOnly
+            updateStrip()
+            refreshPanel()
+            refreshCompositionBox()
+        }
+    }
+
+    /** Types next-word punctuation straight into the field and ends the sentence. */
+    private fun typePunctuation(punctuation: String) {
+        val current = session ?: return
+        if (current.composing.isNotEmpty()) current.finish()?.let(::applyEdit)
+        if (!readingStarted) field.endOtherComposing()
+        field.commit(punctuation)
+        current.forgetContext()
+        unlearnCommitOnBackspace = false
+        readingStarted = false
+        nextWordsSingleCharactersOnly = false
+        hideComposition()
+        updateStrip()
+    }
+
+    /** A tap on the reading box chooses the syllable the column works on. */
+    private fun selectSyllable(index: Int) {
+        if (!active || !panelOpen) return
+        val current = session ?: return
+        if (current.composing.isEmpty()) return
+        val ranges = syllableRanges(current)
+        if (index !in ranges.indices || index == selectedSyllableIndex) return
+        selectedSyllableIndex = index
+        // A reading chosen for the old syllable no longer applies.
+        current.clearAlternative()
+        updateStrip()
+        refreshPanel()
+        refreshCompositionBox()
     }
 
     private fun hideKeys() {
@@ -830,7 +1041,7 @@ class ZhuyinController(
         val allEntries = if (composing) {
             current.candidates.map { it.text }
         } else {
-            current.nextWords
+            visibleNextWords(current)
         }
         val selectedIndex = if (composing) current.selectedIndex else SuggestedWords.NOT_A_SELECTED_INDEX
         // The strip holds at most 18 entries; the row shows as many as fit and scrolls

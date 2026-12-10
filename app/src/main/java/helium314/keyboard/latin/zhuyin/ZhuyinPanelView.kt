@@ -28,12 +28,26 @@ import kotlin.math.max
 /** Tag the controller tests use to find the candidate panel among the input view's children. */
 const val ZHUYIN_PANEL_TAG = "zhuyin_panel"
 
+/** Tag the tests use to find the panel's left column. */
+const val ZHUYIN_PANEL_COLUMN_TAG = "zhuyin_panel_column"
+
+/** What a left-column entry does, so the panel can name it for TalkBack. */
+enum class ZhuyinColumnKind { READING, SINGLE_CHARACTERS, PUNCTUATION }
+
+/** One entry of the panel's left column: a reading, 單字, or next-word punctuation. */
+data class ZhuyinColumnEntry(
+    val text: String,
+    val kind: ZhuyinColumnKind,
+    val selected: Boolean = false
+)
+
 /**
  * The panel that takes the keys' place while a Zhuyin reading is open, then
  * while its committed word has next words. It draws one page of the entries
  * the strip could not fit, one cell per word, in rows as tall as the keyboard's,
- * with a column of paging, Backspace and Enter keys on the right. The strip
- * stays above it; this view only draws what it is given and reports taps.
+ * with the left column of readings or punctuation and the right column of
+ * paging, Backspace and Enter keys. The strip stays above it; this view only
+ * draws what it is given and reports taps.
  */
 class ZhuyinPanelView(context: Context) : FrameLayout(context) {
     /** Everything the controller hands the panel for one draw. */
@@ -48,7 +62,8 @@ class ZhuyinPanelView(context: Context) : FrameLayout(context) {
         val enterLabel: String?,
         val enterIconName: String?,
         val enterDescription: String,
-        val obscureInput: Boolean
+        val obscureInput: Boolean,
+        val columnEntries: List<ZhuyinColumnEntry> = emptyList()
     )
 
     private companion object {
@@ -67,6 +82,9 @@ class ZhuyinPanelView(context: Context) : FrameLayout(context) {
     var onEnter: (() -> Unit)? = null
     var onPageUp: (() -> Unit)? = null
     var onPageDown: (() -> Unit)? = null
+
+    /** Called with the left column entry's index. */
+    var onColumnPick: ((Int) -> Unit)? = null
 
     private val colors = Settings.getValues().mColors
     private val dividerWidth = max(1, (resources.displayMetrics.density).toInt())
@@ -172,24 +190,29 @@ class ZhuyinPanelView(context: Context) : FrameLayout(context) {
         removeAllViews()
         val state = content ?: return 0
         if (width <= 0 || height <= 0) return state.page
-        if (state.startIndex >= state.words.size) return state.page
         val rows = rowsThatFit()
         if (rows <= 0) return state.page
 
-        val columnWidth = state.columnWidth.coerceIn(0, (width - 1).coerceAtLeast(0))
-        val wordWidth = (width - columnWidth - if (columnWidth > 0) dividerWidth else 0)
-            .coerceAtLeast(1)
         val sample = TextView(context, null, R.attr.suggestionWordStyle)
         val paint = sample.paint
         val padding = sample.paddingLeft + sample.paddingRight
         val minWidth = sample.minWidth
+        val leftWidth = leftColumnWidth(state, paint, padding, minWidth)
+        val leftEnd = if (leftWidth > 0) leftWidth + dividerWidth else 0
+        val rightWidth = state.columnWidth.coerceIn(0, (width - 1).coerceAtLeast(0))
+        val rightEnd = if (rightWidth > 0) rightWidth + dividerWidth else 0
+        val wordWidth = (width - leftEnd - rightEnd).coerceAtLeast(1)
         val widths = IntArray(state.words.size) { index ->
             max(minWidth, ceil(paint.measureText(state.words[index])).toInt() + padding)
         }
 
         var page = 0
         var pageStart = state.startIndex
-        var cells = ZhuyinPanelLayout.fit(widths, wordWidth, rows, pageStart, dividerWidth)
+        var cells = if (pageStart < state.words.size) {
+            ZhuyinPanelLayout.fit(widths, wordWidth, rows, pageStart, dividerWidth)
+        } else {
+            emptyList()
+        }
         while (page < state.page && cells.isNotEmpty()) {
             val next = cells.last().last().index + 1
             if (next >= state.words.size) break
@@ -197,11 +220,25 @@ class ZhuyinPanelView(context: Context) : FrameLayout(context) {
             cells = ZhuyinPanelLayout.fit(widths, wordWidth, rows, pageStart, dividerWidth)
             page++
         }
-        if (cells.isEmpty()) return page
+        // The left column can stay open after its candidates fit in the strip,
+        // so an empty grid still draws the column and the action keys.
+        if (cells.isEmpty() && state.columnEntries.isEmpty()) return page
+
+        // The columns keep the keyboard's full height even when the last page
+        // has fewer rows, so their entries never shrink.
+        val columnHeight = if (state.rowCount > 0 && state.rowHeight > 0) {
+            state.rowCount * state.rowHeight
+        } else {
+            (height - state.topPadding).coerceAtLeast(state.rowHeight)
+        }
+        if (leftWidth > 0) {
+            addDivider(leftWidth, state.topPadding, dividerWidth, columnHeight)
+            addColumnEntries(state, 0, state.topPadding, leftWidth, columnHeight)
+        }
 
         var y = state.topPadding
         for (row in cells) {
-            var x = 0
+            var x = leftEnd
             row.forEachIndexed { position, cell ->
                 if (position != 0) {
                     addDivider(x, y, dividerWidth, state.rowHeight)
@@ -211,26 +248,39 @@ class ZhuyinPanelView(context: Context) : FrameLayout(context) {
                 x += cell.width
             }
             // A thin line under the row, as Gboard's grid has.
-            addDivider(0, y + state.rowHeight - dividerWidth, wordWidth, dividerWidth)
+            addDivider(leftEnd, y + state.rowHeight - dividerWidth, wordWidth, dividerWidth)
             y += state.rowHeight
         }
 
-        if (columnWidth > 0) {
-            // The column keeps the keyboard's full height even when the last
-            // page has fewer rows, so its keys never shrink.
-            val columnHeight = if (state.rowCount > 0 && state.rowHeight > 0) {
-                state.rowCount * state.rowHeight
-            } else {
-                (height - state.topPadding).coerceAtLeast(state.rowHeight)
-            }
-            addDivider(wordWidth, state.topPadding, dividerWidth, columnHeight)
+        if (rightWidth > 0) {
+            val rightX = leftEnd + wordWidth + dividerWidth
+            addDivider(rightX - dividerWidth, state.topPadding, dividerWidth, columnHeight)
             val hasPrevious = page > 0
-            val hasNext = cells.last().last().index + 1 < state.words.size
+            val last = cells.lastOrNull()?.lastOrNull()
+            val hasNext = last != null && last.index + 1 < state.words.size
             addActionColumn(
-                state, wordWidth + dividerWidth, columnHeight, columnWidth, hasPrevious, hasNext
+                state, rightX, columnHeight, rightWidth, hasPrevious, hasNext
             )
         }
         return page
+    }
+
+    /** The left column is at least a key wide, and as wide as its longest entry needs. */
+    private fun leftColumnWidth(
+        state: Content,
+        paint: android.graphics.Paint,
+        padding: Int,
+        minWidth: Int
+    ): Int {
+        if (state.columnEntries.isEmpty()) return 0
+        var width = state.columnWidth
+        for (entry in state.columnEntries) {
+            width = max(
+                width,
+                max(minWidth, ceil(paint.measureText(entry.text)).toInt() + padding)
+            )
+        }
+        return width.coerceIn(0, (this.width - 1).coerceAtLeast(0))
     }
 
     private fun rowsThatFit(): Int {
@@ -266,6 +316,77 @@ class ZhuyinPanelView(context: Context) : FrameLayout(context) {
             }
         }
         addView(view, layoutParams(cell.width, height, x, y))
+    }
+
+    private fun addColumnEntries(
+        state: Content,
+        x: Int,
+        y: Int,
+        width: Int,
+        height: Int
+    ) {
+        val entries = state.columnEntries
+        val column = LinearLayout(context).apply {
+            tag = ZHUYIN_PANEL_COLUMN_TAG
+            orientation = LinearLayout.VERTICAL
+            colors.setBackground(this, ColorType.STRIP_BACKGROUND)
+        }
+        val segment = height / entries.size
+        val lastSegment = height - segment * (entries.size - 1)
+        for (index in entries.indices) {
+            val entry = entries[index]
+            val entryHeight = if (index == entries.lastIndex) lastSegment else segment - dividerWidth
+            val view = TextView(context, null, R.attr.suggestionWordStyle).apply {
+                text = entry.text
+                isSingleLine = true
+                gravity = Gravity.CENTER
+                ellipsize = TextUtils.TruncateAt.END
+                setTextColor(colors.get(ColorType.SUGGESTED_WORD))
+                colors.setBackground(
+                    this,
+                    if (entry.selected) ColorType.KEY_BACKGROUND else ColorType.STRIP_BACKGROUND
+                )
+                contentDescription = when (entry.kind) {
+                    ZhuyinColumnKind.READING -> if (state.obscureInput) {
+                        context.getString(R.string.zhuyin_alternative_reading)
+                    } else {
+                        entry.text
+                    }
+                    ZhuyinColumnKind.SINGLE_CHARACTERS ->
+                        context.getString(R.string.zhuyin_single_characters)
+                    ZhuyinColumnKind.PUNCTUATION -> entry.text
+                }
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    AudioAndHapticFeedbackManager.getInstance().performHapticAndAudioFeedback(
+                        KeyCode.NOT_SPECIFIED, this, HapticEvent.KEY_PRESS
+                    )
+                    onColumnPick?.invoke(index)
+                }
+            }
+            column.addView(
+                view,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    entryHeight.coerceAtLeast(0)
+                )
+            )
+            if (index < entries.lastIndex) {
+                column.addView(
+                    View(context).apply {
+                        background = ColorDrawable(
+                            ColorUtils.setAlphaComponent(
+                                colors.get(ColorType.KEY_HINT_TEXT), DIVIDER_ALPHA
+                            )
+                        )
+                        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+                    },
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dividerWidth)
+                )
+            }
+        }
+        addView(column, layoutParams(width, height, x, y))
     }
 
     private fun addActionColumn(
