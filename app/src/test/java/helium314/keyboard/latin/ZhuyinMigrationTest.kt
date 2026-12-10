@@ -2,6 +2,7 @@
 package helium314.keyboard.latin
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import androidx.core.content.edit
 import androidx.test.core.app.ApplicationProvider
 import helium314.keyboard.ShadowInputMethodManager2
@@ -58,6 +59,52 @@ class ZhuyinMigrationTest {
     private fun File.writeDatabase(content: String) {
         parentFile?.mkdirs()
         writeText(content)
+    }
+
+    /**
+     * The shape an old install had: the word list and its learned picks in one
+     * database file, at schema version 1. The current store would put learning
+     * in its own file, which no old install has, so it cannot build this fixture.
+     */
+    private fun File.writeLegacyDatabase(word: String) {
+        parentFile?.mkdirs()
+        SQLiteDatabase.openOrCreateDatabase(this, null).use { db ->
+            db.execSQL(
+                """
+                CREATE TABLE user_dictionary (
+                    _id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    zhuyin TEXT NOT NULL,
+                    word TEXT NOT NULL,
+                    created_at INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL,
+                    UNIQUE(zhuyin, word)
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX idx_user_dict_zhuyin ON user_dictionary(zhuyin)")
+            db.execSQL("CREATE INDEX idx_user_dict_word ON user_dictionary(word)")
+            db.execSQL(
+                """
+                CREATE TABLE candidate_learning (
+                    reading TEXT NOT NULL,
+                    word TEXT NOT NULL,
+                    selection_count INTEGER NOT NULL DEFAULT 0,
+                    updated_at INTEGER NOT NULL,
+                    PRIMARY KEY(reading, word)
+                )
+                """.trimIndent()
+            )
+            db.execSQL(
+                "INSERT INTO user_dictionary (zhuyin, word, created_at, updated_at) VALUES (?, ?, 1, 1)",
+                arrayOf<Any>("ㄋㄧˇ", word)
+            )
+            db.execSQL(
+                "INSERT INTO candidate_learning (reading, word, selection_count, updated_at) " +
+                    "VALUES (?, ?, 1, 1)",
+                arrayOf<Any>("ㄋㄧˇ", word)
+            )
+            db.version = 1
+        }
     }
 
     @Test
@@ -145,9 +192,8 @@ class ZhuyinMigrationTest {
         // old database are not visible yet. The database appears once the phone is unlocked.
         ZhuyinMigration.migrate(context)
         assertTrue(prefs.getBoolean(ZhuyinMigration.PREF_MIGRATED, false))
-        SqliteUserDictionaryStore(context, ZhuyinMigration.OLD_DATABASE).use {
-            it.recordSelection("ㄋㄧˇ", "你", 1)
-        }
+        // The old database was created by the old engine, with its learning still in it.
+        oldDatabase.writeLegacyDatabase("你")
         assertTrue(oldDatabase.isFile)
 
         val engine = ZhuyinEngine.get(context)
