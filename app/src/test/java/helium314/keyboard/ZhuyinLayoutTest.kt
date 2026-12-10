@@ -5,6 +5,7 @@ import android.graphics.Paint
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
 import androidx.core.content.edit
+import helium314.keyboard.keyboard.Key
 import helium314.keyboard.keyboard.KeyboardElement
 import helium314.keyboard.keyboard.KeyboardId
 import helium314.keyboard.keyboard.KeyboardLayoutSet
@@ -277,6 +278,9 @@ class ZhuyinLayoutTest {
         assertEquals(".", rows[4].mLabel)
         assertEquals(Constants.CODE_PERIOD, rows[4].mCode)
         assertEquals(Constants.CODE_ENTER, rows[5].mCode)
+        // long-press Enter on the symbol page also commits the raw reading
+        assertEquals("注音", rows[5].mPopupKeys?.first()?.mLabel)
+        assertEquals(KeyCode.SHIFT_ENTER, rows[5].mPopupKeys?.first()?.mCode)
     }
 
     @Test fun bottomRowForShiftedSymbols() {
@@ -286,6 +290,24 @@ class ZhuyinLayoutTest {
         assertEquals("<", row[1].mLabel)
         assertEquals('>', row[4].mCode.toChar())
         assertEquals(KeyCode.NUMPAD, row[2].mCode)
+        assertEquals("注音", row[5].mPopupKeys?.first()?.mLabel)
+        assertEquals(KeyCode.SHIFT_ENTER, row[5].mPopupKeys?.first()?.mCode)
+    }
+
+    @Test fun enterLongPressPopupLooksLikeTheActionKey() {
+        val settings = settingsValues(numberRow = false, numberRowInSymbols = false)
+        val editorInfo = EditorInfo().apply { inputType = InputType.TYPE_CLASS_TEXT }
+        val keyboard = KeyboardLayoutSet.Builder(latinIME, editorInfo, settings)
+            .setSubtype(RichInputMethodSubtype.get(zhuyinSubtype))
+            .setKeyboardGeometry(1080, 800)
+            .build()
+            .getKeyboard(KeyboardElement.ALPHABET)
+        val enter = keyboard.sortedKeys.first { it.code == Constants.CODE_ENTER }
+        assertTrue(enter.hasActionKeyPopups())
+
+        val popupKeyboard = PopupKeysKeyboard.Builder(latinIME, enter, keyboard, false, 0, 0, Paint()).build()
+        val popup = popupKeyboard.sortedKeys.first { it.label == "注音" }
+        assertEquals(Key.BACKGROUND_TYPE_ACTION, popup.backgroundType)
     }
 
     private fun buildAllKeyboards(settings: SettingsValues) {

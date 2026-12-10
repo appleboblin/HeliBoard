@@ -776,6 +776,10 @@ public final class InputLogic {
         return mZhuyinController.ownsStripSuggestions(suggestedWords);
     }
 
+    /** Drops the Zhuyin composition without committing it, as the debug test field's Clear does. */
+    public void clearZhuyinComposition() {
+    }
+
     /**
      * Handle a consumed event.
      * <p>

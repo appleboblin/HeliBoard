@@ -80,6 +80,7 @@ import helium314.keyboard.latin.utils.SubtypeState;
 import helium314.keyboard.latin.utils.SystemSubtypeSync;
 import helium314.keyboard.latin.utils.ToolbarMode;
 import helium314.keyboard.latin.zhuyin.ZhuyinEngine;
+import helium314.keyboard.latin.zhuyin.ZhuyinTestActions;
 import helium314.keyboard.settings.SettingsActivity2;
 import kotlin.Unit;
 
@@ -506,6 +507,7 @@ public class LatinIME extends InputMethodService implements
 
         StatsUtils.onCreate(mSettings.getCurrent(), mRichImm);
 
+        ZhuyinTestActions.INSTANCE.setClearComposition(() -> mInputLogic.clearZhuyinComposition());
         SystemSubtypeSync.INSTANCE.sync();
     }
 
@@ -620,6 +622,7 @@ public class LatinIME extends InputMethodService implements
 
     @Override
     public void onDestroy() {
+        ZhuyinTestActions.INSTANCE.setClearComposition(null);
         mClipboardHistoryManager.onDestroy();
         mDictionaryFacilitator.closeDictionaries();
         mSettings.onDestroy();
