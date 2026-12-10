@@ -55,6 +55,9 @@ class ZhuyinEngine private constructor(
         @Volatile
         private var processInstance: ZhuyinEngine? = null
 
+        /** Test hook: the engine [get] would return, or null, without loading one. */
+        fun loadedEngineForTesting(): ZhuyinEngine? = instanceForTesting ?: processInstance
+
         fun get(context: Context): ZhuyinEngine {
             instanceForTesting?.let { return it }
             processInstance?.let { return it }
