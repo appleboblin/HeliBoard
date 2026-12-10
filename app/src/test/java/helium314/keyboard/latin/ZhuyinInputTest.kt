@@ -30,6 +30,7 @@ import org.robolectric.annotation.Config
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 /**
@@ -296,10 +297,29 @@ class ZhuyinInputTest {
 
         type("q")
         type("ㄋ")
+        // A separator now commits the highlighted candidate, as Enter does.
+        val highlighted = suggestions.getWord(suggestions.selectedIndex)
         type("，")
 
-        assertEquals("qㄋ，", text)
+        assertEquals("q$highlighted，", text)
         assertEquals("", composingText)
+    }
+
+    @Test fun punctuationCommitsTheHighlightedProvisionalCandidate() {
+        startZhuyin()
+
+        type("ㄅ")
+        // ㄅ is only a prefix of longer readings, so its highlighted candidate is
+        // provisional and must still be what a literal commits.
+        val highlighted = suggestions.getWord(suggestions.selectedIndex)
+        assertTrue(highlighted.isNotEmpty())
+        assertNotEquals("ㄅ", highlighted)
+
+        type("，")
+
+        assertEquals("$highlighted，", text)
+        assertEquals("", composingText)
+        assertEquals(highlighted.length + 1, cursor)
     }
 
     @Test fun theLatinWordBeforeAReadingIsNotAutocorrected() {
