@@ -77,6 +77,7 @@ class ZhuyinControllerTest {
         .getResourceSubtypesForLocale("zh-TW".constructLocale())
         .first { it.mainLayoutNameOrQwerty() == "zhuyin" }
 
+    private val store = InMemoryUserDictionaryStore()
     private val latinIME = Robolectric.setupService(LatinIME::class.java)
     private val text get() = ShadowInputMethodService.text
     private val composingText get() = ShadowInputMethodService.composingText
@@ -100,7 +101,7 @@ class ZhuyinControllerTest {
                     "ㄕˋ" to listOf("是", "事")
                 )
             ),
-            InMemoryUserDictionaryStore()
+            store
         )
     }
 
@@ -655,6 +656,90 @@ class ZhuyinControllerTest {
         assertEquals("", composingText)
         assertEquals(2, cursor)
         assertEquals(listOf("嗎"), suggestions.map { it.word })
+    }
+
+    @Test fun turningIncognitoOnMidFieldStopsTheNextPickBeingLearned() {
+        startZhuyin()
+        assertEquals(0, store.learningEntryCount())
+
+        toggleIncognito()
+        assertTrue(Settings.getValues().mIncognitoModeEnabled)
+
+        type("ㄋㄧˇ")
+        pickWord("你")
+
+        assertEquals("你", text)
+        assertEquals(0, store.learningEntryCount())
+    }
+
+    @Test fun turningIncognitoOffMidFieldLetsTheNextPickBeLearned() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ALWAYS_INCOGNITO_MODE, true) }
+        startZhuyin()
+        assertTrue(Settings.getValues().mIncognitoModeEnabled)
+
+        toggleIncognito()
+        assertFalse(Settings.getValues().mIncognitoModeEnabled)
+
+        type("ㄋㄧˇ")
+        pickWord("你")
+
+        assertEquals("你", text)
+        assertEquals(listOf("ㄋㄧˇ" to "你"), store.getLearning().map { it.reading to it.word })
+    }
+
+    @Test fun aPickRightAfterIncognitoTurnsOnStillCommitsTheTappedWord() {
+        repeat(10) { store.recordSelection("ㄋㄧˇ", "擬") }
+        startZhuyin()
+        type("ㄋㄧˇ")
+        // The learned word is ranked first, so the strip's order differs from
+        // the private list the controller reads again at the pick.
+        assertEquals(listOf("擬", "你", "妳"), suggestions.map { it.word })
+        assertEquals(1, store.learningEntryCount())
+
+        toggleIncognito()
+        pickWord("你")
+
+        assertEquals("你", text)
+        assertEquals(1, store.learningEntryCount())
+    }
+
+    @Test fun tappingTheSecondOfTwoEqualCandidatesConsumesItsOwnSpan() {
+        ZhuyinEngine.instanceForTesting = ZhuyinEngine.forTesting(
+            FakeLexicon(
+                readings = mapOf(
+                    // The untoned key lets the engine split ㄓㄜˋ into a syllable.
+                    "ㄓㄜ" to listOf("這", "蔗"),
+                    "ㄓㄜˋ" to listOf("這", "蔗"),
+                    "ㄓㄜˋㄕˋ" to listOf("這"),
+                    "ㄕˋ" to listOf("是", "事")
+                )
+            ),
+            InMemoryUserDictionaryStore()
+        )
+        val inputView = createInputView()
+        startZhuyin()
+
+        type("ㄓㄜˋㄕˋ")
+        // The same word is offered twice: first for the whole reading, then for
+        // ㄓㄜˋ alone, so the two entries differ only in the span they cover.
+        assertEquals(listOf("這", "這", "蔗"), suggestions.map { it.word })
+
+        pick(1)
+
+        // The tap must take its own entry, leaving ㄕˋ to be typed.
+        assertEquals("", text)
+        assertEquals("", composingText)
+        assertEquals("這ㄕˋ", assertNotNull(compositionBox(inputView)).text.toString())
+        assertEquals(listOf("是", "事"), suggestions.map { it.word })
+
+        pickWord("是")
+        assertEquals("這是", text)
+    }
+
+    /** What the toolbar's incognito key does: flips the setting, not the session's flags. */
+    private fun toggleIncognito() {
+        Settings.getInstance().toggleAlwaysIncognitoMode()
+        idle()
     }
 
     @Test fun candidatesHideAToolbarThatAutoShowOpened() {
