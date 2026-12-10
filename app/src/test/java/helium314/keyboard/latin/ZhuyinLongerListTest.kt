@@ -196,7 +196,7 @@ class ZhuyinLongerListTest {
     }
 
     /** Turns the panel's pages until [word] shows, then taps it. */
-    private fun pageToAndClick(inputView: View, word: String) {
+    private fun pageToAndClick(inputView: View, word: String, width: Int = 1080) {
         repeat(30) {
             if (word in panelWords(inputView)) {
                 clickPanelWord(inputView, word)
@@ -208,7 +208,7 @@ class ZhuyinLongerListTest {
             assertTrue(next.isEnabled, "ran out of pages before $word")
             next.performClick()
             idle()
-            layoutPanel(inputView)
+            layoutPanel(inputView, width = width)
         }
         error("$word never appeared in the panel: ${panelWords(inputView)}")
     }
@@ -252,9 +252,12 @@ class ZhuyinLongerListTest {
 
         type(READING)
         openPanel(inputView, strip)
+        // A narrow panel shows fewer cells, so the first page stays inside the
+        // groups before the near matches.
+        layoutPanel(inputView, width = 200)
         assertFalse("無" in panelWords(inputView), "near matches come after the other groups")
 
-        pageToAndClick(inputView, "無")
+        pageToAndClick(inputView, "無", width = 200)
 
         // The pick replaced only the first syllable: ㄇㄣˊ is still composing
         // and nothing has reached the field.
