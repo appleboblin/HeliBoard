@@ -203,7 +203,10 @@ class ZhuyinController(
             settingsValues.mUsePersonalizedDicts && !settingsValues.mIncognitoModeEnabled
         val changed = current.personalized != personalized
         current.personalized = personalized
-        current.learning = personalized
+        // English learns only in fields that ask for suggestions; needsToLookupSuggestions()
+        // covers both the input attributes (passwords, TYPE_TEXT_FLAG_NO_SUGGESTIONS) and the
+        // suggestion settings. Stored words still rank while learning is off.
+        current.learning = personalized && settingsValues.needsToLookupSuggestions()
         return changed
     }
 
