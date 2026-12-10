@@ -150,17 +150,7 @@ class ZhuyinController(
         )
 
         val currentSession = try {
-            val engine = engineProvider()
-            // A settings restore replaces the store object, so a session built
-            // on the old one must be rebuilt rather than keep a closed store.
-            val store = engine.store
-            if (session == null || sessionStore !== store) {
-                session = ZhuyinSession(engine.lexicon, store) { error ->
-                    Log.e(TAG, "Zhuyin store failed", error)
-                }
-                sessionStore = store
-            }
-            session!!
+            sessionFor(engineProvider())
         } catch (error: Throwable) {
             // Keep the old raw-Zhuyin path usable instead of dropping keys.
             Log.e(TAG, "Cannot load the Zhuyin engine", error)
@@ -174,6 +164,23 @@ class ZhuyinController(
     }
 
     /**
+     * The session for [engine]'s current store. A Settings backup or restore
+     * replaces the store object, so a session built on the old one must be
+     * rebuilt rather than keep using a closed store.
+     */
+    private fun sessionFor(engine: ZhuyinEngine): ZhuyinSession {
+        val store = engine.store
+        val existing = session
+        if (existing != null && sessionStore === store) return existing
+        return ZhuyinSession(engine.lexicon, store) { error ->
+            Log.e(TAG, "Zhuyin store failed", error)
+        }.also {
+            session = it
+            sessionStore = store
+        }
+    }
+
+    /**
      * The same field restarted. A configuration change, such as a rotation, keeps the
      * reading; any other restart commits it and carries on with Zhuyin still on.
      */
@@ -181,6 +188,13 @@ class ZhuyinController(
         unlearnCommitOnBackspace = false
         if (configChange || !active) return
         endField()
+        // Returning from Settings can follow a backup or restore that replaced
+        // the store under this controller, so pick the new one up.
+        try {
+            sessionFor(engineProvider())
+        } catch (error: Throwable) {
+            Log.e(TAG, "Cannot reload the Zhuyin engine", error)
+        }
     }
 
     /** The user left the field, or the subtype changed. */

@@ -138,6 +138,10 @@ class ZhuyinBackupTest {
     fun aRestoreReplacesTheWordListAndTheKeyboardOffersTheRestoredWords() {
         val engine = ZhuyinEngine.get(context)
         engine.store!!.addEntry("ㄋㄧˇ", RESTORED_WORD)
+        val field = InMemoryZhuyinField()
+        val strip = RecordingStrip()
+        val controller = ZhuyinController({ engine }, field, strip)
+        controller.onFieldStarted(true, Settings.getValues())
         val backup = backupZip()
 
         val entry = engine.store!!.allEntries().single { it.word == RESTORED_WORD }
@@ -152,10 +156,8 @@ class ZhuyinBackupTest {
             "the reopened store should see the restored word"
         )
 
-        val field = InMemoryZhuyinField()
-        val strip = RecordingStrip()
-        val controller = ZhuyinController({ engine }, field, strip)
-        controller.onFieldStarted(true, Settings.getValues())
+        // Returning to the field picks up the store the restore opened.
+        controller.onFieldRestarted(false)
         "ㄋㄧˇ".forEach { symbol ->
             controller.handleCodeInput(Event.createEventForCodePointFromUnknownSource(symbol.code))
         }
