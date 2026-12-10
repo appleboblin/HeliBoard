@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package helium314.keyboard.latin.zhuyin
+
+/**
+ * A [ZhuyinField] for controller-only tests: commits go into a string at a cursor,
+ * and finishing text that isn't Zhuyin's only counts, since the fixture has none.
+ */
+class InMemoryZhuyinField : ZhuyinField {
+    var text = ""
+        private set
+    var cursor = 0
+        private set
+    var otherComposingEnded = 0
+        private set
+
+    fun setText(value: String) {
+        text = value
+        cursor = value.length
+    }
+
+    fun moveCursorBy(steps: Int) {
+        cursor = (cursor + steps).coerceIn(0, text.length)
+    }
+
+    override fun endOtherComposing() {
+        otherComposingEnded++
+    }
+
+    override fun commit(text: String) {
+        this.text = this.text.substring(0, cursor) + text + this.text.substring(cursor)
+        cursor += text.length
+    }
+}
