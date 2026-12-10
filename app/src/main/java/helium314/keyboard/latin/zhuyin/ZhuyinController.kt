@@ -203,8 +203,20 @@ class ZhuyinController(
             settingsValues.mUsePersonalizedDicts && !settingsValues.mIncognitoModeEnabled
         val changed = current.personalized != personalized
         current.personalized = personalized
-        current.learning = personalized
+        current.learning = personalized && fieldWantsSuggestions(settingsValues)
         return changed
+    }
+
+    /**
+     * Whether this field asks for suggestions: its input attributes allow them, or the
+     * "Always show suggestions" setting overrides a field that asks for none. This is the
+     * field half of English's [SettingsValues.needsToLookupSuggestions]; its suggestion and
+     * autocorrect settings do not apply, because Zhuyin shows its candidates whatever they
+     * say. Stored words still rank while learning is off.
+     */
+    private fun fieldWantsSuggestions(settingsValues: SettingsValues): Boolean {
+        val attributes = settingsValues.mInputAttributes
+        return attributes.mShouldShowSuggestions || settingsValues.mOverrideShowingSuggestions
     }
 
     /**

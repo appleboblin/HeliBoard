@@ -124,15 +124,16 @@ class ZhuyinControllerTest {
     private fun compositionBox(inputView: View): TextView? =
         inputView.findViewWithTag(COMPOSITION_BOX_TAG)
 
-    private fun startZhuyin() {
+    private fun startZhuyin(inputType: Int = InputType.TYPE_CLASS_TEXT) {
         ShadowInputMethodService.reset()
-        startInput()
+        startInput(inputType)
         latinIME.switchToSubtype(zhuyinSubtype)
         idle()
     }
 
-    private fun startInput() {
-        val editorInfo = EditorInfo().apply { inputType = InputType.TYPE_CLASS_TEXT }
+    private fun startInput(inputType: Int = InputType.TYPE_CLASS_TEXT) {
+        ShadowInputMethodService.currentInputType = inputType
+        val editorInfo = EditorInfo().apply { this.inputType = inputType }
         latinIME.mHandler.onStartInput(editorInfo, false)
         latinIME.mHandler.onStartInputView(editorInfo, false)
         idle()
@@ -679,6 +680,56 @@ class ZhuyinControllerTest {
 
         toggleIncognito()
         assertFalse(Settings.getValues().mIncognitoModeEnabled)
+
+        type("ㄋㄧˇ")
+        pickWord("你")
+
+        assertEquals("你", text)
+        assertEquals(listOf("ㄋㄧˇ" to "你"), store.getLearning().map { it.reading to it.word })
+    }
+
+    @Test fun aNoSuggestionsFieldDoesNotLearnButStillRanksStoredWords() {
+        repeat(10) { store.recordSelection("ㄋㄧˇ", "擬") }
+        startZhuyin(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
+
+        type("ㄋㄧˇ")
+        // Stored words still rank while learning is off, as if the field were private.
+        assertEquals(listOf("擬", "你", "妳"), suggestions.map { it.word })
+        assertEquals(1, store.learningEntryCount())
+
+        pickWord("你")
+
+        assertEquals("你", text)
+        assertEquals(1, store.learningEntryCount())
+        assertEquals(listOf("ㄋㄧˇ" to "擬"), store.getLearning().map { it.reading to it.word })
+    }
+
+    @Test fun aNormalFieldStillLearnsWhenEnglishSuggestionsAndAutocorrectAreOff() {
+        // The user turned English suggestions and autocorrect off, so English looks
+        // nothing up here. Zhuyin still shows its candidates, so the field must learn.
+        latinIME.prefs().edit {
+            putBoolean(Settings.PREF_SHOW_SUGGESTIONS, false)
+            putBoolean(Settings.PREF_AUTO_CORRECTION, false)
+        }
+        startZhuyin()
+        assertFalse(Settings.getValues().needsToLookupSuggestions())
+
+        type("ㄋㄧˇ")
+        assertEquals(listOf("你", "妳", "擬"), suggestions.map { it.word })
+
+        pickWord("你")
+
+        assertEquals("你", text)
+        assertEquals(1, store.learningEntryCount())
+        assertEquals(listOf("ㄋㄧˇ" to "你"), store.getLearning().map { it.reading to it.word })
+    }
+
+    @Test fun aNoSuggestionsFieldLearnsWhenAlwaysShowSuggestionsIsOn() {
+        // The user asked for suggestions everywhere, so this field wants them even though
+        // it says no. Learning follows the field half, as English does.
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ALWAYS_SHOW_SUGGESTIONS, true) }
+        startZhuyin(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
+        assertFalse(Settings.getValues().mInputAttributes.mShouldShowSuggestions)
 
         type("ㄋㄧˇ")
         pickWord("你")
