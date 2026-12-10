@@ -224,7 +224,11 @@ class ZhuyinLifecycleTest {
         assertTrue(box.isVisible)
         assertEquals("ㄋㄧˇ", box.text.toString())
         assertEquals("", text)
-        assertEquals(listOf("你", "妳", "擬"), stripWords(newInputView))
+        // The open reading always shows the arrow, which takes room from the row.
+        val shown = stripWords(newInputView)
+        assertEquals(listOf("你", "妳", "擬").take(shown.size), shown)
+        assertTrue(shown.isNotEmpty())
+        assertNotNull(newInputView.findViewById<View>(R.id.zhuyin_more_key))
         val strip = newInputView.findViewById<SuggestionStripView>(R.id.suggestion_strip_view)
         assertFalse(strip.findViewById<View>(R.id.toolbar_container).isVisible)
         assertTrue(strip.findViewById<View>(R.id.suggestions_strip).isVisible)

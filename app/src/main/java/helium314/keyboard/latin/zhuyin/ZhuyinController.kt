@@ -757,7 +757,9 @@ class ZhuyinController(
             visibleNextWords(current)
         }
         if (entries.isEmpty()) return false
-        if (panelStartIndex(composing, entries.size) >= entries.size) return false
+        // A reading always has the arrow, so it opens the panel even when the
+        // strip holds every candidate: the left column still fixes the reading.
+        if (!composing && panelStartIndex(composing, entries.size) >= entries.size) return false
         openPanel()
         return true
     }
@@ -1065,6 +1067,7 @@ class ZhuyinController(
         // panel's too, so the arrow must show even when the whole window fits
         // in the row.
         val windowEnd = if (composing) candidateWindowStart + entries.size else entries.size
+        stripView?.setZhuyinComposing(composing)
         stripView?.setZhuyinHasMoreCandidates(windowEnd < allEntries.size)
 
         if (entries.isEmpty()) {

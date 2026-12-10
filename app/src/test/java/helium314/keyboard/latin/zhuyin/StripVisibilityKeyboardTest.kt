@@ -183,7 +183,11 @@ class StripVisibilityKeyboardTest {
         val inputView = createInputView()
         startZhuyin(FIELD_TEXT)
         type(READING)
-        assertEquals(CANDIDATES, stripWords(inputView))
+        // The open reading always shows the arrow, which takes room from the row.
+        val row = stripWords(inputView)
+        assertEquals(CANDIDATES.take(row.size), row)
+        assertTrue(row.isNotEmpty())
+        assertNotNull(inputView.findViewById<View>(R.id.zhuyin_more_key))
 
         ShadowLog.clear()
         toggleEmoji()

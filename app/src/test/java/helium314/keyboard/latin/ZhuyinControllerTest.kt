@@ -1343,9 +1343,10 @@ class ZhuyinControllerTest {
 
         type("ㄋㄧˇ")
 
-        // All six fit, most likely on the left, and there is no arrow.
+        // All six fit, most likely on the left. The arrow stays while a
+        // reading is open, because the panel's column fixes a mistyped syllable.
         assertEquals(listOf("你", "妳", "擬", "旎", "薿", "伱"), stripWords(strip))
-        assertNull(strip.findViewById<View>(R.id.zhuyin_more_key))
+        assertNotNull(strip.findViewById<View>(R.id.zhuyin_more_key))
     }
 
     @GraphicsMode(GraphicsMode.Mode.NATIVE)

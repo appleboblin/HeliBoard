@@ -223,12 +223,24 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     /** Whether Zhuyin has candidates after the entries this strip was given. */
     private var zhuyinHasMoreCandidates = false
 
+    /** Whether a Zhuyin reading is open, which always offers the panel's arrow. */
+    private var zhuyinComposing = false
+
     /**
      * Tells the strip that the panel continues after its entries, so the next
      * layout shows the arrow even when the whole list it was given fits in the row.
      */
     fun setZhuyinHasMoreCandidates(more: Boolean) {
         zhuyinHasMoreCandidates = more
+    }
+
+    /**
+     * Tells the strip that a reading is open. Its arrow always shows then, even
+     * when every candidate fits, because the panel's column fixes a mistyped
+     * syllable and the strip alone cannot open it.
+     */
+    fun setZhuyinComposing(composing: Boolean) {
+        zhuyinComposing = composing
     }
 
     /** Points the arrow up while the panel is open, and down again when it closes. */
@@ -348,7 +360,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         suggestedWords = suggestions
         startIndexOfMoreSuggestions = layoutHelper.layoutAndReturnStartIndexOfMoreSuggestions(
             context, suggestedWords, suggestionsStrip, this, zhuyinList,
-            zhuyinList && (zhuyinPanelOpen || zhuyinHasMoreCandidates)
+            zhuyinList && (zhuyinPanelOpen || zhuyinComposing || zhuyinHasMoreCandidates)
         )
         isExternalSuggestionVisible = false
         updateKeys()
