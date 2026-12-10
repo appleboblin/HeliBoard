@@ -48,6 +48,7 @@ import helium314.keyboard.latin.RichInputConnection;
 import helium314.keyboard.latin.SingleDictionaryFacilitator;
 import helium314.keyboard.latin.WordComposer;
 import helium314.keyboard.latin.zhuyin.ZhuyinController;
+import helium314.keyboard.latin.zhuyin.ZhuyinField;
 import helium314.keyboard.latin.common.Constants;
 import helium314.keyboard.latin.common.InputPointers;
 import helium314.keyboard.latin.common.StringUtils;
@@ -149,10 +150,35 @@ public final class InputLogic {
         mSuggestionStripViewAccessor = suggestionStripViewAccessor;
         mWordComposer = new WordComposer();
         mConnection = new RichInputConnection(latinIME);
-        mZhuyinController = new ZhuyinController(latinIME, mConnection, suggestionStripViewAccessor);
+        mZhuyinController = new ZhuyinController(latinIME, new ZhuyinFieldAdapter(), suggestionStripViewAccessor);
         mInputLogicHandler = new InputLogicHandler(mLatinIME.mHandler, this);
         mSuggest = new Suggest(dictionaryFacilitator);
         mDictionaryFacilitator = dictionaryFacilitator;
+    }
+
+    /**
+     * Applies the Zhuyin controller's field edits through this InputLogic, so a
+     * Latin word the controller interrupts is ended here instead of staying in
+     * the word tracker.
+     */
+    private final class ZhuyinFieldAdapter implements ZhuyinField {
+        @Override
+        public void endOtherComposing() {
+            if (mWordComposer.isComposingWord()) {
+                // Finish as typed: no autocorrect, no picked suggestion, no learning.
+                mConnection.finishComposingText();
+                resetComposingState(true);
+            } else {
+                mConnection.finishComposingText();
+            }
+        }
+
+        @Override
+        public void commit(final String text) {
+            mConnection.beginBatchEdit();
+            mConnection.commitText(text, 1);
+            mConnection.endBatchEdit();
+        }
     }
 
     /**
