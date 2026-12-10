@@ -12,6 +12,7 @@ import helium314.keyboard.latin.R
 import helium314.keyboard.latin.common.Constants
 import helium314.keyboard.latin.common.StringUtils
 import helium314.keyboard.latin.dictionary.Dictionary
+import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.settings.SettingsValues
 import helium314.keyboard.latin.suggestions.SuggestedWordInfo
 import helium314.keyboard.latin.suggestions.SuggestedWords
@@ -131,9 +132,7 @@ class ZhuyinController(
             return
         }
 
-        currentSession.personalized =
-            settingsValues.mUsePersonalizedDicts && !settingsValues.mIncognitoModeEnabled
-        currentSession.learning = currentSession.personalized
+        updatePrivacyFlags(settingsValues)
         currentSession.reset()
         showStrip(SuggestedWords.emptyInstance)
     }
@@ -177,6 +176,18 @@ class ZhuyinController(
     }
 
     /**
+     * Sets the session's personalized and learning flags from HeliBoard's
+     * settings. The field start applies them here, and each key and pick reads
+     * them again, so the toolbar's incognito key takes effect mid-field.
+     */
+    private fun updatePrivacyFlags(settingsValues: SettingsValues) {
+        val current = session ?: return
+        current.personalized =
+            settingsValues.mUsePersonalizedDicts && !settingsValues.mIncognitoModeEnabled
+        current.learning = current.personalized
+    }
+
+    /**
      * Handles one key event. Returns true when the controller consumed it;
      * false lets InputLogic's usual path run. Before returning false with a
      * live composition, the composition is finished so a literal key replaces
@@ -184,6 +195,9 @@ class ZhuyinController(
      */
     fun handleCodeInput(event: Event): Boolean {
         if (!active) return false
+        // The toolbar can turn incognito on or off mid-field; follow the
+        // setting again so this key already uses it.
+        updatePrivacyFlags(Settings.getValues())
         val current = session ?: return false
 
         if (event.isFunctionalKeyEvent) {
@@ -285,6 +299,9 @@ class ZhuyinController(
 
     fun pickSuggestion(suggestionInfo: SuggestedWordInfo) {
         if (!active) return
+        // A pick can be the moment a toolbar change takes effect, and the
+        // engine stores whether this pick may be learned with the pick.
+        updatePrivacyFlags(Settings.getValues())
         val current = session ?: return
         val index = stripSuggestions.indexOf(suggestionInfo)
         if (index < 0) return
