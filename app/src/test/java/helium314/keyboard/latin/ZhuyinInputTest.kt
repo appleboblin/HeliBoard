@@ -15,6 +15,7 @@ import helium314.keyboard.latin.zhuyin.ZhuyinEngine
 import helium314.keyboard.latin.common.Constants
 import helium314.keyboard.latin.common.LocaleUtils.constructLocale
 import helium314.keyboard.latin.dictionary.Dictionary
+import helium314.keyboard.latin.inputlogic.InputLogic
 import helium314.keyboard.latin.suggestions.SuggestedWordInfo
 import helium314.keyboard.latin.utils.SubtypeSettings
 import helium314.keyboard.latin.utils.mainLayoutNameOrQwerty
@@ -55,6 +56,8 @@ class ZhuyinInputTest {
     private val composingText get() = ShadowInputMethodService.composingText
     private val cursor get() = ShadowInputMethodService.cursor
     private val suggestions get() = latinIME.mInputLogic.mSuggestedWords
+    private val composerReader = InputLogic::class.java.getDeclaredField("mWordComposer").apply { isAccessible = true }
+    private val composer get() = composerReader.get(latinIME.mInputLogic) as WordComposer
 
     @Before fun useTheRealEngine() {
         ZhuyinEngine.instanceForTesting = null
@@ -68,16 +71,20 @@ class ZhuyinInputTest {
 
     private fun idle() = shadowOf(Looper.getMainLooper()).idle()
 
-    private fun startZhuyin() {
+    private fun startZhuyin(inputType: Int = InputType.TYPE_CLASS_TEXT) {
         ShadowInputMethodService.reset()
-        startInput()
+        startInput(inputType = inputType)
         latinIME.switchToSubtype(zhuyinSubtype)
         idle()
     }
 
-    private fun startInput(initialSelection: Int = 0) {
+    private fun startInput(
+        initialSelection: Int = 0,
+        inputType: Int = InputType.TYPE_CLASS_TEXT
+    ) {
+        ShadowInputMethodService.currentInputType = inputType
         val editorInfo = EditorInfo().apply {
-            inputType = InputType.TYPE_CLASS_TEXT
+            this.inputType = inputType
             initialSelStart = initialSelection
             initialSelEnd = initialSelection
         }
@@ -269,6 +276,63 @@ class ZhuyinInputTest {
         assertEquals("she你", text)
         assertEquals("", composingText)
         assertEquals(4, cursor)
+    }
+
+    @Test fun aLatinWordBeforeAReadingIsNotTypedAgain() {
+        startZhuyin()
+
+        type("he")
+        assertEquals("he", composingText)
+
+        type("ㄋ")
+        codePoint(Constants.CODE_ENTER)
+        type("l")
+
+        assertEquals("he哪l", text)
+    }
+
+    @Test fun aSeparatorAfterAReadingCommitsTheLatinWordOnce() {
+        startZhuyin()
+
+        type("q")
+        type("ㄋ")
+        type("，")
+
+        assertEquals("qㄋ，", text)
+        assertEquals("", composingText)
+    }
+
+    @Test fun theLatinWordBeforeAReadingIsNotAutocorrected() {
+        startZhuyin(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT)
+
+        type("teh")
+        type("ㄋ")
+        codePoint(Constants.CODE_ENTER)
+
+        assertEquals("teh哪", text)
+        assertEquals("", composingText)
+
+        // A separator applies a pending autocorrection to any Latin word still in
+        // the tracker. The stale "teh" must be gone, so "the" never appears.
+        composer.setAutoCorrection(
+            SuggestedWordInfo("the", "", 0, 0, Dictionary.PhonyDictionary("null"), 0, 0)
+        )
+        codePoint(Constants.CODE_SPACE)
+        assertEquals("teh哪 ", text)
+    }
+
+    @Test fun backspaceAfterTheLatinWordAndReadingDeletesOnlyTheLastLetter() {
+        startZhuyin()
+
+        type("he")
+        type("ㄋ")
+        codePoint(Constants.CODE_ENTER)
+        type("l")
+        delete()
+
+        assertEquals("he哪", text)
+        assertEquals("", composingText)
+        assertEquals(3, cursor)
     }
 
     @Test fun englishStillWorks() {
