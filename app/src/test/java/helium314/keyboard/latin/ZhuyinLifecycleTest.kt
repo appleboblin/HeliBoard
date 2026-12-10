@@ -130,8 +130,10 @@ class ZhuyinLifecycleTest {
         idle()
     }
 
-    private fun startInput(restarting: Boolean = false) {
-        val inputType = InputType.TYPE_CLASS_TEXT
+    private fun startInput(
+        restarting: Boolean = false,
+        inputType: Int = InputType.TYPE_CLASS_TEXT
+    ) {
         ShadowInputMethodService.currentInputType = inputType
         val editorInfo = EditorInfo().apply { this.inputType = inputType }
         latinIME.mHandler.onStartInput(editorInfo, restarting)
@@ -143,7 +145,9 @@ class ZhuyinLifecycleTest {
         RuntimeEnvironment.setQualifiers("+land")
         val configuration = Configuration(latinIME.resources.configuration)
         latinIME.onConfigurationChanged(configuration)
-        startInput(restarting = true)
+        // The app recreates its activity, so Android starts input in what it reports
+        // as a new field: restarting is false and no finish-input comes first.
+        startInput(restarting = false)
     }
 
     private fun type(reading: String) {
@@ -215,6 +219,25 @@ class ZhuyinLifecycleTest {
         assertEquals(listOf("你", "妳", "擬"), stripWords(newInputView))
 
         codePoint(Constants.CODE_ENTER)
+
+        assertEquals("你", text)
+        assertEquals("", composingText)
+        assertEquals(1, cursor)
+    }
+
+    @Test fun aRestartWithANewInputTypeCommitsTheReading() {
+        createInputView()
+        startZhuyin()
+        type("ㄋㄧˇ")
+        assertEquals("", text)
+
+        // The device never sends finish-input before restarting input in the same
+        // view. A changed input type makes LatinIME treat it as a different field,
+        // so the open reading must be committed instead of dropped with the session.
+        startInput(
+            restarting = true,
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+        )
 
         assertEquals("你", text)
         assertEquals("", composingText)
