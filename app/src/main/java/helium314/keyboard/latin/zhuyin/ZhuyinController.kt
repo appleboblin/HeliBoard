@@ -821,27 +821,15 @@ class ZhuyinController(
             return
         }
         val start = panelStartIndex(composing, entries.size)
-        val pageStart = if (start >= entries.size) {
-            if (composing) {
-                if (column.isNotEmpty()) {
-                    // The strip now holds every candidate (after an alternative
-                    // or 單字), but the column still needs the panel. Show the
-                    // list from its start rather than an empty grid.
-                    0
-                } else {
-                    // Before the rebuilt strip has a width it lays everything out; wait
-                    // for its next layout instead of closing on that apparent list end.
-                    if ((stripView?.width ?: 0) > 0) closePanel()
-                    return
-                }
-            } else {
-                // The strip holds every next word. The panel still opens on its
-                // column; the grid has nothing left to continue.
-                start
-            }
-        } else {
-            start
+        if (start >= entries.size && composing && column.isEmpty()) {
+            // Before the rebuilt strip has a width it lays everything out; wait
+            // for its next layout instead of closing on that apparent list end.
+            if ((stripView?.width ?: 0) > 0) closePanel()
+            return
         }
+        // When the strip holds every entry, the panel still opens on its
+        // column; the grid has nothing left to continue.
+        val pageStart = start
         val keyboard = (currentInputView?.findViewById<View>(R.id.keyboard_view)
             as? MainKeyboardView)?.keyboard
         val keyRows = keyboard?.sortedKeys?.map { it.y }?.distinct()?.size ?: 0

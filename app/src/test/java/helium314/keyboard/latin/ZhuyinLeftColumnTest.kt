@@ -281,6 +281,59 @@ class ZhuyinLeftColumnTest {
         assertNotNull(strip.findViewById<View>(R.id.zhuyin_more_key))
     }
 
+    @Test fun theGridStaysEmptyWhenEveryCandidateFitsInTheStrip() {
+        val inputView = createInputView()
+        val strip = stripOf(inputView)
+        // Wide enough for every candidate of the short reading.
+        layoutStrip(strip, width = 2000)
+        startZhuyin()
+
+        type("ㄨㄛˇ")
+        assertEquals(listOf("我", "窩", "我們"), stripWords(strip))
+
+        openPanel(inputView, strip)
+
+        // The strip already shows every candidate, so the grid shows none of
+        // them again. The left column still opens on the reading.
+        assertTrue(assertNotNull(panelOf(inputView)).isVisible)
+        assertEquals(emptyList(), panelWords(inputView))
+        assertEquals(
+            listOf("ㄨㄛˇ", "ㄨㄧˇ", "ㄨㄟˇ", "ㄨ", "ㄨㄛˋ", "單字"),
+            columnWords(inputView)
+        )
+
+        // A reading with one candidate also fits whole, so the grid stays empty.
+        clickColumn(inputView, "ㄨㄧˇ")
+        assertEquals(listOf("衣"), stripWords(strip))
+        assertTrue(assertNotNull(panelOf(inputView)).isVisible)
+        assertEquals(emptyList(), panelWords(inputView))
+    }
+
+    @Test fun pickingALongerReadingInTheColumnContinuesTheGridAfterTheStrip() {
+        val longer = listOf("尾", "委", "偉", "偽", "緯", "葦")
+        ZhuyinEngine.instanceForTesting = ZhuyinEngine.forTesting(
+            FakeLexicon(readings = readings + ("ㄨㄟˇ" to longer)),
+            store
+        )
+        val inputView = createInputView()
+        val strip = stripOf(inputView)
+        // Narrow enough that the short reading fits whole and the longer one
+        // does not.
+        layoutStrip(strip, width = 240)
+        startZhuyin()
+
+        type("ㄨㄛˇ")
+        openPanel(inputView, strip)
+        assertEquals(emptyList(), panelWords(inputView))
+
+        clickColumn(inputView, "ㄨㄟˇ")
+
+        // The new reading is longer than the strip, so the grid continues it.
+        val shown = stripWords(strip)
+        assertTrue(shown.isNotEmpty() && shown.size < longer.size, "$shown of $longer")
+        assertEquals(longer.drop(shown.size), panelWords(inputView))
+    }
+
     @Test fun theColumnListsTheFirstSyllableItsAlternativesAndSingleCharacters() {
         val inputView = createInputView()
         val strip = stripOf(inputView)
