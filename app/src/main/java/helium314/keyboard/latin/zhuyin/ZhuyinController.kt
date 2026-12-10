@@ -10,7 +10,6 @@ import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
 import helium314.keyboard.latin.InputStyle
 import helium314.keyboard.latin.LatinIME
 import helium314.keyboard.latin.R
-import helium314.keyboard.latin.RichInputConnection
 import helium314.keyboard.latin.RichInputMethodManager
 import helium314.keyboard.latin.common.Constants
 import helium314.keyboard.latin.common.StringUtils
@@ -30,14 +29,14 @@ import io.github.appleboblin.zhuyin.ZhuyinSession
  * every other subtype keeps the normal English path.
  *
  * From step 2 the field never holds composing text. Every [SessionEdit] is
- * applied by committing its `commit` with `commitText` at the field's cursor;
- * `composing` goes to the composition box above the strip. A partial pick keeps the
- * converted text in the composition box, and the pick that leaves no reading
- * commits the whole composition at once.
+ * applied through [ZhuyinField]: its `commit` reaches the field at the cursor,
+ * and `composing` goes to the composition box above the strip. A partial pick
+ * keeps the converted text in the composition box, and the pick that leaves no
+ * reading commits the whole composition at once.
  */
 class ZhuyinController(
     private val latinIME: LatinIME,
-    private val connection: RichInputConnection,
+    private val field: ZhuyinField,
     private val stripAccessor: SuggestionStripViewAccessor
 ) {
     private companion object {
@@ -263,14 +262,12 @@ class ZhuyinController(
     private fun applyEdit(edit: SessionEdit) {
         if (!readingStarted) {
             // No reading is in the box yet, so any composing span in the field belongs to
-            // something else (for example resumed suggestions). Finishing it keeps its text
+            // something else (for example resumed suggestions). Ending it keeps its text
             // in the field: the commit below must not replace it.
-            connection.finishComposingText()
+            field.endOtherComposing()
         }
         if (edit.commit.isNotEmpty()) {
-            connection.beginBatchEdit()
-            connection.commitText(edit.commit, 1)
-            connection.endBatchEdit()
+            field.commit(edit.commit)
         }
         readingStarted = edit.composing.isNotEmpty()
         showComposition(edit)
