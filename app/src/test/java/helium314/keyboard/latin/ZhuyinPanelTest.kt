@@ -65,7 +65,8 @@ class ZhuyinPanelTest {
     }
 
     private class FakeLexicon(
-        private val readings: Map<String, List<String>>
+        private val readings: Map<String, List<String>>,
+        private val next: Map<String, List<String>> = emptyMap()
     ) : ZhuyinLexicon {
         override fun candidates(reading: String): List<String>? = readings[reading]
 
@@ -73,7 +74,7 @@ class ZhuyinPanelTest {
 
         override fun isLegalBaseSyllable(syllable: String): Boolean = false
 
-        override fun nextWords(previous: String): List<String> = emptyList()
+        override fun nextWords(previous: String): List<String> = next[previous].orEmpty()
     }
 
     private val sixCandidates = listOf("你", "妳", "擬", "旎", "薿", "伱")
@@ -206,6 +207,12 @@ class ZhuyinPanelTest {
         idle()
     }
 
+    private fun pickFromStrip(word: String) {
+        val index = (0 until suggestions.size).first { suggestions.getWord(it) == word }
+        latinIME.pickSuggestionManually(suggestions.getInfo(index))
+        idle()
+    }
+
     private fun panelButton(inputView: View, description: String): View? {
         val panel = panelOf(inputView) as? ViewGroup ?: return null
         fun find(view: View): View? {
@@ -305,6 +312,157 @@ class ZhuyinPanelTest {
 
         assertEquals("薿", text)
         assertEquals("", composingText)
+        assertFalse(assertNotNull(panelOf(inputView)).isVisible)
+        assertTrue(inputView.findViewById<View>(R.id.keyboard_view).isVisible)
+    }
+
+    @Test fun theArrowOpensTheNextWordPanelAfterTheStripEnds() {
+        val nextWords = listOf("好", "是", "的", "嗎", "呢", "吧", "啊", "喔")
+        ZhuyinEngine.instanceForTesting = ZhuyinEngine.forTesting(
+            FakeLexicon(
+                readings = mapOf("ㄋㄧˇ" to listOf("你")),
+                next = mapOf("你" to nextWords)
+            ),
+            InMemoryUserDictionaryStore()
+        )
+        val inputView = createInputView()
+        val strip = stripOf(inputView)
+        layoutStrip(strip)
+        startZhuyin()
+
+        type("ㄋㄧˇ")
+        pickFromStrip("你")
+        val shown = stripWords(strip)
+        assertTrue(shown.isNotEmpty())
+        assertTrue(shown.size < nextWords.size, "some next words must not fit the strip")
+
+        openPanel(inputView, strip)
+
+        val panel = assertNotNull(panelOf(inputView))
+        assertTrue(panel.isVisible)
+        assertEquals(nextWords.drop(shown.size), panelWords(inputView))
+        // The panel continues the strip instead of repeating it.
+        assertEquals(nextWords.size, (shown + panelWords(inputView)).toSet().size)
+    }
+
+    @Test fun tappingNextWordsInThePanelChainsASentence() {
+        val firstWords = listOf("天", "地", "玄", "黃", "宇", "宙", "洪", "荒")
+        val secondWords = listOf("日", "月", "盈", "昃", "辰", "宿", "列", "張")
+        ZhuyinEngine.instanceForTesting = ZhuyinEngine.forTesting(
+            FakeLexicon(
+                readings = mapOf("ㄧ" to listOf("一")),
+                next = mapOf("一" to firstWords) +
+                    firstWords.associateWith { secondWords } +
+                    secondWords.associateWith { listOf("人") }
+            ),
+            InMemoryUserDictionaryStore()
+        )
+        val inputView = createInputView()
+        val strip = stripOf(inputView)
+        layoutStrip(strip)
+        startZhuyin()
+
+        type("ㄧ")
+        pickFromStrip("一")
+        openPanel(inputView, strip)
+
+        val second = panelWords(inputView).first()
+        clickPanelWord(inputView, second)
+        assertEquals("一$second", text)
+        assertTrue(assertNotNull(panelOf(inputView)).isVisible)
+
+        val third = panelWords(inputView).first()
+        clickPanelWord(inputView, third)
+
+        // Three words were written without the keys, each one picked from the
+        // panel's next words.
+        assertEquals("一$second$third", text)
+        assertEquals("", composingText)
+    }
+
+    @Test fun aFullPickSwitchesTheOpenPanelToTheNextWords() {
+        val nextWords = listOf("天", "地", "玄", "黃", "宇", "宙", "洪", "荒")
+        ZhuyinEngine.instanceForTesting = ZhuyinEngine.forTesting(
+            FakeLexicon(
+                readings = mapOf("ㄋㄧˇ" to sixCandidates),
+                next = mapOf("薿" to nextWords)
+            ),
+            InMemoryUserDictionaryStore()
+        )
+        val inputView = createInputView()
+        val strip = stripOf(inputView)
+        layoutStrip(strip)
+        startZhuyin()
+
+        type("ㄋㄧˇ")
+        openPanel(inputView, strip)
+        clickPanelWord(inputView, "薿")
+
+        // The pick committed everything, so the panel stays open on what can
+        // follow that word instead of closing and bringing the keys back.
+        assertEquals("薿", text)
+        assertTrue(assertNotNull(panelOf(inputView)).isVisible)
+        assertEquals(nextWords.drop(stripWords(strip).size), panelWords(inputView))
+        assertFalse(inputView.findViewById<View>(R.id.keyboard_view).isVisible)
+    }
+
+    @Test fun backspaceInTheNextWordPanelDeletesOneCharacterFromTheField() {
+        val nextWords = listOf("天", "地", "玄", "黃", "宇", "宙", "洪", "荒")
+        ZhuyinEngine.instanceForTesting = ZhuyinEngine.forTesting(
+            FakeLexicon(
+                readings = mapOf("ㄨㄛˇㄇㄣˊ" to listOf("我們")),
+                next = mapOf("我們" to nextWords)
+            ),
+            InMemoryUserDictionaryStore()
+        )
+        val inputView = createInputView()
+        val strip = stripOf(inputView)
+        layoutStrip(strip)
+        startZhuyin()
+
+        type("ㄨㄛˇㄇㄣˊ")
+        pickFromStrip("我們")
+        openPanel(inputView, strip)
+        assertTrue(assertNotNull(panelOf(inputView)).isVisible)
+
+        val backspace = assertNotNull(
+            panelButton(inputView, latinIME.getString(R.string.spoken_description_delete))
+        )
+        backspace.performClick()
+        idle()
+
+        assertEquals("我", text)
+        assertEquals("", composingText)
+        assertFalse(assertNotNull(panelOf(inputView)).isVisible)
+        assertTrue(inputView.findViewById<View>(R.id.keyboard_view).isVisible)
+    }
+
+    @Test fun enterInTheNextWordPanelDoesTheFieldsActionAndClosesIt() {
+        val nextWords = listOf("好", "是", "的", "嗎", "呢", "吧", "啊", "喔")
+        ZhuyinEngine.instanceForTesting = ZhuyinEngine.forTesting(
+            FakeLexicon(
+                readings = mapOf("ㄋㄧˇ" to listOf("你")),
+                next = mapOf("你" to nextWords)
+            ),
+            InMemoryUserDictionaryStore()
+        )
+        val inputView = createInputView()
+        val strip = stripOf(inputView)
+        layoutStrip(strip)
+        startZhuyin(imeOptions = EditorInfo.IME_ACTION_SEARCH)
+
+        type("ㄋㄧˇ")
+        pickFromStrip("你")
+        openPanel(inputView, strip)
+
+        val enter = assertNotNull(
+            panelButton(inputView, latinIME.getString(R.string.label_search_key)),
+            panelDescriptions(inputView).toString()
+        )
+        enter.performClick()
+        idle()
+
+        assertEquals(EditorInfo.IME_ACTION_SEARCH, ShadowInputMethodService.lastEditorAction)
         assertFalse(assertNotNull(panelOf(inputView)).isVisible)
         assertTrue(inputView.findViewById<View>(R.id.keyboard_view).isVisible)
     }
