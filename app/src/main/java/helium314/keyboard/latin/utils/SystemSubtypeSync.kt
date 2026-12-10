@@ -2,6 +2,7 @@
 
 package helium314.keyboard.latin.utils
 
+import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.view.inputmethod.InputMethodSubtype
 import android.view.inputmethod.InputMethodSubtype.InputMethodSubtypeBuilder
@@ -33,6 +34,35 @@ object SystemSubtypeSync {
             imm.setExplicitlyEnabledInputMethodSubtypes(imeId, subtypes.map { it.hashCode() }.toIntArray())
         } catch (e: RuntimeException) {
             Log.w(TAG, "could not sync subtypes with Android", e)
+        }
+    }
+
+    /**
+     * Tells Android the subtype HeliBoard is on when Android has a different one for it, such as
+     * the dummy subtype from method_dummy.xml that a reinstall or update resets it to. Call it from
+     * the IME's onStartInput: only the current input method gets that callback, and by then the
+     * token [InputMethodService.switchInputMethod] needs is attached. [sync] must have run first, or
+     * Android doesn't know the subtype yet.
+     *
+     * An equal subtype ID means Android is already on HeliBoard's subtype, so nothing is sent. If
+     * it isn't, the switch calls back into LatinIME.onCurrentInputMethodSubtypeChanged, which
+     * returns early for the subtype it already has, so this can't loop.
+     */
+    fun alignCurrentSubtype(service: InputMethodService) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
+        if (!RichInputMethodManager.isInitialized()) return
+        try {
+            val richImm = RichInputMethodManager.getInstance()
+            val ownSubtype = richImm.currentSubtype.rawSubtype
+            // The lock screen fallback only exists for HeliBoard's own switching, so Android
+            // doesn't know it and must not be told about it.
+            if (ownSubtype !in SubtypeSettings.getEnabledSubtypesWithoutLockFallback()) return
+            val subtypeForAndroid = forAndroid(ownSubtype)
+            val androidSubtype = richImm.inputMethodManager.currentInputMethodSubtype
+            if (androidSubtype?.hashCode() == subtypeForAndroid.hashCode()) return
+            service.switchInputMethod(richImm.inputMethodInfoOfThisIme.id, subtypeForAndroid)
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "could not tell Android the current subtype", e)
         }
     }
 

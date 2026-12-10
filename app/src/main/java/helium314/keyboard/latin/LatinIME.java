@@ -814,6 +814,10 @@ public class LatinIME extends InputMethodService implements
         if (subtypeForLocales != null) {
             // found a better subtype using hint locales and saved-per-app subtype, that we should switch to.
             mHandler.postSwitchLanguage(subtypeForLocales);
+        } else {
+            // Android resets its current subtype to method_dummy.xml's placeholder on reinstall or
+            // update, which makes the first globe tap do nothing. Tell it the one HeliBoard is on.
+            SystemSubtypeSync.INSTANCE.alignCurrentSubtype(this);
         }
     }
 
