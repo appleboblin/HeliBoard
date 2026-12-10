@@ -3,7 +3,9 @@ package helium314.keyboard.latin
 
 import android.content.res.Configuration
 import android.os.Looper
+import android.os.SystemClock
 import android.text.InputType
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
@@ -23,6 +25,7 @@ import helium314.keyboard.latin.utils.SubtypeSettings
 import helium314.keyboard.latin.utils.mainLayoutNameOrQwerty
 import helium314.keyboard.latin.utils.prefs
 import helium314.keyboard.latin.zhuyin.ZhuyinEngine
+import helium314.keyboard.latin.zhuyin.ZhuyinPanelView
 import io.github.appleboblin.zhuyin.InMemoryUserDictionaryStore
 import io.github.appleboblin.zhuyin.ZhuyinLexicon
 import org.junit.After
@@ -37,6 +40,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -73,6 +77,8 @@ class ZhuyinPanelTest {
     }
 
     private val sixCandidates = listOf("你", "妳", "擬", "旎", "薿", "伱")
+    private val manyCandidates = "一二三四五六七八九十甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥天地玄黃宇宙洪荒日月盈昃列張寒來暑往秋收冬藏"
+        .map { it.toString() }
     private val zhuyinSubtype = SubtypeSettings
         .getResourceSubtypesForLocale("zh-TW".constructLocale())
         .first { it.mainLayoutNameOrQwerty() == "zhuyin" }
@@ -109,16 +115,22 @@ class ZhuyinPanelTest {
         return inputView
     }
 
-    private fun startZhuyin(inputType: Int = InputType.TYPE_CLASS_TEXT) {
+    private fun startZhuyin(
+        inputType: Int = InputType.TYPE_CLASS_TEXT,
+        imeOptions: Int = 0
+    ) {
         ShadowInputMethodService.reset()
-        startInput(inputType)
+        startInput(inputType, imeOptions)
         latinIME.switchToSubtype(zhuyinSubtype)
         idle()
     }
 
-    private fun startInput(inputType: Int = InputType.TYPE_CLASS_TEXT) {
+    private fun startInput(inputType: Int = InputType.TYPE_CLASS_TEXT, imeOptions: Int = 0) {
         ShadowInputMethodService.currentInputType = inputType
-        val editorInfo = EditorInfo().apply { this.inputType = inputType }
+        val editorInfo = EditorInfo().apply {
+            this.inputType = inputType
+            this.imeOptions = imeOptions
+        }
         latinIME.mHandler.onStartInput(editorInfo, false)
         latinIME.mHandler.onStartInputView(editorInfo, false)
         idle()
@@ -190,6 +202,41 @@ class ZhuyinPanelTest {
 
     private fun clickPanelWord(inputView: View, word: String) {
         panelCells(inputView).first { it.text.toString() == word }.performClick()
+        idle()
+    }
+
+    private fun panelButton(inputView: View, description: String): View? {
+        val panel = panelOf(inputView) as? ViewGroup ?: return null
+        fun find(view: View): View? {
+            if (view.contentDescription?.toString() == description) return view
+            if (view is ViewGroup) {
+                for (index in 0 until view.childCount) {
+                    find(view.getChildAt(index))?.let { return it }
+                }
+            }
+            return null
+        }
+        return find(panel)
+    }
+
+    /** Gives the engine the same long list for each reading these tests type. */
+    private fun installManyCandidates() {
+        ZhuyinEngine.instanceForTesting = ZhuyinEngine.forTesting(
+            FakeLexicon(
+                readings = mapOf(
+                    "ㄋ" to manyCandidates,
+                    "ㄋㄧ" to manyCandidates,
+                    "ㄋㄧˇ" to manyCandidates
+                )
+            ),
+            InMemoryUserDictionaryStore()
+        )
+    }
+
+    private fun typeHardware(codePoint: Int) {
+        latinIME.onEvent(
+            Event.createHardwareKeypressEvent(codePoint, 0, 0, null, false)
+        )
         idle()
     }
 
@@ -485,6 +532,217 @@ class ZhuyinPanelTest {
         for (cell in cells) {
             assertEquals(neutral, cell.contentDescription.toString())
         }
+    }
+
+    @Test fun theArrowsPageThroughEveryCandidateAndGreyOutAtTheEnds() {
+        installManyCandidates()
+        val inputView = createInputView()
+        val strip = stripOf(inputView)
+        layoutStrip(strip)
+        startZhuyin()
+        type("ㄋㄧˇ")
+        openPanel(inputView, strip)
+        layoutPanel(inputView, width = 200)
+
+        val shown = stripWords(strip)
+        val expected = manyCandidates.drop(shown.size)
+        val firstPage = panelWords(inputView)
+        assertTrue(firstPage.isNotEmpty())
+        assertTrue(firstPage.size < expected.size, "the first page must not hold the whole list")
+        assertFalse(assertNotNull(panelButton(inputView, "Previous page")).isEnabled)
+        assertTrue(assertNotNull(panelButton(inputView, "Next page")).isEnabled)
+
+        val seen = firstPage.toMutableList()
+        var pages = 1
+        while (true) {
+            val next = assertNotNull(panelButton(inputView, "Next page"))
+            if (!next.isEnabled) break
+            next.performClick()
+            idle()
+            layoutPanel(inputView, width = 200)
+            val page = panelWords(inputView)
+            assertTrue(page.isNotEmpty(), "page ${pages + 1} is empty")
+            seen += page
+            pages++
+            assertTrue(pages < 20)
+        }
+
+        // The pages continue the strip in order, with every candidate once.
+        assertEquals(expected, seen)
+        assertEquals(expected.toSet().size, seen.size)
+        assertTrue(assertNotNull(panelButton(inputView, "Previous page")).isEnabled)
+    }
+
+    @Test fun backspaceReturnsThePanelToTheFirstPage() {
+        installManyCandidates()
+        val inputView = createInputView()
+        val strip = stripOf(inputView)
+        layoutStrip(strip)
+        startZhuyin()
+        type("ㄋㄧˇ")
+        openPanel(inputView, strip)
+        layoutPanel(inputView, width = 200)
+        val firstPage = panelWords(inputView)
+
+        val next = assertNotNull(panelButton(inputView, "Next page"))
+        assertTrue(next.isEnabled)
+        next.performClick()
+        idle()
+        layoutPanel(inputView, width = 200)
+        val secondPage = panelWords(inputView)
+        assertTrue(secondPage.isNotEmpty())
+        assertNotEquals(firstPage, secondPage)
+
+        val backspace = assertNotNull(
+            panelButton(inputView, latinIME.getString(R.string.spoken_description_delete))
+        )
+        backspace.performClick()
+        idle()
+        layoutPanel(inputView, width = 200)
+
+        assertTrue(assertNotNull(panelOf(inputView)).isVisible)
+        assertEquals(firstPage, panelWords(inputView))
+    }
+
+    @Test fun holdingBackspaceRepeatsUntilTheReadingIsGoneAndThePanelCloses() {
+        val inputView = createInputView()
+        val strip = stripOf(inputView)
+        layoutStrip(strip)
+        startZhuyin()
+        type("ㄋㄧˇ")
+        openPanel(inputView, strip)
+        val panel = assertNotNull(panelOf(inputView)) as ZhuyinPanelView
+        val backspace = assertNotNull(
+            panelButton(inputView, latinIME.getString(R.string.spoken_description_delete))
+        )
+        val downTime = SystemClock.uptimeMillis()
+        backspace.dispatchTouchEvent(
+            MotionEvent.obtain(
+                downTime, downTime, MotionEvent.ACTION_DOWN,
+                backspace.width / 2f, backspace.height / 2f, 0
+            )
+        )
+        idle()
+        // The touch deleted one symbol. The repeat timer's ticks (driven here
+        // directly, because the test handler captures delayed messages) delete
+        // the rest until the reading is gone and the panel closes.
+        val readingAfterOnePress = 2
+        val repeat = panel.javaClass.methods.first { it.name.startsWith("repeatBackspace") }
+        repeat.isAccessible = true
+        repeat(readingAfterOnePress) {
+            repeat.invoke(panel)
+            idle()
+        }
+
+        assertEquals("", text)
+        assertFalse(panel.isVisible)
+        assertTrue(inputView.findViewById<View>(R.id.keyboard_view).isVisible)
+    }
+
+    @Test fun enterInThePanelShowsTheFieldsActionAndCommitsTheSelectedCandidate() {
+        val inputView = createInputView()
+        val strip = stripOf(inputView)
+        layoutStrip(strip)
+        startZhuyin(imeOptions = EditorInfo.IME_ACTION_SEARCH)
+        type("ㄋㄧˇ")
+        openPanel(inputView, strip)
+
+        val enter = assertNotNull(
+            panelButton(inputView, latinIME.getString(R.string.label_search_key))
+        )
+        enter.performClick()
+        idle()
+
+        assertEquals("你", text)
+        assertEquals("", composingText)
+        assertFalse(assertNotNull(panelOf(inputView)).isVisible)
+        assertTrue(inputView.findViewById<View>(R.id.keyboard_view).isVisible)
+    }
+
+    @Test fun aHardwareZhuyinKeyKeepsThePanelOpenOnPageOneAndAnotherKeyClosesIt() {
+        installManyCandidates()
+        val inputView = createInputView()
+        val strip = stripOf(inputView)
+        layoutStrip(strip)
+        startZhuyin()
+        type("ㄋㄧ")
+        openPanel(inputView, strip)
+        layoutPanel(inputView, width = 200)
+        val firstPage = panelWords(inputView)
+
+        val next = assertNotNull(panelButton(inputView, "Next page"))
+        assertTrue(next.isEnabled)
+        next.performClick()
+        idle()
+        layoutPanel(inputView, width = 200)
+        assertNotEquals(firstPage, panelWords(inputView))
+
+        typeHardware('ˇ'.code)
+        layoutPanel(inputView, width = 200)
+        assertTrue(assertNotNull(panelOf(inputView)).isVisible)
+        assertEquals(firstPage, panelWords(inputView))
+
+        typeHardware('a'.code)
+        assertFalse(assertNotNull(panelOf(inputView)).isVisible)
+        assertTrue(inputView.findViewById<View>(R.id.keyboard_view).isVisible)
+        assertEquals("一a", text)
+    }
+
+    @Test fun aRotationResetsThePanelToTheFirstPage() {
+        installManyCandidates()
+        val inputView = createInputView()
+        val strip = stripOf(inputView)
+        layoutStrip(strip)
+        startZhuyin()
+        type("ㄋㄧˇ")
+        openPanel(inputView, strip)
+        layoutPanel(inputView, width = 200)
+        val firstPage = panelWords(inputView)
+        val list = suggestions
+
+        val next = assertNotNull(panelButton(inputView, "Next page"))
+        assertTrue(next.isEnabled)
+        next.performClick()
+        idle()
+        layoutPanel(inputView, width = 200)
+        assertNotEquals(firstPage, panelWords(inputView))
+
+        val rotatedView = rotateAndRestart()
+        val rotatedStrip = stripOf(rotatedView)
+        layoutStrip(rotatedStrip)
+        rotatedStrip.setSuggestions(list, false, true)
+        idle()
+        layoutPanel(rotatedView, width = 200)
+
+        assertTrue(assertNotNull(panelOf(rotatedView)).isVisible)
+        assertEquals(firstPage, panelWords(rotatedView))
+    }
+
+    @Test fun theRightColumnNamesItsKeysAndGivesEachOneKeyWidth() {
+        val inputView = createInputView()
+        val strip = stripOf(inputView)
+        layoutStrip(strip)
+        startZhuyin()
+        type("ㄋㄧˇ")
+        openPanel(inputView, strip)
+
+        val keyboard = assertNotNull(
+            inputView.findViewById<MainKeyboardView>(R.id.keyboard_view).keyboard
+        )
+        val previous = assertNotNull(panelButton(inputView, "Previous page"))
+        val next = assertNotNull(panelButton(inputView, "Next page"))
+        val backspace = assertNotNull(
+            panelButton(inputView, latinIME.getString(R.string.spoken_description_delete))
+        )
+        val enter = assertNotNull(
+            panelButton(inputView, latinIME.getString(R.string.spoken_description_return))
+        )
+        val buttons = listOf(previous, next, backspace, enter)
+        for (button in buttons) {
+            assertEquals(keyboard.mMostCommonKeyWidth, button.width, button.contentDescription.toString())
+        }
+        assertEquals(1, buttons.map { it.left }.distinct().size)
+        assertEquals(buttons.sortedBy { it.top }, buttons)
     }
 
     @Test fun englishNeverGetsThePanel() {
