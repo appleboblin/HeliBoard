@@ -109,6 +109,11 @@ class ZhuyinController(
 
     /** A new field, or a restart with a different input type. */
     fun onFieldStarted(zhuyinOn: Boolean, settingsValues: SettingsValues) {
+        if (session?.composing?.isNotEmpty() == true) {
+            // Android does not send finish-input before a restart, so an open reading
+            // must be committed here rather than dropped with the previous field.
+            endField()
+        }
         active = zhuyinOn
         readingStarted = false
         hideComposition()
