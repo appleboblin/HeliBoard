@@ -222,15 +222,11 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     private var zhuyinHasMoreCandidates = false
 
     /**
-     * Tells the strip that the panel continues after its entries, so the arrow
-     * shows even when the whole list it was given fits in the row.
+     * Tells the strip that the panel continues after its entries, so the next
+     * layout shows the arrow even when the whole list it was given fits in the row.
      */
     fun setZhuyinHasMoreCandidates(more: Boolean) {
-        if (more == zhuyinHasMoreCandidates) return
         zhuyinHasMoreCandidates = more
-        if (zhuyinList && suggestedWords.isNotEmpty()) {
-            setSuggestions(suggestedWords, direction != 1, true)
-        }
     }
 
     /** Points the arrow up while the panel is open, and down again when it closes. */
