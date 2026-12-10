@@ -12,8 +12,11 @@ class ZhuyinStripLayoutTest {
         availableWidth: Int = 300,
         dividerWidth: Int = 2,
         arrowWidth: Int = 40,
-        selectedIndex: Int = -1
-    ) = ZhuyinStripLayout.fit(widths, availableWidth, dividerWidth, arrowWidth, selectedIndex)
+        selectedIndex: Int = -1,
+        forceArrow: Boolean = false
+    ) = ZhuyinStripLayout.fit(
+        widths, availableWidth, dividerWidth, arrowWidth, selectedIndex, forceArrow
+    )
 
     @Test fun everyCandidateShowsWhenTheyAllFit() {
         val row = fit(intArrayOf(40, 50, 60), availableWidth = 300)
@@ -74,5 +77,24 @@ class ZhuyinStripLayoutTest {
         assertEquals(0, row.startIndex)
         assertEquals(0, row.count)
         assertFalse(row.showArrow)
+    }
+
+    @Test fun theArrowCanBeForcedToShowWhenEveryCandidateFits() {
+        // The open panel needs its close button even though the row holds both.
+        val row = fit(intArrayOf(40, 40), availableWidth = 300, forceArrow = true)
+
+        assertEquals(0, row.startIndex)
+        assertEquals(2, row.count)
+        assertTrue(row.showArrow)
+    }
+
+    @Test fun aForcedArrowTakesItsRoomFromTheRow() {
+        // 300 holds seven 40-pixel cells and their dividers; beside the 40-pixel
+        // arrow only six fit, and the seventh moves to the panel.
+        val row = fit(IntArray(7) { 40 }, availableWidth = 300, forceArrow = true)
+
+        assertEquals(0, row.startIndex)
+        assertEquals(6, row.count)
+        assertTrue(row.showArrow)
     }
 }

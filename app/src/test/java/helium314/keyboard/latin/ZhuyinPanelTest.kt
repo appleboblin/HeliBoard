@@ -251,6 +251,7 @@ class ZhuyinPanelTest {
         ZhuyinEngine.instanceForTesting = ZhuyinEngine.forTesting(
             FakeLexicon(
                 readings = mapOf(
+                    "ㄓㄜ" to listOf("這", "蔗", "者", "遮", "浙", "摺"),
                     "ㄓㄜˋ" to listOf("這", "蔗", "者", "遮", "浙", "摺"),
                     "ㄓㄜˋㄕˋ" to listOf("這是"),
                     "ㄕˋ" to listOf("是", "事", "市", "式", "室", "視")
@@ -291,19 +292,56 @@ class ZhuyinPanelTest {
         startZhuyin()
         type("ㄋㄧˇ")
         val shown = stripWords(strip)
+        val list = suggestions
         openPanel(inputView, strip)
         assertTrue(assertNotNull(panelOf(inputView)).isVisible)
 
         val rotatedView = rotateAndRestart()
         // The rebuilt strip lays itself out at the new width, as on the phone.
-        layoutStrip(stripOf(rotatedView))
+        val rotatedStrip = stripOf(rotatedView)
+        layoutStrip(rotatedStrip)
+        rotatedStrip.setSuggestions(list, false, true)
         idle()
         layoutPanel(rotatedView)
 
         val panel = assertNotNull(panelOf(rotatedView))
         assertTrue(panel.isVisible)
         assertEquals(sixCandidates.drop(shown.size), panelWords(rotatedView))
-        assertEquals(3, stripWords(stripOf(rotatedView)).size)
+        assertEquals(3, stripWords(rotatedStrip).size)
+        // The rebuilt strip still points up while the panel is open.
+        assertEquals(-90f, assertNotNull(rotatedStrip.findViewById<View>(R.id.zhuyin_more_key)).rotation)
+    }
+
+    @Test fun aRotationToAWideStripKeepsTheUpArrowToCloseThePanel() {
+        val candidates = "一二三四五六七八九十甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉"
+            .map { it.toString() }
+        ZhuyinEngine.instanceForTesting = ZhuyinEngine.forTesting(
+            FakeLexicon(readings = mapOf("ㄋㄧˇ" to candidates)),
+            InMemoryUserDictionaryStore()
+        )
+        val inputView = createInputView()
+        val strip = stripOf(inputView)
+        layoutStrip(strip)
+        startZhuyin()
+        type("ㄋㄧˇ")
+        val list = suggestions
+        openPanel(inputView, strip)
+        assertTrue(assertNotNull(panelOf(inputView)).isVisible)
+
+        val rotatedView = rotateAndRestart()
+        val rotatedStrip = stripOf(rotatedView)
+        // A tablet-wide strip holds the whole 18-entry window; the arrow must
+        // stay, because only it closes the panel.
+        layoutStrip(rotatedStrip, 2400)
+        rotatedStrip.setSuggestions(list, false, true)
+        idle()
+        layoutPanel(rotatedView, width = 1080)
+
+        val arrow = assertNotNull(rotatedStrip.findViewById<View>(R.id.zhuyin_more_key))
+        assertEquals(-90f, arrow.rotation)
+        assertTrue(assertNotNull(panelOf(rotatedView)).isVisible)
+        assertEquals(18, stripWords(rotatedStrip).size)
+        assertEquals(candidates.drop(18), panelWords(rotatedView))
     }
 
     @Test fun leavingTheFieldClosesThePanel() {
@@ -348,6 +386,29 @@ class ZhuyinPanelTest {
         for (cell in panelCells(inputView)) {
             assertEquals(cell.text.toString(), cell.contentDescription.toString())
         }
+    }
+
+    @Test fun panelCellsAreLaidOutLeftToRightAsWideAsTheirWords() {
+        val inputView = createInputView()
+        val strip = stripOf(inputView)
+        layoutStrip(strip)
+        startZhuyin()
+        type("ㄋㄧˇ")
+        openPanel(inputView, strip)
+
+        val cells = panelCells(inputView)
+        assertTrue(cells.size >= 3)
+        for (cell in cells) {
+            assertTrue(cell.width > 0, "${cell.text} has no width")
+            assertTrue(cell.height > 0, "${cell.text} has no height")
+        }
+        assertEquals(cells.sortedBy { it.left }, cells)
+        cells.zipWithNext().forEach { (left, right) ->
+            assertTrue(right.left >= left.right, "${right.text} overlaps ${left.text}")
+        }
+        // The row is as tall as a key row, not the text's own height.
+        assertTrue(cells[0].height > cells[0].textSize)
+        assertEquals(cells[0].height, cells[1].height)
     }
 
     @Test fun aPasswordFieldReadsOnlyCandidate() {

@@ -202,6 +202,37 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         colors.setColor(this, ColorType.KEY_HINT_TEXT)
     }
 
+    /**
+     * Zhuyin's hook for its arrow. The controller owns the candidate panel;
+     * returning true means it opened or closed the panel, so the English popup
+     * stays away.
+     */
+    var zhuyinMoreKeyListener: (() -> Boolean)? = null
+
+    /** Called after a Zhuyin list is laid out, so the panel can continue it. */
+    var zhuyinListChangedListener: (() -> Unit)? = null
+
+    /** The index just after the last word this strip laid out; the panel starts there. */
+    val firstSuggestionNotShown: Int get() = startIndexOfMoreSuggestions
+
+    /** Whether the candidate panel is open over the keys, so the arrow closes it. */
+    private var zhuyinPanelOpen = false
+
+    /** Points the arrow up while the panel is open, and down again when it closes. */
+    fun setZhuyinPanelOpen(open: Boolean) {
+        if (open == zhuyinPanelOpen) return
+        zhuyinPanelOpen = open
+        zhuyinMoreKey.rotation = if (open) -90f else 90f
+        zhuyinMoreKey.contentDescription = context.getString(
+            if (open) R.string.zhuyin_close_candidates else R.string.zhuyin_more_candidates
+        )
+        // An open panel must always keep the arrow that closes it, even when
+        // every entry now fits in the row.
+        if (zhuyinList && suggestedWords.isNotEmpty()) {
+            setSuggestions(suggestedWords, direction != 1, true)
+        }
+    }
+
     private val layoutHelper = SuggestionStripLayoutHelper(
         context, attrs, defStyle, wordViews, dividerViews, debugInfoViews, zhuyinMoreKey
     )
@@ -277,10 +308,11 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         setRtl(isRtlLanguage)
         suggestedWords = suggestions
         startIndexOfMoreSuggestions = layoutHelper.layoutAndReturnStartIndexOfMoreSuggestions(
-            context, suggestedWords, suggestionsStrip, this, zhuyinList
+            context, suggestedWords, suggestionsStrip, this, zhuyinList, zhuyinPanelOpen
         )
         isExternalSuggestionVisible = false
         updateKeys()
+        if (zhuyinList) zhuyinListChangedListener?.invoke()
     }
 
     fun setExternalSuggestionView(view: View?, addCloseButton: Boolean) {
@@ -376,6 +408,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         }
         AudioAndHapticFeedbackManager.getInstance().performHapticAndAudioFeedback(KeyCode.NOT_SPECIFIED, this, HapticEvent.KEY_PRESS)
         if (view === zhuyinMoreKey) {
+            if (zhuyinMoreKeyListener?.invoke() == true) return
             showMoreSuggestions()
             return
         }

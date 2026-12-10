@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package helium314.keyboard.latin.zhuyin
 
+import android.graphics.Rect
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import helium314.keyboard.accessibility.AccessibilityUtils
 import helium314.keyboard.event.Event
+import helium314.keyboard.keyboard.MainKeyboardView
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
 import helium314.keyboard.latin.InputStyle
 import helium314.keyboard.latin.R
@@ -17,6 +19,7 @@ import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.settings.SettingsValues
 import helium314.keyboard.latin.suggestions.SuggestedWordInfo
 import helium314.keyboard.latin.suggestions.SuggestedWords
+import helium314.keyboard.latin.suggestions.SuggestionStripView
 import helium314.keyboard.latin.suggestions.SuggestionStripViewAccessor
 import helium314.keyboard.latin.utils.Log
 import io.github.appleboblin.zhuyin.SessionEdit
@@ -95,6 +98,19 @@ class ZhuyinController(
     private var compositionBoxLayoutListener: View.OnLayoutChangeListener? = null
 
     /**
+     * Whether the candidate panel takes the keys' place. The panel shows the
+     * candidates after the strip's row, and the strip's arrow points up and
+     * closes it. It is closed by a commit that ends the composition (until the
+     * next-word panel), and by leaving the field.
+     */
+    private var panelOpen = false
+    private var panelView: ZhuyinPanelView? = null
+    private var panelLayoutListener: View.OnLayoutChangeListener? = null
+
+    /** The strip of the current input view, which the panel's arrow and list belong to. */
+    private var stripView: SuggestionStripView? = null
+
+    /**
      * Whether this field obscures what is typed, so the composition box must
      * not say the reading. Set from the field's input type when it starts.
      */
@@ -106,9 +122,14 @@ class ZhuyinController(
             // A replaced input view means new colours (a theme or day/night change),
             // so the next box must be built with them.
             dropCompositionBox()
+            dropPanel()
         }
         currentInputView = view
-        if (!active) return
+        attachPanel(view)
+        if (!active) {
+            closePanel()
+            return
+        }
         val current = session ?: return
         if (current.composing.isEmpty()) {
             hideComposition()
@@ -136,6 +157,7 @@ class ZhuyinController(
     /** A new field, or a restart with a different input type. */
     fun onFieldStarted(zhuyinOn: Boolean, settingsValues: SettingsValues) {
         unlearnCommitOnBackspace = false
+        closePanel()
         if (session?.composing?.isNotEmpty() == true) {
             // Android does not send finish-input before a restart, so an open reading
             // must be committed here rather than dropped with the previous field.
@@ -226,6 +248,7 @@ class ZhuyinController(
         readingStarted = false
         unlearnCommitOnBackspace = false
         hideComposition()
+        closePanel()
         showStrip(SuggestedWords.emptyInstance)
     }
 
@@ -446,6 +469,9 @@ class ZhuyinController(
         unlearnCommitOnBackspace = edit.commit.isNotEmpty() && session?.learning == true
         readingStarted = edit.composing.isNotEmpty()
         showComposition(edit)
+        // Temporary until the next-word panel: a pick that commits everything
+        // closes the panel instead of switching it to next words.
+        if (panelOpen && edit.composing.isEmpty()) closePanel()
     }
 
     private fun showComposition(edit: SessionEdit) {
@@ -521,6 +547,182 @@ class ZhuyinController(
         // to the keyboard frame's top (above the strip), with no gap.
         box.translationX = keyboardFrame.left.toFloat()
         box.translationY = (keyboardFrame.top - box.height - box.top).toFloat()
+    }
+
+    /**
+     * Adds the candidate panel over the keys' area, or takes it along to a
+     * rebuilt input view, and gives the strip the hooks the panel opens from.
+     */
+    private fun attachPanel(inputView: View) {
+        val root = inputView as? ViewGroup ?: return
+        val panel = panelView ?: ZhuyinPanelView(inputView.context).also {
+            it.onPick = ::pickPanelCandidate
+            panelView = it
+        }
+        if (panel.parent !== root) {
+            (panel.parent as? ViewGroup)?.removeView(panel)
+            root.addView(
+                panel,
+                FrameLayout.LayoutParams(0, 0, Gravity.TOP or Gravity.START)
+            )
+        }
+        if (panelLayoutListener == null) {
+            val listener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                positionPanel()
+            }
+            panelLayoutListener = listener
+            root.addOnLayoutChangeListener(listener)
+        }
+        positionPanel()
+
+        val strip = inputView.findViewById<SuggestionStripView>(R.id.suggestion_strip_view)
+        if (strip !== stripView) {
+            stripView = strip
+            strip?.zhuyinMoreKeyListener = { onZhuyinArrow() }
+            strip?.zhuyinListChangedListener = { onZhuyinListChanged() }
+            strip?.setZhuyinPanelOpen(panelOpen)
+        }
+        if (panelOpen) {
+            panel.visibility = View.VISIBLE
+            hideKeys()
+        }
+    }
+
+    /** Detaches the panel and the strip hooks, so a rebuilt input view gets fresh ones. */
+    private fun dropPanel() {
+        val root = currentInputView as? ViewGroup
+        panelLayoutListener?.let { root?.removeOnLayoutChangeListener(it) }
+        panelLayoutListener = null
+        val panel = panelView
+        (panel?.parent as? ViewGroup)?.removeView(panel)
+        panelView = null
+        stripView?.zhuyinMoreKeyListener = null
+        stripView?.zhuyinListChangedListener = null
+        stripView = null
+    }
+
+    /** Puts the panel exactly over the keys, leaving the toolbar and strip above it. */
+    private fun positionPanel() {
+        val inputView = currentInputView as? ViewGroup ?: return
+        val panel = panelView ?: return
+        val wrapper = inputView.findViewById<View>(R.id.keyboard_view_wrapper) ?: return
+        if (wrapper.width <= 0 || wrapper.height <= 0) return
+        val rect = Rect(0, 0, wrapper.width, wrapper.height)
+        inputView.offsetDescendantRectToMyCoords(wrapper, rect)
+        val params = panel.layoutParams as? FrameLayout.LayoutParams ?: return
+        if (params.width == rect.width() && params.height == rect.height() &&
+            panel.translationX == rect.left.toFloat() &&
+            panel.translationY == rect.top.toFloat()
+        ) {
+            return
+        }
+        params.width = rect.width()
+        params.height = rect.height()
+        panel.layoutParams = params
+        panel.translationX = rect.left.toFloat()
+        panel.translationY = rect.top.toFloat()
+    }
+
+    /**
+     * The strip's arrow. While a reading is open it toggles the panel and
+     * returns true; with next words, the English popup keeps the arrow until
+     * the next-word panel arrives.
+     */
+    private fun onZhuyinArrow(): Boolean {
+        if (!active) return false
+        if (panelOpen) {
+            closePanel()
+            return true
+        }
+        val current = session ?: return false
+        if (current.composing.isEmpty()) return false
+        if (panelStartIndex(current.candidates.size) >= current.candidates.size) return false
+        openPanel()
+        return true
+    }
+
+    /** The strip laid itself out again, perhaps at a new width; continue it. */
+    private fun onZhuyinListChanged() {
+        if (panelOpen) refreshPanel()
+    }
+
+    private fun openPanel() {
+        panelOpen = true
+        stripView?.setZhuyinPanelOpen(true)
+        // Making room for the arrow can move the last candidates into the strip
+        // row; if nothing is left for the panel, stay on the keys.
+        if (!panelOpen) return
+        hideKeys()
+        refreshPanel()
+    }
+
+    private fun closePanel() {
+        val wasOpen = panelOpen
+        panelOpen = false
+        panelView?.visibility = View.GONE
+        stripView?.setZhuyinPanelOpen(false)
+        if (wasOpen) {
+            val keys = currentInputView?.findViewById<View>(R.id.keyboard_view)
+            if (keys?.visibility == View.INVISIBLE) keys.visibility = View.VISIBLE
+        }
+    }
+
+    /** Redraws the panel with the candidates after the strip's current row. */
+    private fun refreshPanel() {
+        val panel = panelView ?: return
+        if (!panelOpen) {
+            panel.visibility = View.GONE
+            return
+        }
+        val current = session
+        if (!active || current == null || current.composing.isEmpty()) {
+            closePanel()
+            return
+        }
+        val entries = current.candidates.map { it.text }
+        if (entries.isEmpty()) {
+            closePanel()
+            return
+        }
+        val start = panelStartIndex(entries.size)
+        if (start >= entries.size) {
+            // Before the rebuilt strip has a width it lays everything out; wait
+            // for its next layout instead of closing on that apparent list end.
+            if ((stripView?.width ?: 0) > 0) closePanel()
+            return
+        }
+        val keyboard = (currentInputView?.findViewById<View>(R.id.keyboard_view)
+            as? MainKeyboardView)?.keyboard
+        panel.visibility = View.VISIBLE
+        panel.update(
+            entries,
+            start,
+            keyboard?.mMostCommonKeyHeight ?: 0,
+            keyboard?.mTopPadding ?: 0,
+            obscureInput
+        )
+    }
+
+    /** The candidate the panel starts at: after the strip's window and its laid-out row. */
+    private fun panelStartIndex(candidateCount: Int): Int {
+        val stripEnd = stripView?.firstSuggestionNotShown ?: 0
+        return (candidateWindowStart + stripEnd).coerceIn(0, candidateCount)
+    }
+
+    private fun pickPanelCandidate(index: Int) {
+        if (!active || !panelOpen) return
+        val current = session ?: return
+        if (index !in current.candidates.indices) {
+            refreshPanel()
+            return
+        }
+        applyEdit(current.pick(index))
+        updateStrip()
+    }
+
+    private fun hideKeys() {
+        val keys = currentInputView?.findViewById<View>(R.id.keyboard_view) ?: return
+        if (keys.visibility == View.VISIBLE) keys.visibility = View.INVISIBLE
     }
 
     private fun updateStrip() {

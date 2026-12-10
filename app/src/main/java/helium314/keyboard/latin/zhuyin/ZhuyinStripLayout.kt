@@ -15,34 +15,38 @@ object ZhuyinStripLayout {
      * @param dividerWidth the divider between two candidates
      * @param arrowWidth the down arrow's width, reserved only when it shows
      * @param selectedIndex the highlighted candidate, or a negative value for none
+     * @param forceArrow show the arrow even when the whole row fits, so an open
+     *        panel can always be closed
      */
     @JvmStatic
+    @JvmOverloads
     fun fit(
         widths: IntArray,
         availableWidth: Int,
         dividerWidth: Int,
         arrowWidth: Int,
-        selectedIndex: Int
+        selectedIndex: Int,
+        forceArrow: Boolean = false
     ): Row {
         if (widths.isEmpty()) return Row(0, 0, false)
-        if (availableWidth <= 0) return Row(0, 1, widths.size > 1)
+        if (availableWidth <= 0) return Row(0, 1, widths.size > 1 || forceArrow)
 
-        if (fitFrom(widths, 0, availableWidth, dividerWidth) == widths.size) {
+        if (!forceArrow && fitFrom(widths, 0, availableWidth, dividerWidth) == widths.size) {
             return Row(0, widths.size, false)
         }
+        val wordArea = wordsWidth(availableWidth, arrowWidth)
         if (selectedIndex < 0) {
-            val count = fitFrom(widths, 0, wordsWidth(availableWidth, arrowWidth), dividerWidth)
-            return Row(0, count.coerceAtLeast(1), count < widths.size)
+            val count = fitFrom(widths, 0, wordArea, dividerWidth)
+            return Row(0, count.coerceAtLeast(1), forceArrow || count < widths.size)
         }
 
         val selected = selectedIndex.coerceAtMost(widths.size - 1)
-        if (selected == widths.size - 1) {
+        if (selected == widths.size - 1 && !forceArrow) {
             // Nothing follows the selection, so the whole row is free.
             val (start, count) = windowEndingAt(widths, selected, availableWidth, dividerWidth)
             return Row(start, count, false)
         }
 
-        val wordArea = wordsWidth(availableWidth, arrowWidth)
         val firstCount = fitFrom(widths, 0, wordArea, dividerWidth).coerceAtLeast(1)
         if (selected < firstCount) return Row(0, firstCount, true)
 
