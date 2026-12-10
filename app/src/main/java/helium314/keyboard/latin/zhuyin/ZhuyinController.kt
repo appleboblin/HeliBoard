@@ -152,6 +152,10 @@ class ZhuyinController(
 
     fun isComposing(): Boolean = session?.composing?.isNotEmpty() == true
 
+    /** Whether the strip has a reading's candidates or next words to show. */
+    fun hasStripContent(): Boolean =
+        active && (isComposing() || stripSuggestions.isNotEmpty())
+
     fun ownsStripSuggestions(suggestedWords: SuggestedWords): Boolean =
         active && suggestedWords === stripSuggestions
 
@@ -228,6 +232,21 @@ class ZhuyinController(
         if (!active) return
         endField()
         active = false
+    }
+
+    /**
+     * The debug test field was cleared from outside the keyboard. Its Clear
+     * button empties the field directly, so the reading and its candidates
+     * must go without being committed.
+     */
+    fun onFieldCleared() {
+        unlearnCommitOnBackspace = false
+        if (!active) return
+        session?.reset()
+        readingStarted = false
+        hideComposition()
+        closePanel()
+        showStrip(SuggestedWords.emptyInstance)
     }
 
     /** A space-bar or delete-key swipe is about to move the cursor. */

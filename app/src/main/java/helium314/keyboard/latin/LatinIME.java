@@ -689,15 +689,38 @@ public class LatinIME extends InputMethodService implements
     }
 
     public void updateSuggestionStripView(View view) {
-        mSuggestionStripView = mSettings.getCurrent().mToolbarMode == ToolbarMode.HIDDEN || isEmojiSearch()
-                               ? null
-                               : view.findViewById(R.id.suggestion_strip_view);
+        mSuggestionStripView = shouldHaveSuggestionStripView()
+                               ? view.findViewById(R.id.suggestion_strip_view)
+                               : null;
         if (hasSuggestionStripView()) {
             mSuggestionStripView.setRtl(mRichImm.getCurrentSubtype().isRtlSubtype());
             mSuggestionStripView.setListener(this, view);
         }
         // After the strip exists, so a replaced input view redraws the Zhuyin composition.
         mInputLogic.setZhuyinInputView(view);
+    }
+
+    /** Whether this subtype and toolbar mode keep a strip view at all. */
+    public boolean shouldHaveSuggestionStripView() {
+        if (isEmojiSearch()) return false;
+        if (mSettings.getCurrent().mToolbarMode != ToolbarMode.HIDDEN) return true;
+        // The Zhuyin strip holds candidates, which are needed to type at all, so
+        // "Hidden" hides its toolbar but keeps the view for the controller.
+        return isZhuyinSubtype();
+    }
+
+    private boolean isZhuyinSubtype() {
+        return "zhuyin".equals(mRichImm.getCurrentSubtype().getMainLayoutName());
+    }
+
+    /**
+     * Whether the strip should take up space now. "Hidden" keeps it for Zhuyin
+     * only while there are candidates or next words to show.
+     */
+    public boolean shouldShowSuggestionStrip() {
+        if (!hasSuggestionStripView()) return false;
+        if (mSettings.getCurrent().mToolbarMode != ToolbarMode.HIDDEN) return true;
+        return mInputLogic.hasZhuyinStripContent();
     }
 
     @Override
@@ -755,6 +778,10 @@ public class LatinIME extends InputMethodService implements
         mInputLogic.onSubtypeChanged(SubtypeLocaleUtils.getCombiningRulesExtraValue(subtype),
                 mSettings.getCurrent());
         loadKeyboard();
+        final View inputView = mKeyboardSwitcher.getCurrentInputView();
+        if (inputView != null && hasSuggestionStripView() != shouldHaveSuggestionStripView()) {
+            updateSuggestionStripView(inputView);
+        }
         if (hasSuggestionStripView()) {
             mSuggestionStripView.setRtl(mRichImm.getCurrentSubtype().isRtlSubtype());
         }
@@ -1372,6 +1399,8 @@ public class LatinIME extends InputMethodService implements
                 if (!suggestedWords.isEmpty()) mSuggestionStripView.setToolbarVisibility(false);
                 // Once the controller has nothing to show, "Toolbar keys only" gets its toolbar back.
                 else if (toolbarKeysOnly) mSuggestionStripView.setToolbarVisibility(true);
+                // "Hidden" keeps the strip view for Zhuyin; this shows or hides its row.
+                mKeyboardSwitcher.updateSuggestionStripVisibility();
             }
             AccessibilityUtils.Companion.getInstance().setAutoCorrection(suggestedWords);
             return;

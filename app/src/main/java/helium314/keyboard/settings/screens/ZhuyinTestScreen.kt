@@ -35,6 +35,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.zhuyin.ZhuyinCompositionState
+import helium314.keyboard.latin.zhuyin.ZhuyinTestActions
 import helium314.keyboard.latin.utils.BackButton
 
 /**
@@ -99,6 +100,7 @@ fun ZhuyinTestScreen(onClickBack: () -> Unit) {
             Spacer(Modifier.height(12.dp))
             TextButton(onClick = {
                 value = TextFieldValue()
+                ZhuyinTestActions.clearComposition?.run()
                 focusRequester.requestFocus()
             }) {
                 Text(stringResource(R.string.zhuyin_test_field_clear))
