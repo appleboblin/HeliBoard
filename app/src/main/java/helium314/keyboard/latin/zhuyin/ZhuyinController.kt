@@ -179,12 +179,17 @@ class ZhuyinController(
      * Sets the session's personalized and learning flags from HeliBoard's
      * settings. The field start applies them here, and each key and pick reads
      * them again, so the toolbar's incognito key takes effect mid-field.
+     * Returns whether the personalized flag changed, which may have reordered
+     * the candidate list.
      */
-    private fun updatePrivacyFlags(settingsValues: SettingsValues) {
-        val current = session ?: return
-        current.personalized =
+    private fun updatePrivacyFlags(settingsValues: SettingsValues): Boolean {
+        val current = session ?: return false
+        val personalized =
             settingsValues.mUsePersonalizedDicts && !settingsValues.mIncognitoModeEnabled
-        current.learning = current.personalized
+        val changed = current.personalized != personalized
+        current.personalized = personalized
+        current.learning = personalized
+        return changed
     }
 
     /**
@@ -300,21 +305,28 @@ class ZhuyinController(
     fun pickSuggestion(suggestionInfo: SuggestedWordInfo) {
         if (!active) return
         // A pick can be the moment a toolbar change takes effect. Re-reading the
-        // flags may change the candidate list, so the tapped word, not its old
-        // position, chooses what is picked.
-        updatePrivacyFlags(Settings.getValues())
+        // flags may reorder or change the candidate list, so only then is the
+        // tapped word matched by text. Otherwise the tap's position in the strip
+        // is exact, even when two entries share the same text. Equal words make
+        // equal SuggestedWordInfo values, so the tapped entry is found by identity.
+        val flagsChanged = updatePrivacyFlags(Settings.getValues())
         val current = session ?: return
         val composing = current.composing.isNotEmpty()
-        val index = if (composing) {
-            current.candidates.indexOfFirst { it.text == suggestionInfo.word }
-        } else {
-            current.nextWords.indexOf(suggestionInfo.word)
+        val tappedIndex = stripSuggestions.indexOfFirst { it === suggestionInfo }
+        val index = when {
+            !flagsChanged -> tappedIndex
+            composing -> current.candidates.indexOfFirst { it.text == suggestionInfo.word }
+            else -> current.nextWords.indexOf(suggestionInfo.word)
         }
         if (index < 0) {
             updateStrip()
             return
         }
-        val edit = if (composing) current.pick(index) else current.pickNextWord(index)
+        val edit = if (composing) {
+            current.pick(if (flagsChanged) index else candidateWindowStart + index)
+        } else {
+            current.pickNextWord(index)
+        }
         applyEdit(edit)
         updateStrip()
     }
