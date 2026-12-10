@@ -1158,7 +1158,9 @@ class ZhuyinControllerTest {
         pick(0)
 
         assertEquals("你", text)
-        assertEquals(listOf("好", "是", "的"), stripWords(strip))
+        // The arrow takes room from the row, so only the first two next words
+        // fit; the rest are the panel's.
+        assertEquals(listOf("好", "是"), stripWords(strip))
         // A committed word's continuations are not a selection; none is highlighted.
         assertEquals(null, highlightedWord(strip))
         val normalColor = Settings.getValues().mColors.get(ColorType.SUGGESTED_WORD)
@@ -1446,6 +1448,25 @@ class ZhuyinControllerTest {
         pick(0)
 
         assertEquals(listOf("好", "是", "的", "嗎", "呢", "吧"), stripWords(strip))
+        // The arrow stays for any next words, so the panel's column is
+        // reachable even when every word fits in the row.
+        assertNotNull(strip.findViewById<View>(R.id.zhuyin_more_key))
+    }
+
+    @Test fun noNextWordsKeepNoArrow() {
+        // Incognito turns next words off, so the strip is empty after the pick.
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ALWAYS_INCOGNITO_MODE, true) }
+        ZhuyinEngine.instanceForTesting = ZhuyinEngine.forTesting(
+            FakeLexicon(readings = mapOf("ㄋㄧˇ" to listOf("你", "妳"))),
+            InMemoryUserDictionaryStore()
+        )
+        val strip = realStrip()
+        startZhuyin()
+
+        type("ㄋㄧˇ")
+        pick(0)
+
+        assertTrue(stripWords(strip).isEmpty())
         assertNull(strip.findViewById<View>(R.id.zhuyin_more_key))
     }
 }

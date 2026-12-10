@@ -757,9 +757,9 @@ class ZhuyinController(
             visibleNextWords(current)
         }
         if (entries.isEmpty()) return false
-        // A reading always has the arrow, so it opens the panel even when the
-        // strip holds every candidate: the left column still fixes the reading.
-        if (!composing && panelStartIndex(composing, entries.size) >= entries.size) return false
+        // The strip always has the arrow for a reading or next words, so the
+        // panel opens even when the strip holds everything: its column is still
+        // there, with no grid left to continue.
         openPanel()
         return true
     }
@@ -835,9 +835,9 @@ class ZhuyinController(
                     return
                 }
             } else {
-                // A wide strip, such as landscape, can hold every next word. Keep
-                // the panel open on the full list rather than closing on a rotation.
-                0
+                // The strip holds every next word. The panel still opens on its
+                // column; the grid has nothing left to continue.
+                start
             }
         } else {
             start
@@ -1067,7 +1067,7 @@ class ZhuyinController(
         // panel's too, so the arrow must show even when the whole window fits
         // in the row.
         val windowEnd = if (composing) candidateWindowStart + entries.size else entries.size
-        stripView?.setZhuyinComposing(composing)
+        stripView?.setZhuyinHasEntries(entries.isNotEmpty())
         stripView?.setZhuyinHasMoreCandidates(windowEnd < allEntries.size)
 
         if (entries.isEmpty()) {

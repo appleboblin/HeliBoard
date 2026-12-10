@@ -360,8 +360,8 @@ final class SuggestionStripLayoutHelper {
 
     /**
      * Same as above, with {@code forceZhuyinArrow} showing Zhuyin's arrow even
-     * when the row holds every candidate: while a reading is open the arrow
-     * opens the candidate panel's column, and while the panel is open it closes it.
+     * when the row holds every entry: the arrow opens the panel's column for a
+     * reading or next words, and closes the panel while it is open.
      */
     public int layoutAndReturnStartIndexOfMoreSuggestions(Context context, SuggestedWords suggestedWords,
                                                           ViewGroup stripView, ViewGroup placerView,

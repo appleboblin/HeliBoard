@@ -429,6 +429,39 @@ class ZhuyinLeftColumnTest {
         assertTrue(inputView.findViewById<View>(R.id.keyboard_view).isVisible)
     }
 
+    @Test fun theArrowOpensTheNextWordColumnWhenEveryWordFitsInTheStrip() {
+        val nextWords = listOf("的", "笑", "像", "了", "好", "幾", "不", "處")
+        ZhuyinEngine.instanceForTesting = ZhuyinEngine.forTesting(
+            FakeLexicon(
+                readings = mapOf("ㄏㄠˇ" to listOf("好")),
+                next = mapOf("好" to nextWords)
+            ),
+            store
+        )
+        val inputView = createInputView()
+        val strip = stripOf(inputView)
+        // Wide enough for every next word and the arrow.
+        layoutStrip(strip, width = 2000)
+        startZhuyin()
+
+        type("ㄏㄠˇ")
+        pickFromStrip("好")
+        assertEquals(nextWords, stripWords(strip))
+        val arrow = assertNotNull(strip.findViewById<View>(R.id.zhuyin_more_key))
+        assertEquals(90f, arrow.rotation)
+
+        openPanel(inputView, strip)
+
+        // Nothing is left after the strip, so the grid is empty. The column
+        // still reaches punctuation and 單字.
+        assertTrue(assertNotNull(panelOf(inputView)).isVisible)
+        assertEquals(emptyList(), panelWords(inputView))
+        assertEquals(listOf("？", "！", "……", "～", "單字"), columnWords(inputView))
+
+        clickColumn(inputView, "！")
+        assertEquals("好！", text)
+    }
+
     @Test fun singleCharactersNarrowsTheNextWordsAndTogglesBack() {
         // The engine puts its starter phrases for 我 before the lexicon's, so
         // these are the next words the panel and strip actually show.

@@ -493,14 +493,16 @@ class ZhuyinPanelTest {
         val rotatedView = rotateAndRestart()
         val rotatedStrip = stripOf(rotatedView)
         // A landscape strip is wide enough for every next word. The panel must
-        // stay open on them rather than close on the rotation.
+        // stay open on its column rather than close on the rotation, with no
+        // grid left to continue.
         layoutStrip(rotatedStrip, width = 2400)
         rotatedStrip.setSuggestions(list, false, true)
         idle()
         layoutPanel(rotatedView, width = 1080)
 
+        assertEquals(next, stripWords(rotatedStrip))
         assertTrue(assertNotNull(panelOf(rotatedView)).isVisible)
-        assertEquals(next, panelWords(rotatedView))
+        assertEquals(emptyList(), panelWords(rotatedView))
         assertEquals(-90f, assertNotNull(rotatedStrip.findViewById<View>(R.id.zhuyin_more_key)).rotation)
     }
 
@@ -869,9 +871,12 @@ class ZhuyinPanelTest {
         assertEquals("你", text)
         assertEquals("", composingText)
         // The first Enter converts; the panel turns to the committed word's
-        // next words instead of closing.
+        // next words instead of closing. They all fit in the strip, so the
+        // panel keeps its column with no grid left to continue.
+        assertEquals(listOf("好", "是", "的"), stripWords(strip))
         assertTrue(assertNotNull(panelOf(inputView)).isVisible)
-        assertTrue(panelWords(inputView).isNotEmpty())
+        assertEquals(emptyList(), panelWords(inputView))
+        assertTrue(panelDescriptions(inputView).contains("Single characters"))
     }
 
     @Test fun aHardwareZhuyinKeyKeepsThePanelOpenOnPageOneAndAnotherKeyClosesIt() {
