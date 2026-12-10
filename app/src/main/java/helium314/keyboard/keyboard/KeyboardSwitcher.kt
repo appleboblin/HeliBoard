@@ -54,6 +54,7 @@ import helium314.keyboard.latin.utils.ToolbarMode
 import helium314.keyboard.latin.utils.dpToPx
 import helium314.keyboard.latin.utils.prefs
 import helium314.keyboard.latin.utils.updateSoftInputWindowLayoutParameters
+import helium314.keyboard.latin.zhuyin.StripVisibility
 
 class KeyboardSwitcher private constructor() {
     // created in onCreateInputView (called by LatinIME before starting input), i.e. might not exist initially
@@ -316,6 +317,12 @@ class KeyboardSwitcher private constructor() {
         inputView.suggestionStripView.isVisible = latinIME.hasSuggestionStripView()
         clipboardHistory?.isGone = true
         clipboardHistory?.stopClipboardHistory()
+        StripVisibility.log(
+            "setMainKeyboardFrame",
+            inputView.stripContainer,
+            inputView.suggestionStripView,
+            latinIME.currentInputEditorInfo?.packageName
+        )
     }
 
     fun onToggleKeyboard(toggleState: KeyboardSwitchState) {
@@ -573,6 +580,12 @@ class KeyboardSwitcher private constructor() {
                 latinIME.currentInputEditorInfo, latinIME.mKeyboardActionListener
             )
             inputView.emojiPalettesView.isGone = false
+            StripVisibility.log(
+                "setEmojiKeyboard",
+                inputView.stripContainer,
+                inputView.suggestionStripView,
+                latinIME.currentInputEditorInfo?.packageName
+            )
         }
 
         override fun setClipboardKeyboard() {
@@ -594,6 +607,12 @@ class KeyboardSwitcher private constructor() {
                 latinIME.currentInputEditorInfo, latinIME.mKeyboardActionListener
             )
             inputView.clipboardHistoryView.isGone = false
+            StripVisibility.log(
+                "setClipboardKeyboard",
+                inputView.stripContainer,
+                inputView.suggestionStripView,
+                latinIME.currentInputEditorInfo?.packageName
+            )
         }
 
         override fun setNumpadKeyboard() {
