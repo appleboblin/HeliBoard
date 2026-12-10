@@ -26,9 +26,25 @@ import java.nio.file.Files
  */
 class ZhuyinEngine private constructor(
     val lexicon: ZhuyinLexicon,
-    val store: UserDictionaryStore?,
+    store: UserDictionaryStore?,
     private val dictionaryChannel: FileChannel?
 ) {
+    /** The store, replaced while its databases are copied or restored. */
+    @Volatile
+    var store: UserDictionaryStore? = store
+        private set
+
+    /** Closes the store's databases so their files can be copied or replaced. */
+    fun closeStore() {
+        store?.close()
+        store = null
+    }
+
+    /** Opens the store again after a backup or restore touched its databases. */
+    fun openStore(context: Context) {
+        store?.close()
+        store = SqliteUserDictionaryStore(context.applicationContext, ZhuyinMigration.NEW_DATABASE)
+    }
 
     companion object {
         private const val TAG = "ZhuyinEngine"
@@ -57,6 +73,22 @@ class ZhuyinEngine private constructor(
 
         /** Test hook: the engine [get] would return, or null, without loading one. */
         fun loadedEngineForTesting(): ZhuyinEngine? = instanceForTesting ?: processInstance
+
+        /**
+         * Closes the process engine's store so a backup or restore can copy or
+         * replace its database file. Returns whether a store was open;
+         * [openProcessStore] opens it again.
+         */
+        internal fun closeProcessStore(): Boolean {
+            val engine = processInstance ?: return false
+            engine.closeStore()
+            return true
+        }
+
+        /** Opens the process engine's store again after [closeProcessStore]. */
+        internal fun openProcessStore(context: Context) {
+            processInstance?.openStore(context)
+        }
 
         fun get(context: Context): ZhuyinEngine {
             instanceForTesting?.let { return it }

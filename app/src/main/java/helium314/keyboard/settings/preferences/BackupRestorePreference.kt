@@ -52,6 +52,7 @@ import helium314.keyboard.latin.checkVersionUpgrade
 import helium314.keyboard.latin.transferOldPinnedClips
 import helium314.keyboard.latin.utils.IntentUtils
 import helium314.keyboard.latin.utils.ZhuyinMigration
+import helium314.keyboard.latin.zhuyin.ZhuyinBackup
 
 @Composable
 fun BackupRestorePreference(setting: Setting) {
@@ -146,6 +147,7 @@ private fun backupLauncher(onError: (String) -> Unit): ManagedActivityResultLaun
                         fileStream.close()
                         zipStream.closeEntry()
                     }
+                    ZhuyinBackup.addToBackup(ctx, zipStream)
                     zipStream.putNextEntry(ZipEntry(PREFS_FILE_NAME))
                     settingsToJsonStream(ctx.prefs().all, zipStream)
                     zipStream.closeEntry()
@@ -204,6 +206,8 @@ private fun restoreLauncher(onError: (String) -> Unit): ManagedActivityResultLau
                             } else if (entry.name == Database.NAME) {
                                 anyMatch = true
                                 FileUtils.copyStreamToNewFile(zip, restoredDb)
+                            } else if (ZhuyinBackup.restoreEntry(ctx, entry.name, zip)) {
+                                anyMatch = true
                             } else if (entry.name == PREFS_FILE_NAME) {
                                 val prefLines = String(zip.readBytes()).split("\n")
                                 val prefs = ctx.prefs()
