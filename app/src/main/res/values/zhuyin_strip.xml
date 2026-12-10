@@ -8,6 +8,10 @@
     <string name="zhuyin_close_candidates">Close candidates</string>
     <!-- What a panel cell says in a field where the input is obscured. -->
     <string name="zhuyin_candidate">Candidate</string>
+    <!-- The left column's 單字 entry, read as its meaning. -->
+    <string name="zhuyin_single_characters">Single characters</string>
+    <!-- What a reading entry in the left column says in a field where the input is obscured. -->
+    <string name="zhuyin_alternative_reading">Alternative reading</string>
     <!-- The panel's page keys, top to bottom in its right column. -->
     <string name="zhuyin_previous_page">Previous page</string>
     <string name="zhuyin_next_page">Next page</string>

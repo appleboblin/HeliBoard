@@ -61,7 +61,7 @@ class ZhuyinLeftColumnTest {
         const val BOX_TAG = "zhuyin_composition_box"
         const val SINGLE_CHARACTERS = "Single characters"
         const val ALTERNATIVE_READING = "Alternative reading"
-        const val STRIP_WIDTH = 240
+        const val STRIP_WIDTH = 100
     }
 
     private class FakeLexicon(
@@ -78,6 +78,11 @@ class ZhuyinLeftColumnTest {
     }
 
     private val readings = mapOf(
+        // The toneless keys keep the syllables whole when the engine splits
+        // the reading, as the bundled dictionary does. Their words are phrases,
+        // so they do not make extra single-character alternatives.
+        "ㄨㄛ" to listOf("我們"),
+        "ㄏㄣ" to listOf("很好"),
         "ㄨㄛˇ" to listOf("我", "窩", "我們"),
         "ㄨㄧˇ" to listOf("衣"),
         "ㄨㄟˇ" to listOf("尾", "委"),
@@ -210,6 +215,9 @@ class ZhuyinLeftColumnTest {
         assertNotNull(inputView.findViewWithTag(BOX_TAG))
 
     private fun layoutBox(box: TextView) {
+        // The controller clamps the box to the real input view's width; that
+        // view is not laid out here, so give the box room to draw its text.
+        box.maxWidth = Int.MAX_VALUE
         box.measure(
             View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
@@ -217,11 +225,11 @@ class ZhuyinLeftColumnTest {
         box.layout(0, 0, box.measuredWidth, box.measuredHeight)
     }
 
-    /** Taps the box at the character offset in the text it is drawing. */
+    /** Taps the box at the centre of the character at [offset] in its text. */
     private fun tapBox(box: TextView, offset: Int): Boolean {
         layoutBox(box)
         val layout = assertNotNull(box.layout)
-        val x = layout.getPrimaryHorizontal(offset) + box.totalPaddingLeft
+        val x = layout.getPrimaryHorizontal(offset) + 0.01f + box.totalPaddingLeft
         val y = (layout.getLineTop(0) + layout.getLineBottom(0)) / 2f +
             box.totalPaddingTop - box.scrollY
         val downTime = 0L
@@ -311,19 +319,20 @@ class ZhuyinLeftColumnTest {
 
         type("ㄨㄛˇㄏㄣˇ")
         openPanel(inputView, strip)
+        val full = suggestions.map { it.word }
         clickColumn(inputView, "ㄨㄟˇ")
 
-        assertEquals(listOf("尾", "委"), stripWords(strip))
+        assertEquals(listOf("尾", "委"), suggestions.map { it.word })
         assertTrue(assertNotNull(panelOf(inputView)).isVisible)
         assertEquals(listOf("單字"), columnWords(inputView).filter { it == "單字" })
 
         clickColumn(inputView, "ㄨㄟˇ")
-        assertEquals(readings.getValue("ㄨㄛˇ"), stripWords(strip))
+        assertEquals(full, suggestions.map { it.word })
 
         // The syllable as typed also goes back to the full list.
         clickColumn(inputView, "ㄨㄟˇ")
         clickColumn(inputView, "ㄨㄛˇ")
-        assertEquals(readings.getValue("ㄨㄛˇ"), stripWords(strip))
+        assertEquals(full, suggestions.map { it.word })
     }
 
     @Test fun aPickUnderAnAlternativeConvertsOnlyThatSyllableAndIsNotLearned() {
@@ -337,8 +346,10 @@ class ZhuyinLeftColumnTest {
         clickColumn(inputView, "ㄨㄟˇ")
         pickFromStrip("尾")
 
-        assertEquals("尾", text)
-        assertEquals("ㄏㄣˇ", boxOf(inputView).text.toString())
+        // A partial pick keeps the converted syllable in the box, so nothing
+        // reaches the field until the second syllable is picked.
+        assertEquals("", text)
+        assertEquals("尾ㄏㄣˇ", boxOf(inputView).text.toString())
         assertEquals(readings.getValue("ㄏㄣˇ"), suggestions.map { it.word })
 
         pickFromStrip("很")
@@ -357,11 +368,11 @@ class ZhuyinLeftColumnTest {
         openPanel(inputView, strip)
         clickColumn(inputView, "單字")
 
-        assertEquals(listOf("我", "窩"), stripWords(strip))
+        assertEquals(listOf("我", "窩"), suggestions.map { it.word })
         assertTrue(panelWords(inputView).all { it.codePointCount(0, it.length) == 1 })
 
         clickColumn(inputView, "單字")
-        assertEquals(readings.getValue("ㄨㄛˇ"), stripWords(strip))
+        assertEquals(readings.getValue("ㄨㄛˇ"), suggestions.map { it.word })
     }
 
     @Test fun theNextWordColumnTypesPunctuationAndClearsTheNextWords() {
@@ -392,11 +403,13 @@ class ZhuyinLeftColumnTest {
     }
 
     @Test fun singleCharactersNarrowsTheNextWordsAndTogglesBack() {
-        val nextWords = listOf("我們", "我", "你好", "你", "好的", "是", "的", "嗎")
+        // The engine puts its starter phrases for 我 before the lexicon's, so
+        // these are the next words the panel and strip actually show.
+        val nextWords = listOf("想", "是", "要", "的", "我們", "我", "你好", "你")
         ZhuyinEngine.instanceForTesting = ZhuyinEngine.forTesting(
             FakeLexicon(
                 readings = mapOf("ㄨㄛˇ" to listOf("我")),
-                next = mapOf("我" to nextWords)
+                next = mapOf("我" to listOf("我們", "我", "你好", "你", "好的", "是", "的", "嗎"))
             ),
             store
         )

@@ -12,8 +12,10 @@ import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.widget.TextView
+import androidx.core.graphics.ColorUtils
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.common.ColorType
 import helium314.keyboard.latin.settings.Settings
@@ -38,9 +40,20 @@ class ZhuyinCompositionView(context: Context) : TextView(context) {
         const val PADDING_HORIZONTAL_DP = 8
         const val PADDING_VERTICAL_DP = 2
         const val CARET = "|"
+        const val HIGHLIGHT_ALPHA = 0x55
     }
 
     private val keyboardColors = Settings.getValues().mColors
+
+    /** The reading box's syllables, as ranges in the text it draws. */
+    private var syllableRanges: List<IntRange> = emptyList()
+
+    /** True only while the panel is open, so a tap on a syllable selects it. */
+    var takesSyllableTaps: Boolean = false
+        private set
+
+    /** Called with the syllable's index when a tap lands on it. */
+    var onSyllableTapped: ((Int) -> Unit)? = null
 
     init {
         tag = ZHUYIN_COMPOSITION_BOX_TAG
@@ -74,12 +87,16 @@ class ZhuyinCompositionView(context: Context) : TextView(context) {
      * typed) the description is neutral and the box is not a live region, so
      * TalkBack does not read the reading aloud.
      */
+    @JvmOverloads
     fun show(
         composing: String,
         convertedLength: Int,
         selectionStart: Int,
         selectionEnd: Int,
-        obscured: Boolean
+        obscured: Boolean,
+        highlightedSyllable: IntRange? = null,
+        syllables: List<IntRange> = emptyList(),
+        syllablesTappable: Boolean = false
     ) {
         if (composing.isEmpty()) {
             hide()
@@ -114,6 +131,24 @@ class ZhuyinCompositionView(context: Context) : TextView(context) {
                 )
             }
         }
+        syllableRanges = syllables.mapNotNull {
+            displayRange(it, composing.length, caretVisible, caretAt)
+        }
+        takesSyllableTaps = syllablesTappable && syllableRanges.isNotEmpty()
+        isClickable = takesSyllableTaps
+        val highlight = highlightedSyllable?.let {
+            displayRange(it, composing.length, caretVisible, caretAt)
+        }
+        if (highlight != null) {
+            display.setSpan(
+                BackgroundColorSpan(
+                    ColorUtils.setAlphaComponent(
+                        keyboardColors.get(ColorType.SUGGESTION_AUTO_CORRECT), HIGHLIGHT_ALPHA
+                    )
+                ),
+                highlight.first, highlight.last + 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+        }
         setText(display, TextView.BufferType.SPANNABLE)
         if (obscured) {
             contentDescription = context.getString(R.string.zhuyin_composition_box_description_obscured)
@@ -125,7 +160,89 @@ class ZhuyinCompositionView(context: Context) : TextView(context) {
         visibility = VISIBLE
     }
 
+    /**
+     * Maps a composing range to the text this view draws, after the caret has
+     * been inserted before [caretAt] when it is visible.
+     */
+    private fun displayRange(
+        range: IntRange,
+        length: Int,
+        caretVisible: Boolean,
+        caretAt: Int
+    ): IntRange? {
+        val start = range.first.coerceIn(0, length)
+        val end = (range.last + 1).coerceIn(0, length)
+        if (start >= end) return null
+        val displayStart = start + if (caretVisible && caretAt <= start) 1 else 0
+        val displayEnd = end + if (caretVisible && caretAt < end) 1 else 0
+        return displayStart until displayEnd
+    }
+
+    /**
+     * The character offset nearest [x], from the text's own painted widths.
+     * The box is one left-aligned line with no text scaling, so this is the
+     * same geometry the text is drawn with.
+     */
+    private fun textOffsetAt(x: Float): Int {
+        val value = text?.toString().orEmpty()
+        if (value.isEmpty()) return 0
+        val widths = FloatArray(value.length)
+        paint.getTextWidths(value, widths)
+        val measured = widths.sum()
+        if (measured <= 0f) {
+            // A font that cannot measure its text (Robolectric's does not):
+            // split the drawn line evenly, so a tap still picks a character.
+            val drawn = layout?.getLineWidth(0) ?: 0f
+            if (drawn <= 0f) return 0
+            return ((x / drawn) * value.length).toInt().coerceIn(0, value.length - 1)
+        }
+        var left = 0f
+        for (index in widths.indices) {
+            val right = left + widths[index]
+            if (x < right) return index
+            left = right
+        }
+        return value.length
+    }
+
+    /**
+     * A tap on a syllable selects it for the panel's column. Outside the panel
+     * this view takes no touches: the input view's touchable region does not
+     * cover it while the panel is closed, so taps reach the app behind it.
+     */
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (!takesSyllableTaps) return false
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                isPressed = true
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                isPressed = false
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                isPressed = false
+                val offset = textOffsetAt(
+                    (event.x - totalPaddingLeft + scrollX).coerceAtLeast(0f)
+                )
+                val index = syllableRanges.indexOfFirst {
+                    offset in it.first..it.last
+                }
+                if (index >= 0) {
+                    onSyllableTapped?.invoke(index)
+                    performClick()
+                }
+                return true
+            }
+        }
+        return true
+    }
+
     fun hide() {
+        syllableRanges = emptyList()
+        takesSyllableTaps = false
+        isClickable = false
         if (visibility == GONE && text.isEmpty()) return
         text = ""
         contentDescription = null
