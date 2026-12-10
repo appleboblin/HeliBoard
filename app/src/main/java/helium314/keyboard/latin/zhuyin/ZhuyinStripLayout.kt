@@ -15,8 +15,8 @@ object ZhuyinStripLayout {
      * @param dividerWidth the divider between two candidates
      * @param arrowWidth the down arrow's width, reserved only when it shows
      * @param selectedIndex the highlighted candidate, or a negative value for none
-     * @param forceArrow show the arrow even when the whole row fits, so an open
-     *        panel can always be closed
+     * @param forceArrow show the arrow even when the whole row fits, so the
+     *        panel's column can always be opened and an open panel closed
      */
     @JvmStatic
     @JvmOverloads
