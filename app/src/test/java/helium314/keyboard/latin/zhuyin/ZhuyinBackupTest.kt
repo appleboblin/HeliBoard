@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-package helium314.keyboard.latin
+package helium314.keyboard.latin.zhuyin
 
 import android.content.Context
 import android.content.pm.ApplicationInfo
@@ -14,11 +14,6 @@ import helium314.keyboard.latin.suggestions.SuggestionStripViewAccessor
 import helium314.keyboard.latin.utils.ZhuyinMigration
 import helium314.keyboard.latin.utils.prefs
 import helium314.keyboard.latin.utils.protectedPrefs
-import helium314.keyboard.latin.zhuyin.InMemoryZhuyinField
-import helium314.keyboard.latin.zhuyin.ZhuyinController
-import helium314.keyboard.latin.zhuyin.ZhuyinEngine
-import helium314.keyboard.settings.preferences.restoreSettingsBackup
-import helium314.keyboard.settings.preferences.writeSettingsBackup
 import io.github.appleboblin.zhuyin.android.SqliteUserDictionaryStore
 import org.junit.After
 import org.junit.Before
@@ -28,6 +23,7 @@ import org.xmlpull.v1.XmlPullParser
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -97,7 +93,9 @@ class ZhuyinBackupTest {
     }
 
     private fun backupZip(): ByteArray = ByteArrayOutputStream().use { output ->
-        writeSettingsBackup(context, output)
+        ZipOutputStream(output).use { zip ->
+            ZhuyinBackup.addToBackup(context, zip)
+        }
         output.toByteArray()
     }
 
@@ -112,6 +110,19 @@ class ZhuyinBackupTest {
             }
         }
         return entries
+    }
+
+    /** Feeds the entries to [ZhuyinBackup] like the settings restore does. */
+    private fun restoreWordList(zipBytes: ByteArray): Boolean {
+        ZipInputStream(ByteArrayInputStream(zipBytes)).use { zip ->
+            var entry = zip.nextEntry
+            while (entry != null) {
+                if (ZhuyinBackup.restoreEntry(context, entry.name, zip)) return true
+                zip.closeEntry()
+                entry = zip.nextEntry
+            }
+        }
+        return false
     }
 
     @Test
@@ -148,7 +159,7 @@ class ZhuyinBackupTest {
         engine.store!!.deleteEntry(entry)
         assertFalse(RESTORED_WORD in engine.store!!.getCandidates("ㄋㄧˇ"))
 
-        ByteArrayInputStream(backup).use { restoreSettingsBackup(context, it) }
+        assertTrue(restoreWordList(backup), "the backup should hold the word list")
 
         // The store the running engine hands out is the restored one.
         assertTrue(

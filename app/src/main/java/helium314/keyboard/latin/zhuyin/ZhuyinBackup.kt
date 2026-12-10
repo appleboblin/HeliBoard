@@ -43,25 +43,25 @@ object ZhuyinBackup {
     }
 
     /**
-     * Saves a backup entry for [applyRestore]. Returns whether [name] was the
-     * word list; the learning database and other entries are left alone.
+     * Restores the word list from the backup entry [name] and returns whether it
+     * was the word list; the learning database and other entries are left alone.
+     * The engine's store is closed around the swap and reopened on the restored
+     * file, so a running keyboard sees the restored words. A failed swap puts
+     * the old database back.
      */
-    fun readRestoreEntry(context: Context, name: String, input: InputStream): Boolean {
+    fun restoreEntry(context: Context, name: String, input: InputStream): Boolean {
         if (name != WORD_LIST_DATABASE) return false
-        FileUtils.copyStreamToNewFile(input, restoredFile(context))
+        val restored = restoredFile(context)
+        try {
+            FileUtils.copyStreamToNewFile(input, restored)
+            replaceWordList(context, restored)
+        } finally {
+            restored.delete()
+        }
         return true
     }
 
-    /**
-     * Replaces the word list with the one read from the backup, if there is
-     * one. The engine's store is closed around the swap and reopened on the
-     * restored file, so a running keyboard sees the restored words. A failed
-     * swap puts the old database back.
-     */
-    fun applyRestore(context: Context) {
-        val restored = restoredFile(context)
-        if (!restored.isFile) return
-
+    private fun replaceWordList(context: Context, restored: File) {
         val database = context.getDatabasePath(WORD_LIST_DATABASE)
         val old = File(database.path + OLD_SUFFIX)
         val wasOpen = ZhuyinEngine.closeProcessStore()
@@ -96,14 +96,7 @@ object ZhuyinBackup {
                 }
             }
             throw error
-        } finally {
-            restored.delete()
         }
-    }
-
-    /** Drops a word list entry from an archive that failed before it was applied. */
-    fun clearPendingRestore(context: Context) {
-        restoredFile(context).delete()
     }
 
     private fun restoredFile(context: Context): File =
