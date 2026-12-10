@@ -469,6 +469,41 @@ class ZhuyinPanelTest {
         assertTrue(inputView.findViewById<View>(R.id.keyboard_view).isVisible)
     }
 
+    @Test fun aRotationKeepsTheNextWordPanelOpenWhenTheWideStripHoldsEveryWord() {
+        val nextWords = listOf("天", "地", "玄", "黃", "宇", "宙", "洪", "荒")
+        ZhuyinEngine.instanceForTesting = ZhuyinEngine.forTesting(
+            FakeLexicon(
+                readings = mapOf("ㄨㄛˇ" to listOf("我")),
+                next = mapOf("我" to nextWords)
+            ),
+            InMemoryUserDictionaryStore()
+        )
+        val inputView = createInputView()
+        val strip = stripOf(inputView)
+        layoutStrip(strip)
+        startZhuyin()
+
+        type("ㄨㄛˇ")
+        pickFromStrip("我")
+        openPanel(inputView, strip)
+        assertTrue(assertNotNull(panelOf(inputView)).isVisible)
+        val list = suggestions
+        val next = list.map { it.word }
+
+        val rotatedView = rotateAndRestart()
+        val rotatedStrip = stripOf(rotatedView)
+        // A landscape strip is wide enough for every next word. The panel must
+        // stay open on them rather than close on the rotation.
+        layoutStrip(rotatedStrip, width = 2400)
+        rotatedStrip.setSuggestions(list, false, true)
+        idle()
+        layoutPanel(rotatedView, width = 1080)
+
+        assertTrue(assertNotNull(panelOf(rotatedView)).isVisible)
+        assertEquals(next, panelWords(rotatedView))
+        assertEquals(-90f, assertNotNull(rotatedStrip.findViewById<View>(R.id.zhuyin_more_key)).rotation)
+    }
+
     @Test fun aPartialPickKeepsThePanelOpenOnTheRest() {
         ZhuyinEngine.instanceForTesting = ZhuyinEngine.forTesting(
             FakeLexicon(
@@ -816,7 +851,7 @@ class ZhuyinPanelTest {
         assertTrue(inputView.findViewById<View>(R.id.keyboard_view).isVisible)
     }
 
-    @Test fun enterInThePanelShowsTheFieldsActionAndCommitsTheSelectedCandidate() {
+    @Test fun enterInThePanelCommitsTheSelectedCandidateAndShowsNextWords() {
         val inputView = createInputView()
         val strip = stripOf(inputView)
         layoutStrip(strip)
@@ -833,8 +868,10 @@ class ZhuyinPanelTest {
 
         assertEquals("你", text)
         assertEquals("", composingText)
-        assertFalse(assertNotNull(panelOf(inputView)).isVisible)
-        assertTrue(inputView.findViewById<View>(R.id.keyboard_view).isVisible)
+        // The first Enter converts; the panel turns to the committed word's
+        // next words instead of closing.
+        assertTrue(assertNotNull(panelOf(inputView)).isVisible)
+        assertTrue(panelWords(inputView).isNotEmpty())
     }
 
     @Test fun aHardwareZhuyinKeyKeepsThePanelOpenOnPageOneAndAnotherKeyClosesIt() {

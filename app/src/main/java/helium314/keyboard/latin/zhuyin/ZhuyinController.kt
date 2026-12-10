@@ -399,9 +399,11 @@ class ZhuyinController(
                 return true
             }
             // Nothing composing: the host types the newline or does the field's
-            // action, and the next-word panel closes.
+            // action, and the next-word panel closes. The newline ends the
+            // sentence, so its next words go too.
             unlearnCommitOnBackspace = false
             closePanel()
+            updateStrip()
             return false
         }
 
@@ -722,11 +724,18 @@ class ZhuyinController(
             return
         }
         val start = panelStartIndex(composing, entries.size)
-        if (start >= entries.size) {
-            // Before the rebuilt strip has a width it lays everything out; wait
-            // for its next layout instead of closing on that apparent list end.
-            if ((stripView?.width ?: 0) > 0) closePanel()
-            return
+        val pageStart = if (start >= entries.size) {
+            if (composing) {
+                // Before the rebuilt strip has a width it lays everything out; wait
+                // for its next layout instead of closing on that apparent list end.
+                if ((stripView?.width ?: 0) > 0) closePanel()
+                return
+            }
+            // A wide strip, such as landscape, can hold every next word. Keep
+            // the panel open on the full list rather than closing on a rotation.
+            0
+        } else {
+            start
         }
         val keyboard = (currentInputView?.findViewById<View>(R.id.keyboard_view)
             as? MainKeyboardView)?.keyboard
@@ -748,7 +757,7 @@ class ZhuyinController(
         panelPage = panel.update(
             ZhuyinPanelView.Content(
                 words = entries,
-                startIndex = start,
+                startIndex = pageStart,
                 page = panelPage,
                 rowCount = keyRows,
                 rowHeight = keyboard?.mMostCommonKeyHeight ?: 0,
