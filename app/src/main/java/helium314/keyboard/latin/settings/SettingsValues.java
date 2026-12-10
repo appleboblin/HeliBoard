@@ -341,17 +341,9 @@ public class SettingsValues {
         mPunctuationSuggestions = Settings.readPunctuationSuggestions(context);
     }
 
-    /**
-     * Whether this field asks for suggestions, ignoring the user's suggestion settings.
-     * Password fields and fields that set TYPE_TEXT_FLAG_NO_SUGGESTIONS say no, unless
-     * "Always show suggestions" overrides them.
-     */
-    public boolean fieldWantsSuggestions() {
-        return mInputAttributes.mShouldShowSuggestions || mOverrideShowingSuggestions;
-    }
-
     public boolean needsToLookupSuggestions() {
-        return fieldWantsSuggestions() && (mAutoCorrectEnabled || mSuggestionsEnabled);
+        return (mInputAttributes.mShouldShowSuggestions || mOverrideShowingSuggestions)
+                && (mAutoCorrectEnabled || mSuggestionsEnabled);
     }
 
     public boolean isWordSeparator(final int code) {
