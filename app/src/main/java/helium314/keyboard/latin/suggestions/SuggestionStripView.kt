@@ -245,6 +245,28 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         }
     }
 
+    /**
+     * Feeds the Zhuyin panel's Backspace or Enter through the strip's listener,
+     * so it takes the same path as the key with that code. The repeat count
+     * thins feedback the way a held key does.
+     */
+    fun inputZhuyinKey(code: Int, repeatCount: Int): Boolean {
+        if (!this::listener.isInitialized) return false
+        val isRepeat = repeatCount > 0
+        if (!isRepeat || repeatCount % 2 != 0) {
+            AudioAndHapticFeedbackManager.getInstance().performHapticAndAudioFeedback(
+                code, this, if (isRepeat) HapticEvent.KEY_REPEAT else HapticEvent.KEY_PRESS
+            )
+        }
+        listener.onCodeInput(
+            code,
+            Constants.SUGGESTION_STRIP_COORDINATE,
+            Constants.SUGGESTION_STRIP_COORDINATE,
+            isRepeat
+        )
+        return true
+    }
+
     private val layoutHelper = SuggestionStripLayoutHelper(
         context, attrs, defStyle, wordViews, dividerViews, debugInfoViews, zhuyinMoreKey
     )
