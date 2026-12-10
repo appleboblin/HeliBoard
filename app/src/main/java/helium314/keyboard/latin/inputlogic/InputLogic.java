@@ -221,12 +221,17 @@ public final class InputLogic {
         mInputLogicHandler.reset();
         mConnection.requestCursorUpdates(true, true);
         setInlineEmojiSearchAction(false);
-        if (isDifferentTextField) {
+        if (mOrientationChanged) {
+            // The app recreated its activity, so the device starts input in what it reports
+            // as a new field. The reading is still ours: keep it and redraw it in the
+            // rebuilt view, whichever field Android says this is.
+            mZhuyinController.onFieldRestarted(true);
+        } else if (isDifferentTextField) {
             boolean zhuyinOn = RichInputMethodManager.getInstance().getCurrentSubtype()
                     .getMainLayoutName().equals("zhuyin");
             mZhuyinController.onFieldStarted(zhuyinOn, settingsValues);
         } else {
-            mZhuyinController.onFieldRestarted(mOrientationChanged);
+            mZhuyinController.onFieldRestarted(false);
         }
         mOrientationChanged = false;
     }
