@@ -254,6 +254,33 @@ class ZhuyinLeftColumnTest {
 
     private fun occurrences(words: List<String>) = words.toSet()
 
+    @Test fun theArrowOpensTheColumnWhenEveryCandidateFitsInTheStrip() {
+        val inputView = createInputView()
+        val strip = stripOf(inputView)
+        // Wide enough for every candidate of the short reading.
+        layoutStrip(strip, width = 2000)
+        startZhuyin()
+
+        type("ㄨㄛˇ")
+        assertEquals(listOf("我", "窩", "我們"), stripWords(strip))
+        val arrow = assertNotNull(strip.findViewById<View>(R.id.zhuyin_more_key))
+        assertEquals(90f, arrow.rotation)
+
+        openPanel(inputView, strip)
+
+        assertTrue(assertNotNull(panelOf(inputView)).isVisible)
+        assertEquals(
+            listOf("ㄨㄛˇ", "ㄨㄧˇ", "ㄨㄟˇ", "ㄨ", "ㄨㄛˋ", "單字"),
+            columnWords(inputView)
+        )
+
+        // The column fixes a mistyped syllable even though the strip holds
+        // the whole candidate list.
+        clickColumn(inputView, "ㄨㄧˇ")
+        assertEquals(listOf("衣"), stripWords(strip))
+        assertNotNull(strip.findViewById<View>(R.id.zhuyin_more_key))
+    }
+
     @Test fun theColumnListsTheFirstSyllableItsAlternativesAndSingleCharacters() {
         val inputView = createInputView()
         val strip = stripOf(inputView)
