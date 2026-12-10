@@ -45,8 +45,12 @@
     },
     { "$": "keyboard_state_selector",
       "alphabet": { "label": "delete", "type": "function", "width": 0.1 },
-      "symbols": { "label": "action", "width": 0.1 },
-      "moreSymbols": { "label": "action", "width": 0.1 }
+      "symbols": { "label": "action", "popup": {
+        "main": { "label": "注音", "code": -10005 }
+      }, "width": 0.1 },
+      "moreSymbols": { "label": "action", "popup": {
+        "main": { "label": "注音", "code": -10005 }
+      }, "width": 0.1 }
     },
     { "$": "keyboard_state_selector",
       "alphabet": { "label": "action", "popup": {
