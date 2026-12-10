@@ -149,15 +149,27 @@ class ZhuyinPanelView(context: Context) : FrameLayout(context) {
         if (visibility != VISIBLE) stopRepeating()
     }
 
+    /**
+     * A rebuild during a held Backspace replaces its button, so the lift may
+     * only reach the panel. Any lift or cancel ends the repeat.
+     */
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_UP ||
+            event.actionMasked == MotionEvent.ACTION_CANCEL
+        ) {
+            stopRepeating()
+        }
+        return super.dispatchTouchEvent(event)
+    }
+
     /** One repeat tick, as the timer would send it. */
-    internal fun repeatBackspace() {
+    private fun repeatBackspace() {
         repeatCount++
         onBackspace?.invoke(repeatCount)
     }
 
     private fun layoutCells(): Int {
         removeAllViews()
-        stopRepeating()
         val state = content ?: return 0
         if (width <= 0 || height <= 0) return state.page
         if (state.startIndex >= state.words.size) return state.page
@@ -204,10 +216,19 @@ class ZhuyinPanelView(context: Context) : FrameLayout(context) {
         }
 
         if (columnWidth > 0) {
-            addDivider(wordWidth, state.topPadding, dividerWidth, y - state.topPadding)
+            // The column keeps the keyboard's full height even when the last
+            // page has fewer rows, so its keys never shrink.
+            val columnHeight = if (state.rowCount > 0 && state.rowHeight > 0) {
+                state.rowCount * state.rowHeight
+            } else {
+                (height - state.topPadding).coerceAtLeast(state.rowHeight)
+            }
+            addDivider(wordWidth, state.topPadding, dividerWidth, columnHeight)
             val hasPrevious = page > 0
             val hasNext = cells.last().last().index + 1 < state.words.size
-            addActionColumn(state, wordWidth + dividerWidth, y - state.topPadding, columnWidth, hasPrevious, hasNext)
+            addActionColumn(
+                state, wordWidth + dividerWidth, columnHeight, columnWidth, hasPrevious, hasNext
+            )
         }
         return page
     }

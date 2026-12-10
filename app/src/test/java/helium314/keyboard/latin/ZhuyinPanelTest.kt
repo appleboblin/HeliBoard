@@ -637,14 +637,14 @@ class ZhuyinPanelTest {
             )
         )
         idle()
-        // The touch deleted one symbol. The repeat timer's ticks (driven here
-        // directly, because the test handler captures delayed messages) delete
-        // the rest until the reading is gone and the panel closes.
+        // The touch deleted one symbol. Drive the timer's own tick: each tick
+        // rebuilds the panel, and the repeat must survive that until the
+        // reading is gone and the panel closes.
         val readingAfterOnePress = 2
-        val repeat = panel.javaClass.methods.first { it.name.startsWith("repeatBackspace") }
-        repeat.isAccessible = true
+        val tick = panel.javaClass.getDeclaredField("repeatTick").apply { isAccessible = true }
+            .get(panel) as Runnable
         repeat(readingAfterOnePress) {
-            repeat.invoke(panel)
+            tick.run()
             idle()
         }
 
