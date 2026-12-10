@@ -2,16 +2,26 @@
 package helium314.keyboard.latin.zhuyin
 
 import android.content.Context
+import android.text.InputType
+import android.view.View
+import android.view.inputmethod.EditorInfo
 import android.widget.FrameLayout
 import android.widget.TextView
+import androidx.core.content.edit
 import androidx.core.view.isVisible
 import androidx.test.core.app.ApplicationProvider
+import helium314.keyboard.accessibility.AccessibilityUtils
 import helium314.keyboard.event.Event
+import helium314.keyboard.keyboard.KeyboardTheme
+import helium314.keyboard.latin.InputAttributes
+import helium314.keyboard.latin.R
+import helium314.keyboard.latin.common.ColorType
 import helium314.keyboard.latin.common.Constants
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.settings.SettingsValues
 import helium314.keyboard.latin.suggestions.SuggestedWords
 import helium314.keyboard.latin.suggestions.SuggestionStripViewAccessor
+import helium314.keyboard.latin.utils.prefs
 import io.github.appleboblin.zhuyin.InMemoryUserDictionaryStore
 import io.github.appleboblin.zhuyin.ZhuyinLexicon
 import org.junit.Before
@@ -20,6 +30,7 @@ import org.robolectric.RobolectricTestRunner
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -77,6 +88,7 @@ class ZhuyinControllerLifecycleTest {
     )
 
     @Before fun loadSettings() {
+        AccessibilityUtils.init(context)
         Settings.init(context)
         Settings.getInstance().loadSettings(context)
         settings = Settings.getValues()
@@ -84,6 +96,16 @@ class ZhuyinControllerLifecycleTest {
 
     private fun controller(field: InMemoryZhuyinField, strip: RecordingStrip) =
         ZhuyinController({ engine }, field, strip)
+
+    private fun settingsFor(inputType: Int): SettingsValues {
+        val editorInfo = EditorInfo().apply { this.inputType = inputType }
+        return SettingsValues(
+            context,
+            context.prefs(),
+            context.resources,
+            InputAttributes(editorInfo, false, context.packageName)
+        )
+    }
 
     private fun type(controller: ZhuyinController, reading: String) {
         reading.forEach { symbol ->
@@ -192,5 +214,71 @@ class ZhuyinControllerLifecycleTest {
         assertFalse(controller.handleCodeInput(codePoint('ㄋ'.code)))
         assertEquals("", field.text)
         assertEquals(emptyList(), strip.words)
+    }
+
+    @Test fun aPasswordFieldKeepsTheReadingOutOfTalkBack() {
+        val field = InMemoryZhuyinField()
+        val strip = RecordingStrip()
+        val controller = controller(field, strip)
+        val view = FrameLayout(context)
+        controller.onInputViewReplaced(view)
+        controller.onFieldStarted(
+            true,
+            settingsFor(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        )
+
+        type(controller, "ㄋ")
+
+        val box = assertNotNull(view.findViewWithTag<TextView>(COMPOSITION_BOX_TAG))
+        assertEquals("Composing", box.contentDescription)
+        assertEquals(View.ACCESSIBILITY_LIVE_REGION_NONE, box.accessibilityLiveRegion)
+    }
+
+    @Test fun aNormalFieldStillDescribesTheReadingForTalkBack() {
+        val field = InMemoryZhuyinField()
+        val strip = RecordingStrip()
+        val controller = controller(field, strip)
+        val view = FrameLayout(context)
+        controller.onInputViewReplaced(view)
+        controller.onFieldStarted(true, settings)
+
+        type(controller, "ㄋ")
+
+        val box = assertNotNull(view.findViewWithTag<TextView>(COMPOSITION_BOX_TAG))
+        assertEquals(
+            context.getString(R.string.zhuyin_composition_box_description, "ㄋ"),
+            box.contentDescription
+        )
+        assertEquals(View.ACCESSIBILITY_LIVE_REGION_POLITE, box.accessibilityLiveRegion)
+    }
+
+    @Test fun theCompositionBoxUsesTheNewColoursAfterAThemeChange() {
+        val field = InMemoryZhuyinField()
+        val strip = RecordingStrip()
+        val controller = controller(field, strip)
+        val firstView = FrameLayout(context)
+        controller.onInputViewReplaced(firstView)
+        controller.onFieldStarted(true, settings)
+        type(controller, "ㄋㄧˇ")
+
+        val firstBox = assertNotNull(firstView.findViewWithTag<TextView>(COMPOSITION_BOX_TAG))
+        assertEquals(
+            Settings.getValues().mColors.get(ColorType.SUGGESTED_WORD),
+            firstBox.currentTextColor
+        )
+
+        // The theme changes and the keyboard reloads its settings, then Android
+        // replaces the input view because the theme rebuilds it.
+        context.prefs().edit { putString(Settings.PREF_THEME_COLORS, KeyboardTheme.THEME_DARK) }
+        Settings.getInstance().loadSettings(context, settings.mLocale, settings.mInputAttributes)
+        val newColor = Settings.getValues().mColors.get(ColorType.SUGGESTED_WORD)
+        assertNotEquals(firstBox.currentTextColor, newColor)
+
+        val secondView = FrameLayout(context)
+        controller.onInputViewReplaced(secondView)
+
+        val secondBox = assertNotNull(secondView.findViewWithTag<TextView>(COMPOSITION_BOX_TAG))
+        assertEquals(newColor, secondBox.currentTextColor)
+        assertEquals("ㄋㄧˇ", secondBox.text.toString())
     }
 }
