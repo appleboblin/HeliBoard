@@ -4,6 +4,7 @@ package helium314.keyboard.latin.zhuyin
 import io.github.appleboblin.zhuyin.InMemoryUserDictionaryStore
 import io.github.appleboblin.zhuyin.UserDictionaryEntry
 import io.github.appleboblin.zhuyin.UserDictionaryStore
+import io.github.appleboblin.zhuyin.UserDictionaryTransfer
 import java.io.InputStream
 import java.io.Writer
 
@@ -48,13 +49,24 @@ class ZhuyinSettingsActions(
      * are already in the list or appear twice in the file. Learned picks in the
      * file are not imported.
      */
-    fun import(input: InputStream): ZhuyinImportOutcome = TODO("import")
+    fun import(input: InputStream): ZhuyinImportOutcome {
+        scratchStore().use { scratch ->
+            val parsed = UserDictionaryTransfer.import(scratch, input, clock)
+            val known = store.allEntries().mapTo(mutableSetOf()) { it.zhuyin to it.word }
+            val fresh = scratch.allEntries().filter { known.add(it.zhuyin to it.word) }
+            store.applyImport(fresh, emptyList())
+            return ZhuyinImportOutcome(added = fresh.size, skipped = parsed.entries - fresh.size)
+        }
+    }
 
     /**
      * Writes the word list in Dynamic's JSON format, without learned picks.
      * @return how many words were written.
      */
-    fun export(writer: Writer): Int = TODO("export")
+    fun export(writer: Writer): Int {
+        UserDictionaryTransfer.export(store, writer, includeLearning = false)
+        return store.entryCount("")
+    }
 
     /**
      * Clears the learned picks and next-word pairs, keeping the word list.
