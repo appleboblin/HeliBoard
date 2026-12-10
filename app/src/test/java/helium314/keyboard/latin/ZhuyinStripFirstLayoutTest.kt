@@ -117,6 +117,10 @@ class ZhuyinStripFirstLayoutTest {
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
         )
         strip.layout(0, 0, width, strip.measuredHeight)
+        // The framework dispatches the global layout after a traversal; the row
+        // uses it to lay the first Zhuyin list out again once it has a width.
+        strip.findViewById<ViewGroup>(R.id.suggestions_strip)
+            .viewTreeObserver.dispatchOnGlobalLayout()
     }
 
     private fun stripWords(strip: SuggestionStripView): List<String> {

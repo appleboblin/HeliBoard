@@ -22,6 +22,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.View.OnLongClickListener
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.view.accessibility.AccessibilityEvent
 import android.widget.ImageButton
 import android.widget.ImageView
@@ -331,8 +332,8 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     /** Whether the current suggestions are Zhuyin's own list: its candidates or next words. */
     private var zhuyinList = false
 
-    /** Whether a Zhuyin list is waiting for the row to be laid out with a width. */
-    private var waitingForZhuyinStripWidth = false
+    /** The listener waiting for the Zhuyin row to get a width, if any. */
+    private var zhuyinWidthListener: ViewTreeObserver.OnGlobalLayoutListener? = null
 
     /**
      * [zhuyinList]: these are Zhuyin's candidates or next words. They are laid out in
@@ -365,20 +366,19 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
      * zero-width fallback, even after the toolbar hides and shows the row.
      */
     private fun relayoutZhuyinWhenStripHasWidth() {
-        if (waitingForZhuyinStripWidth) return
-        waitingForZhuyinStripWidth = true
-        suggestionsStrip.doOnNextLayout {
-            if (suggestionsStrip.width <= 0) {
-                // Still hidden; wait for the layout that shows the row.
-                waitingForZhuyinStripWidth = false
-                if (zhuyinList && suggestedWords.isNotEmpty()) relayoutZhuyinWhenStripHasWidth()
-                return@doOnNextLayout
-            }
-            waitingForZhuyinStripWidth = false
-            if (zhuyinList && suggestedWords.isNotEmpty()) {
-                setSuggestions(suggestedWords, direction != 1, true)
+        if (zhuyinWidthListener != null) return
+        val listener = object : ViewTreeObserver.OnGlobalLayoutListener {
+            override fun onGlobalLayout() {
+                if (suggestionsStrip.width <= 0) return
+                suggestionsStrip.viewTreeObserver.removeOnGlobalLayoutListener(this)
+                zhuyinWidthListener = null
+                if (zhuyinList && suggestedWords.isNotEmpty()) {
+                    setSuggestions(suggestedWords, direction != 1, true)
+                }
             }
         }
+        zhuyinWidthListener = listener
+        suggestionsStrip.viewTreeObserver.addOnGlobalLayoutListener(listener)
     }
 
     fun setExternalSuggestionView(view: View?, addCloseButton: Boolean) {
