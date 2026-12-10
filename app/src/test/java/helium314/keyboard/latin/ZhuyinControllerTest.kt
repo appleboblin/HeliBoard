@@ -704,6 +704,26 @@ class ZhuyinControllerTest {
         assertEquals(listOf("ㄋㄧˇ" to "擬"), store.getLearning().map { it.reading to it.word })
     }
 
+    @Test fun aNormalFieldStillLearnsWhenEnglishSuggestionsAndAutocorrectAreOff() {
+        // The user turned English suggestions and autocorrect off, so English looks
+        // nothing up here. Zhuyin still shows its candidates, so the field must learn.
+        latinIME.prefs().edit {
+            putBoolean(Settings.PREF_SHOW_SUGGESTIONS, false)
+            putBoolean(Settings.PREF_AUTO_CORRECTION, false)
+        }
+        startZhuyin()
+        assertFalse(Settings.getValues().needsToLookupSuggestions())
+
+        type("ㄋㄧˇ")
+        assertEquals(listOf("你", "妳", "擬"), suggestions.map { it.word })
+
+        pickWord("你")
+
+        assertEquals("你", text)
+        assertEquals(1, store.learningEntryCount())
+        assertEquals(listOf("ㄋㄧˇ" to "你"), store.getLearning().map { it.reading to it.word })
+    }
+
     @Test fun aPickRightAfterIncognitoTurnsOnStillCommitsTheTappedWord() {
         repeat(10) { store.recordSelection("ㄋㄧˇ", "擬") }
         startZhuyin()
