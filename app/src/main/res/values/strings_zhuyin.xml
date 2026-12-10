@@ -13,4 +13,7 @@
     <string name="zhuyin_test_field_clear" translatable="false">Clear</string>
     <!-- Spoken description of the composition box above the keyboard. -->
     <string name="zhuyin_composition_box_description" translatable="false">Composition: %1$s</string>
+    <!-- Spoken description of the composition box in fields where the input is obscured
+         (passwords), so TalkBack does not read the reading aloud. -->
+    <string name="zhuyin_composition_box_description_obscured" translatable="false">Composing</string>
 </resources>

@@ -5,6 +5,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import helium314.keyboard.accessibility.AccessibilityUtils
 import helium314.keyboard.event.Event
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
 import helium314.keyboard.latin.InputStyle
@@ -80,8 +81,19 @@ class ZhuyinController(
     private var currentInputView: View? = null
     private var compositionBoxLayoutListener: View.OnLayoutChangeListener? = null
 
+    /**
+     * Whether this field obscures what is typed, so the composition box must
+     * not say the reading. Set from the field's input type when it starts.
+     */
+    private var obscureInput = false
+
     /** Called when Android creates or replaces the input view, so the box follows it. */
     fun onInputViewReplaced(view: View) {
+        if (currentInputView !== view) {
+            // A replaced input view means new colours (a theme or day/night change),
+            // so the next box must be built with them.
+            dropCompositionBox()
+        }
         currentInputView = view
         if (!active) return
         val current = session ?: return
@@ -119,6 +131,9 @@ class ZhuyinController(
         readingStarted = false
         hideComposition()
         if (!active) return
+        obscureInput = AccessibilityUtils.instance.shouldObscureInput(
+            settingsValues.mInputAttributes.mInputType
+        )
 
         val currentSession = try {
             val engine = engineProvider()
@@ -357,7 +372,11 @@ class ZhuyinController(
             box.hide()
         } else {
             box.show(
-                edit.composing, edit.convertedLength, edit.selectionStart, edit.selectionEnd
+                edit.composing,
+                edit.convertedLength,
+                edit.selectionStart,
+                edit.selectionEnd,
+                obscureInput
             )
         }
     }
@@ -368,10 +387,10 @@ class ZhuyinController(
     }
 
     /**
-     * Returns the composition box, attaching it to the current input view after a
-     * theme change or the first field. It is a child of the full-screen input
-     * view but is positioned above the keyboard frame, so it draws over the app
-     * without changing the keyboard's height or touchable region.
+     * Returns the composition box, attaching it to the current input view. It is a
+     * child of the full-screen input view but is positioned above the keyboard frame,
+     * so it draws over the app without changing the keyboard's height or touchable
+     * region.
      */
     private fun compositionBox(): ZhuyinCompositionView? {
         val inputView = currentInputView as? ViewGroup ?: return null
@@ -397,6 +416,19 @@ class ZhuyinController(
         }
         positionCompositionBox(inputView, box)
         return box
+    }
+
+    /**
+     * Detaches and forgets the box, so the next one is created with the current
+     * colours. A replaced input view means the theme or the day/night colours changed.
+     */
+    private fun dropCompositionBox() {
+        val box = compositionBox ?: return
+        val oldParent = box.parent as? ViewGroup
+        compositionBoxLayoutListener?.let { oldParent?.removeOnLayoutChangeListener(it) }
+        oldParent?.removeView(box)
+        compositionBox = null
+        compositionBoxLayoutListener = null
     }
 
     private fun positionCompositionBox(inputView: View, box: ZhuyinCompositionView) {
