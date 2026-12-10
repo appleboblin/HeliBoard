@@ -761,6 +761,11 @@ public final class InputLogic {
         return mZhuyinController.isActive();
     }
 
+    /** Whether a Zhuyin reading is open and drawn in the composition box. */
+    public boolean isZhuyinComposing() {
+        return mZhuyinController.isComposing();
+    }
+
     /** Gives the Zhuyin controller the input view it draws the composition box in. */
     public void setZhuyinInputView(final View view) {
         mZhuyinController.onInputViewReplaced(view);
