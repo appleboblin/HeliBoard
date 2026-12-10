@@ -29,11 +29,11 @@ import kotlin.math.max
 const val ZHUYIN_PANEL_TAG = "zhuyin_panel"
 
 /**
- * The panel that takes the keys' place while a Zhuyin reading is open. It
- * draws one page of the candidates the strip could not fit, one cell per word,
- * in rows as tall as the keyboard's, with a column of paging, Backspace and
- * Enter keys on the right. The strip stays above it; this view only draws what
- * it is given and reports taps.
+ * The panel that takes the keys' place while a Zhuyin reading is open, then
+ * while its committed word has next words. It draws one page of the entries
+ * the strip could not fit, one cell per word, in rows as tall as the keyboard's,
+ * with a column of paging, Backspace and Enter keys on the right. The strip
+ * stays above it; this view only draws what it is given and reports taps.
  */
 class ZhuyinPanelView(context: Context) : FrameLayout(context) {
     /** Everything the controller hands the panel for one draw. */
@@ -59,7 +59,7 @@ class ZhuyinPanelView(context: Context) : FrameLayout(context) {
         const val DISABLED_IMAGE_ALPHA = 0x61
     }
 
-    /** Called with the candidate's index in the session's list. */
+    /** Called with the entry's index in the session's candidates or next words. */
     var onPick: ((Int) -> Unit)? = null
 
     /** Called with the repeat count: 0 for the press, then 1, 2, ... while held. */

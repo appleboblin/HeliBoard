@@ -99,10 +99,10 @@ class ZhuyinController(
     private var compositionBoxLayoutListener: View.OnLayoutChangeListener? = null
 
     /**
-     * Whether the candidate panel takes the keys' place. The panel shows the
-     * candidates after the strip's row, and the strip's arrow points up and
-     * closes it. It is closed by a commit that ends the composition (until the
-     * next-word panel), and by leaving the field.
+     * Whether the candidate or next-word panel takes the keys' place. The panel
+     * shows the entries after the strip's row, and the strip's arrow points up
+     * and closes it. A commit that ends the composition leaves it open on the
+     * committed word's next words, and it closes when nothing is left to show.
      */
     private var panelOpen = false
     private var panelView: ZhuyinPanelView? = null
@@ -398,8 +398,12 @@ class ZhuyinController(
                 updateStrip()
                 return true
             }
-            // Nothing composing: the host types the newline.
+            // Nothing composing: the host types the newline or does the field's
+            // action, and the next-word panel closes. The newline ends the
+            // sentence, so its next words go too.
             unlearnCommitOnBackspace = false
+            closePanel()
+            updateStrip()
             return false
         }
 
@@ -492,9 +496,6 @@ class ZhuyinController(
         unlearnCommitOnBackspace = edit.commit.isNotEmpty() && session?.learning == true
         readingStarted = edit.composing.isNotEmpty()
         showComposition(edit)
-        // Temporary until the next-word panel: a pick that commits everything
-        // closes the panel instead of switching it to next words.
-        if (panelOpen && edit.composing.isEmpty()) closePanel()
     }
 
     private fun showComposition(edit: SessionEdit) {
@@ -579,7 +580,7 @@ class ZhuyinController(
     private fun attachPanel(inputView: View) {
         val root = inputView as? ViewGroup ?: return
         val panel = panelView ?: ZhuyinPanelView(inputView.context).also {
-            it.onPick = ::pickPanelCandidate
+            it.onPick = ::pickPanelEntry
             it.onBackspace = ::panelBackspace
             it.onEnter = ::panelEnter
             it.onPageUp = { turnPanelPage(-1) }
@@ -651,9 +652,8 @@ class ZhuyinController(
     }
 
     /**
-     * The strip's arrow. While a reading is open it toggles the panel and
-     * returns true; with next words, the English popup keeps the arrow until
-     * the next-word panel arrives.
+     * The strip's arrow. While a reading is open it toggles the candidate
+     * panel; with next words it toggles the panel that continues them.
      */
     private fun onZhuyinArrow(): Boolean {
         if (!active) return false
@@ -662,8 +662,14 @@ class ZhuyinController(
             return true
         }
         val current = session ?: return false
-        if (current.composing.isEmpty()) return false
-        if (panelStartIndex(current.candidates.size) >= current.candidates.size) return false
+        val composing = current.composing.isNotEmpty()
+        val entries = if (composing) {
+            current.candidates.map { it.text }
+        } else {
+            current.nextWords
+        }
+        if (entries.isEmpty()) return false
+        if (panelStartIndex(composing, entries.size) >= entries.size) return false
         openPanel()
         return true
     }
@@ -695,7 +701,7 @@ class ZhuyinController(
         }
     }
 
-    /** Redraws the panel with the candidates after the strip's current row. */
+    /** Redraws the panel with the candidates or next words after the strip's current row. */
     private fun refreshPanel() {
         val panel = panelView ?: return
         if (!panelOpen) {
@@ -703,21 +709,33 @@ class ZhuyinController(
             return
         }
         val current = session
-        if (!active || current == null || current.composing.isEmpty()) {
+        if (!active || current == null) {
             closePanel()
             return
         }
-        val entries = current.candidates.map { it.text }
+        val composing = current.composing.isNotEmpty()
+        val entries = if (composing) {
+            current.candidates.map { it.text }
+        } else {
+            current.nextWords
+        }
         if (entries.isEmpty()) {
             closePanel()
             return
         }
-        val start = panelStartIndex(entries.size)
-        if (start >= entries.size) {
-            // Before the rebuilt strip has a width it lays everything out; wait
-            // for its next layout instead of closing on that apparent list end.
-            if ((stripView?.width ?: 0) > 0) closePanel()
-            return
+        val start = panelStartIndex(composing, entries.size)
+        val pageStart = if (start >= entries.size) {
+            if (composing) {
+                // Before the rebuilt strip has a width it lays everything out; wait
+                // for its next layout instead of closing on that apparent list end.
+                if ((stripView?.width ?: 0) > 0) closePanel()
+                return
+            }
+            // A wide strip, such as landscape, can hold every next word. Keep
+            // the panel open on the full list rather than closing on a rotation.
+            0
+        } else {
+            start
         }
         val keyboard = (currentInputView?.findViewById<View>(R.id.keyboard_view)
             as? MainKeyboardView)?.keyboard
@@ -739,7 +757,7 @@ class ZhuyinController(
         panelPage = panel.update(
             ZhuyinPanelView.Content(
                 words = entries,
-                startIndex = start,
+                startIndex = pageStart,
                 page = panelPage,
                 rowCount = keyRows,
                 rowHeight = keyboard?.mMostCommonKeyHeight ?: 0,
@@ -774,20 +792,28 @@ class ZhuyinController(
         stripView?.inputZhuyinKey(Constants.CODE_ENTER, 0)
     }
 
-    /** The candidate the panel starts at: after the strip's window and its laid-out row. */
-    private fun panelStartIndex(candidateCount: Int): Int {
+    /**
+     * The entry the panel starts at: after the strip's window and its laid-out
+     * row. Next words are passed to the strip from their start, so only the
+     * candidates' window offset applies there.
+     */
+    private fun panelStartIndex(composing: Boolean, entryCount: Int): Int {
         val stripEnd = stripView?.firstSuggestionNotShown ?: 0
-        return (candidateWindowStart + stripEnd).coerceIn(0, candidateCount)
+        val offset = if (composing) candidateWindowStart else 0
+        return (offset + stripEnd).coerceIn(0, entryCount)
     }
 
-    private fun pickPanelCandidate(index: Int) {
+    private fun pickPanelEntry(index: Int) {
         if (!active || !panelOpen) return
         val current = session ?: return
-        if (index !in current.candidates.indices) {
+        val composing = current.composing.isNotEmpty()
+        val entryCount = if (composing) current.candidates.size else current.nextWords.size
+        if (index !in 0 until entryCount) {
             refreshPanel()
             return
         }
-        applyEdit(current.pick(index))
+        val edit = if (composing) current.pick(index) else current.pickNextWord(index)
+        applyEdit(edit)
         updateStrip()
     }
 
@@ -824,11 +850,11 @@ class ZhuyinController(
         } else {
             SuggestedWords.NOT_A_SELECTED_INDEX
         }
-        // Candidates past the strip's 18-entry window are the panel's too, so
-        // the arrow must show even when the whole window fits in the row.
-        stripView?.setZhuyinHasMoreCandidates(
-            composing && candidateWindowStart + entries.size < allEntries.size
-        )
+        // Candidates or next words past the strip's 18-entry window are the
+        // panel's too, so the arrow must show even when the whole window fits
+        // in the row.
+        val windowEnd = if (composing) candidateWindowStart + entries.size else entries.size
+        stripView?.setZhuyinHasMoreCandidates(windowEnd < allEntries.size)
 
         if (entries.isEmpty()) {
             candidateWindowStart = 0
