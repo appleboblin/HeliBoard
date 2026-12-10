@@ -55,6 +55,7 @@ import helium314.keyboard.latin.utils.prefs
 import helium314.keyboard.latin.utils.removeFirst
 import helium314.keyboard.latin.utils.removePinnedKey
 import helium314.keyboard.latin.utils.setToolbarButtonsActivatedStateOnPrefChange
+import helium314.keyboard.latin.zhuyin.StripVisibility
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 import kotlin.math.min
@@ -260,6 +261,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         }
 
         toolbarExpandKey.scaleX = (if (toolbarVisible) -1f else 1f) * direction
+        StripVisibility.logFromStrip("setToolbarVisibility", this, suggestionsStrip, toolbarVisible)
     }
 
     /** Whether the current suggestions are Zhuyin's own list: its candidates or next words. */
@@ -329,8 +331,12 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     override fun onVisibilityChanged(view: View, visibility: Int) {
         super.onVisibilityChanged(view, visibility)
         // workaround for a bug with inline suggestions views that just keep showing up otherwise, https://github.com/HeliBorg/HeliBoard/pull/386
-        if (view === this)
+        if (view === this) {
             suggestionsStrip.visibility = visibility
+            StripVisibility.logFromStrip(
+                "onVisibilityChanged", this, suggestionsStrip, toolbarContainer.visibility == VISIBLE
+            )
+        }
     }
 
     override fun onDetachedFromWindow() {
