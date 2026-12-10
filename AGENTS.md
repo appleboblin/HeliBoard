@@ -1,8 +1,8 @@
 # AGENTS.md: appleboblin/HeliBoard
 
-This is the owner's fork of [HeliBoard](https://github.com/HeliBorg/HeliBoard). The goal is one keyboard app for English and Zhuyin, with the Zhuyin engine from `appleboblin/zhuyin-engine` (`~/github/zhuyin-engine`).
+This is the owner's fork of [HeliBoard](https://github.com/HeliBorg/HeliBoard): one keyboard app for English and Zhuyin. The Zhuyin engine is `appleboblin/zhuyin-engine` (`~/github/zhuyin-engine`), checked out as the `zhuyin-engine` submodule. The fork's own code is in `app/src/main/java/helium314/keyboard/latin/zhuyin/`.
 
-The plan, its phases and the issues for each phase live in the owner's planning repo, `appleboblin/zhuyin-keyboard` (`~/github/zhuyin-keyboard`): read `docs/heliboard/PLAN.md` there before design work. Day-to-day bugs and tasks for the keyboard are issues in this repo.
+The plans, and the issues that span both code repos, live in the owner's planning repo, `appleboblin/zhuyin-keyboard` (`~/github/zhuyin-keyboard`). Before design work, read `docs/heliboard/PLAN.md` and `SPEC.md` there, along with its `GLOSSARY.md` for the words to use and its `docs/adr/`. ADR-0003 says how Zhuyin code reaches upstream's `InputLogic`: through the field port and named lifecycle events, not new hooks. Day-to-day bugs and tasks for the keyboard are issues in this repo.
 
 ## Upstream
 
@@ -28,9 +28,14 @@ The `upstream` remote (`HeliBorg/HeliBoard`) is fetch-only; its push URL is set 
 
 ## Building and testing
 
-- `nix develop` gives the toolchain: JDK 17 as `JAVA_HOME` for the build, JDK 21 as `JAVA21_HOME` for the unit tests, and the Android SDK with platform 37, build-tools and NDK 28.
-- `./gradlew assembleDebug` builds `app/build/outputs/apk/debug/`. The package is `helium314.keyboard.debug`, so it installs next to other keyboards.
-- `./gradlew -Dorg.gradle.java.home=$JAVA21_HOME :app:testDebugUnitTest` runs the unit tests. They need Java 21 because Robolectric is pinned to Android SDK 36.
+- After cloning, run `git submodule update --init` so the engine is there; the build won't find it otherwise.
+- `nix develop` gives the toolchain:
+  - JDK 17 as `JAVA_HOME`, for the build;
+  - JDK 21 as `JAVA21_HOME`, for the unit tests;
+  - the Android SDK with platform 37, build-tools and NDK 28.
+- `./gradlew assembleDebug` puts the APK in `app/build/outputs/apk/debug/`. Its package is `helium314.keyboard.debug`, so it installs alongside the official HeliBoard.
+- `./gradlew -Dorg.gradle.java.home=$JAVA21_HOME :app:testDebugUnitTest` runs the unit tests. They need Java 21 because Robolectric is pinned to Android SDK 36. Add `--tests "helium314.keyboard.latin.zhuyin.*" --tests "*Zhuyin*"` to run only the Zhuyin tests.
+- Keyboard changes are also run on the emulator or the phone before review, not only unit-tested.
 - CI runs on every PR into `zhuyin` (`.github/workflows/build-test-auto.yml`): it checks out the engine submodule and runs `:app:testRunTestsUnitTest`, which skips the tests upstream marks as known to fail, and leaves out `XLinkTest`, which only checks upstream's web links. A PR needs it green. The engine's own tests run in the zhuyin-engine repo's CI.
 
 ## Working agreement
