@@ -180,7 +180,7 @@ class ZhuyinLicenceReflowTest {
     }
 
     @Test
-    fun keepsCommentBlocks() {
+    fun showsCommentBlocksAsJoinedParagraphsWithoutMarkers() {
         val text = lines(
             "/*",
             " * Copyrighy (c) 1999 TaBE Project. All rights reserved.",
@@ -189,12 +189,106 @@ class ZhuyinLicenceReflowTest {
             " * Redistribution and use in source and binary forms, with or without",
             " * modification, are permitted provided that the following conditions",
             " * are met:",
+            " */",
+        )
+
+        assertEquals(
+            lines(
+                "Copyrighy (c) 1999 TaBE Project. All rights reserved. Copyright (c) 1999 Pai-Hsiang Hsiao. All rights reserved.",
+                "",
+                "Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:",
+            ),
+            reflowLicenceText(text),
+        )
+    }
+
+    @Test
+    fun keepsNumberedItemsInsideCommentBlocks() {
+        val text = lines(
+            "/*",
             " * 1. Redistributions of source code must retain the above copyright",
             " *    notice, this list of conditions and the following disclaimer.",
+            " * 2. Redistributions in binary form must reproduce the above copyright",
+            " *    notice, this list of conditions and the following disclaimer in the",
+            " *    documentation and/or other materials provided with the distribution.",
+            " */",
+        )
+
+        assertEquals(
+            lines(
+                "1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.",
+                "2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.",
+            ),
+            reflowLicenceText(text),
+        )
+    }
+
+    @Test
+    fun keepsCommentTextApartFromTheLinesAroundIt() {
+        val text = lines(
+            "Prose before the comment.",
+            "/*",
+            " * Comment paragraph.",
+            " */",
+            "Prose after the comment.",
+        )
+
+        assertEquals(
+            lines(
+                "Prose before the comment.",
+                "Comment paragraph.",
+                "Prose after the comment.",
+            ),
+            reflowLicenceText(text),
+        )
+    }
+
+    @Test
+    fun leavesIrregularCommentBlocksAlone() {
+        val text = lines(
+            "/*",
+            " * A starred line.",
+            "A line without a star.",
+            " * Another starred line.",
             " */",
         )
 
         assertEquals(text, reflowLicenceText(text))
+    }
+
+    @Test
+    fun reflowsTheWholeLibtabeLicenceWithoutMarkers() {
+        val reflowed = reflowLicenceText(File("../zhuyin-engine/data/libtabe_LICENSE.txt").readText()).lines()
+
+        assertFalse(reflowed.any { it.trimStart().startsWith("*") }, "comment markers")
+        assertFalse(reflowed.contains("/*"), "opening markers")
+        assertFalse(reflowed.contains("*/"), "closing markers")
+        assertTrue(
+            reflowed.contains(
+                "Copyrighy (c) 1999 TaBE Project. All rights reserved. Copyright (c) 1999 Pai-Hsiang Hsiao. All rights reserved."
+            )
+        )
+        assertTrue(
+            reflowed.contains(
+                "1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer."
+            )
+        )
+        assertTrue(
+            reflowed.contains(
+                "3. All advertising materials mentioning features or use of this software must display the following acknowledgement: This product includes software developed by Pai-Hsiang Hsiao and contributors for TaBE Project"
+            )
+        )
+        assertTrue(
+            reflowed.contains(
+                "Copyright (c) 1999 Computer Systems and Communication Lab, Institute of Information Science, Academia Sinica. All rights reserved."
+            )
+        )
+        assertTrue(
+            reflowed.any {
+                it.startsWith("THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND") &&
+                    it.endsWith("SUCH DAMAGE.")
+            }
+        )
     }
 
     @Test
