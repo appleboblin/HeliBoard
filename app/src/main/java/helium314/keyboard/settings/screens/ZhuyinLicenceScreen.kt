@@ -91,9 +91,12 @@ fun ZhuyinLicencesScreen(onClickBack: () -> Unit) {
 private fun LicenceDetail(entry: ZhuyinLicence, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val text = remember(entry) {
-        entry.assets.joinToString("\n\n") { asset ->
-            context.assets.open(asset.assetPath).bufferedReader(Charsets.UTF_8).use { it.readText() }
-        }
+        // Join the files' hard-wrapped lines for the screen only; the assets stay verbatim.
+        reflowLicenceText(
+            entry.assets.joinToString("\n\n") { asset ->
+                context.assets.open(asset.assetPath).bufferedReader(Charsets.UTF_8).use { it.readText() }
+            }
+        )
     }
 
     Column(
