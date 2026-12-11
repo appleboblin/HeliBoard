@@ -74,6 +74,12 @@ class ZhuyinPanelView(context: Context) : FrameLayout(context) {
         const val DIVIDER_ALPHA = 0x55
         const val ACTION_COUNT = 4
         const val DISABLED_IMAGE_ALPHA = 0x61
+
+        /** The least contrast the chosen left-column entry needs to be read. */
+        const val MIN_CHOSEN_ENTRY_CONTRAST = 4.5
+
+        /** Steps the chosen entry's colour moves toward the plain text colour. */
+        const val CONTRAST_BLEND_STEPS = 100
     }
 
     /** Called with the entry's index in the session's candidates or next words. */
@@ -351,6 +357,40 @@ class ZhuyinPanelView(context: Context) : FrameLayout(context) {
         }
     }
 
+    /**
+     * The colour the chosen left-column entry is drawn in: the theme's accent,
+     * or the nearest blend of the accent and the plain text colour that reaches
+     * [MIN_CHOSEN_ENTRY_CONTRAST] on the strip. The accent is a fill colour on
+     * many themes, so as text on the strip it can be nearly invisible; blending
+     * only as far as the threshold keeps as much of its hue as possible. An
+     * accent that already reads well is returned unchanged.
+     */
+    private fun chosenEntryColor(): Int {
+        val accent = colors.get(ColorType.EMOJI_CATEGORY_SELECTED)
+        val textColor = colors.get(ColorType.SUGGESTED_WORD)
+        // The strip can be translucent, so judge it over the keyboard's background.
+        val strip = ColorUtils.setAlphaComponent(
+            ColorUtils.compositeColors(
+                colors.get(ColorType.STRIP_BACKGROUND),
+                colors.get(ColorType.MAIN_BACKGROUND)
+            ),
+            0xFF
+        )
+        if (ColorUtils.calculateContrast(accent, strip) >= MIN_CHOSEN_ENTRY_CONTRAST) {
+            return accent
+        }
+        for (step in 1..CONTRAST_BLEND_STEPS) {
+            val blended = ColorUtils.blendARGB(
+                accent, textColor, step / CONTRAST_BLEND_STEPS.toFloat()
+            )
+            if (ColorUtils.calculateContrast(blended, strip) >= MIN_CHOSEN_ENTRY_CONTRAST) {
+                return blended
+            }
+        }
+        // The plain text colour is no better than this theme gets.
+        return textColor
+    }
+
     private fun addColumnEntries(
         state: Content,
         x: Int,
@@ -366,15 +406,17 @@ class ZhuyinPanelView(context: Context) : FrameLayout(context) {
         }
         val segment = height / entries.size
         val lastSegment = height - segment * (entries.size - 1)
+        val chosenColor = chosenEntryColor()
         for (index in entries.indices) {
             val entry = entries[index]
             val entryHeight = if (index == entries.lastIndex) lastSegment else segment - dividerWidth
-            // The chosen entry is in the theme's accent colour, and every other
-            // entry keeps the plain suggestion colour, whether or not something
-            // is chosen. No entry uses the hint colour, which some themes make
-            // the same as the text.
+            // The chosen entry is in the theme's accent colour, moved toward the
+            // plain suggestion colour when the accent alone cannot be read on the
+            // strip. Every other entry keeps the plain suggestion colour, whether
+            // or not something is chosen. No entry uses the hint colour, which
+            // some themes make the same as the text.
             val textColor = if (entry.selected) {
-                colors.get(ColorType.EMOJI_CATEGORY_SELECTED)
+                chosenColor
             } else {
                 colors.get(ColorType.SUGGESTED_WORD)
             }
