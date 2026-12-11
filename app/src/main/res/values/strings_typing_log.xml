@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The opt-in typing log's settings. Kept out of strings.xml so upstream merges stay small. -->
+<resources>
+    <string name="typing_log_title">Typing log</string>
+    <string name="typing_log_settings_summary">A private on-device record for measuring suggestions</string>
+    <string name="typing_log_switch_summary">Records committed words, what the suggestion strip offered, autocorrects, undos, Zhuyin picks and letter tap positions. Never in password or incognito fields. Kept on this phone until you clear it.</string>
+    <string name="typing_log_clear">Clear typing log</string>
+    <string name="typing_log_clear_summary">Deletes every record. This cannot be undone.</string>
+    <string name="typing_log_clear_confirm_title">Clear typing log?</string>
+    <string name="typing_log_clear_confirm_message">Every recorded word, pick, autocorrect and tap will be deleted from this phone. This cannot be undone.</string>
+    <string name="typing_log_cleared">Typing log cleared</string>
+    <string name="typing_log_export">Export typing log</string>
+    <string name="typing_log_export_summary">Saves the database file wherever you choose.</string>
+    <string name="typing_log_export_done">Typing log exported</string>
+    <string name="typing_log_export_failed">Could not export the typing log</string>
+</resources>
