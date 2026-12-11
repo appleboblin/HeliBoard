@@ -11,6 +11,7 @@ import helium314.keyboard.keyboard.KeyboardId
 import helium314.keyboard.keyboard.KeyboardLayoutSet
 import helium314.keyboard.keyboard.PopupKeysKeyboard
 import helium314.keyboard.keyboard.internal.KeyboardParams
+import helium314.keyboard.keyboard.internal.PopupKeySpec
 import helium314.keyboard.keyboard.internal.keyboard_parser.KeyboardParser
 import helium314.keyboard.keyboard.internal.keyboard_parser.LayoutParser
 import helium314.keyboard.keyboard.internal.keyboard_parser.LocaleKeyboardInfos
@@ -28,6 +29,7 @@ import helium314.keyboard.latin.utils.SubtypeLocaleUtils.displayName
 import helium314.keyboard.latin.utils.SubtypeSettings
 import helium314.keyboard.latin.utils.mainLayoutNameOrQwerty
 import helium314.keyboard.latin.utils.prefs
+import java.util.Locale
 import org.junit.After
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -315,6 +317,58 @@ class ZhuyinLayoutTest {
             .sortedBy { it.x }
         val defaultX = popupKeyboard.defaultCoordX
         assertEquals("注音", bottomRow.first { defaultX >= it.x && defaultX < it.x + it.width }.label)
+    }
+
+    @Test fun otherActionKeysKeepUpstreamPopupColours() {
+        val settings = settingsValues(numberRow = false, numberRowInSymbols = false)
+        val editorInfo = EditorInfo().apply { inputType = InputType.TYPE_CLASS_TEXT }
+
+        // A label popup on a non-Zhuyin action key keeps the normal popup
+        // colours, as it did upstream.
+        val englishSubtype = RichInputMethodSubtype.get(
+            SubtypeSettings.getResourceSubtypesForLocale("en-US".constructLocale())
+                .first { it.mainLayoutNameOrQwerty() == "qwerty" }
+        )
+        val englishKeyboard = KeyboardLayoutSet.Builder(latinIME, editorInfo, settings)
+            .setSubtype(englishSubtype)
+            .setKeyboardGeometry(1080, 800)
+            .build()
+            .getKeyboard(KeyboardElement.ALPHABET)
+        val englishEnter = englishKeyboard.sortedKeys.first { it.code == Constants.CODE_ENTER }
+        // Upstream still gives action keys with icon popups the action popup colours.
+        assertTrue(englishEnter.hasActionKeyPopups())
+        val actionKeyWithLabelPopup = Key(
+            englishEnter,
+            arrayOf(PopupKeySpec("abc", false, Locale.ENGLISH)),
+            null,
+            Key.BACKGROUND_TYPE_ACTION,
+            Constants.CODE_ENTER,
+            null
+        )
+        assertFalse(actionKeyWithLabelPopup.hasActionKeyPopups())
+        val otherPopupKeyboard = PopupKeysKeyboard.Builder(
+            latinIME, actionKeyWithLabelPopup, englishKeyboard, false, 0, 0, Paint()
+        ).build()
+        assertEquals(
+            Key.BACKGROUND_TYPE_NORMAL,
+            otherPopupKeyboard.sortedKeys.first { it.label == "abc" }.backgroundType
+        )
+
+        // Zhuyin's Enter keeps the action popup colours for its 注音 label popup.
+        val zhuyinKeyboard = KeyboardLayoutSet.Builder(latinIME, editorInfo, settings)
+            .setSubtype(RichInputMethodSubtype.get(zhuyinSubtype))
+            .setKeyboardGeometry(1080, 800)
+            .build()
+            .getKeyboard(KeyboardElement.ALPHABET)
+        val zhuyinEnter = zhuyinKeyboard.sortedKeys.first { it.code == Constants.CODE_ENTER }
+        assertTrue(zhuyinEnter.hasActionKeyPopups())
+        val zhuyinPopupKeyboard = PopupKeysKeyboard.Builder(
+            latinIME, zhuyinEnter, zhuyinKeyboard, false, 0, 0, Paint()
+        ).build()
+        assertEquals(
+            Key.BACKGROUND_TYPE_ACTION,
+            zhuyinPopupKeyboard.sortedKeys.first { it.label == "注音" }.backgroundType
+        )
     }
 
     private fun buildAllKeyboards(settings: SettingsValues) {
