@@ -2,7 +2,6 @@
 package helium314.keyboard.latin.zhuyin
 
 import android.content.Context
-import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Handler
 import android.os.Looper
@@ -89,17 +88,6 @@ class ZhuyinPanelView(context: Context) : FrameLayout(context) {
 
     private val colors = Settings.getValues().mColors
 
-    /**
-     * The theme's accent colour, which the theme colours expose as the action
-     * key's background. The left column fills its active entry with it.
-     */
-    private val accentColor = colors.get(ColorType.ACTION_KEY_BACKGROUND)
-
-    /** Text that stays readable on [accentColor]: whichever of black and white contrasts more. */
-    private val accentTextColor =
-        if (ColorUtils.calculateContrast(Color.BLACK, accentColor) >=
-            ColorUtils.calculateContrast(Color.WHITE, accentColor)
-        ) Color.BLACK else Color.WHITE
     private val dividerWidth = max(1, (resources.displayMetrics.density).toInt())
     private val repeatHandler = Handler(Looper.getMainLooper())
     private val repeatStartTimeout: Int
@@ -344,23 +332,27 @@ class ZhuyinPanelView(context: Context) : FrameLayout(context) {
             orientation = LinearLayout.VERTICAL
             colors.setBackground(this, ColorType.STRIP_BACKGROUND)
         }
+        val hasSelectedEntry = entries.any { it.selected }
         val segment = height / entries.size
         val lastSegment = height - segment * (entries.size - 1)
         for (index in entries.indices) {
             val entry = entries[index]
             val entryHeight = if (index == entries.lastIndex) lastSegment else segment - dividerWidth
+            // As in the strip: the selected entry is in the full-strength text colour,
+            // the others are dimmed like key hints, and with no selection every entry
+            // keeps the plain suggestion colour.
+            val textColor = when {
+                entry.selected -> colors.get(ColorType.SUGGESTION_AUTO_CORRECT)
+                hasSelectedEntry -> colors.get(ColorType.KEY_HINT_TEXT)
+                else -> colors.get(ColorType.SUGGESTED_WORD)
+            }
             val view = TextView(context, null, R.attr.suggestionWordStyle).apply {
                 text = entry.text
                 isSingleLine = true
                 gravity = Gravity.CENTER
                 ellipsize = TextUtils.TruncateAt.END
-                if (entry.selected) {
-                    setTextColor(accentTextColor)
-                    background = ColorDrawable(accentColor)
-                } else {
-                    setTextColor(colors.get(ColorType.SUGGESTED_WORD))
-                    colors.setBackground(this, ColorType.STRIP_BACKGROUND)
-                }
+                setTextColor(textColor)
+                colors.setBackground(this, ColorType.STRIP_BACKGROUND)
                 contentDescription = when (entry.kind) {
                     ZhuyinColumnKind.READING -> if (state.obscureInput) {
                         context.getString(R.string.zhuyin_alternative_reading)
