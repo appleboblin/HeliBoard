@@ -622,6 +622,64 @@ class ZhuyinPanelTest {
         assertEquals("你", text)
     }
 
+    @Test fun hidingTheKeyboardWhileThePanelIsOpenBringsTheKeysBackWithThePanelClosed() {
+        // Showing the keyboard again reads the selected subtype from
+        // preferences, as Android's restart does; a user who types Zhuyin has
+        // it selected.
+        SubtypeSettings.addEnabledSubtype(latinIME.prefs(), zhuyinSubtype)
+        SubtypeSettings.setSelectedSubtype(latinIME.prefs(), zhuyinSubtype)
+        val inputView = createInputView()
+        val strip = stripOf(inputView)
+        layoutStrip(strip)
+        startZhuyin()
+        type("ㄋㄧˇ")
+        openPanel(inputView, strip)
+        assertTrue(assertNotNull(panelOf(inputView)).isVisible)
+        assertFalse(inputView.findViewById<View>(R.id.keyboard_view).isVisible)
+
+        // Back hides the keyboard without finishing the field: Android tells
+        // the input method the view is going away, then the window hides.
+        latinIME.mHandler.onFinishInputView(false)
+        latinIME.onWindowHidden()
+        idle()
+
+        assertFalse(
+            assertNotNull(panelOf(inputView)).isVisible,
+            "the panel closes when the keyboard hides"
+        )
+        assertTrue(
+            inputView.findViewById<View>(R.id.keyboard_view).isVisible,
+            "the keys are back when the keyboard hides"
+        )
+
+        // Tapping the field shows the keyboard again in the same editor, so
+        // Android restarts the input view without finishing the input.
+        val editorInfo = EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_TEXT
+            initialSelStart = ShadowInputMethodService.selectionStart
+            initialSelEnd = ShadowInputMethodService.selectionEnd
+        }
+        latinIME.mHandler.onStartInputView(editorInfo, false)
+        latinIME.onWindowShown()
+        idle()
+
+        assertFalse(
+            assertNotNull(panelOf(inputView)).isVisible,
+            "the panel is still closed after the keyboard shows again"
+        )
+        assertTrue(
+            inputView.findViewById<View>(R.id.keyboard_view).isVisible,
+            "the keys are on screen after the keyboard shows again"
+        )
+
+        // The keyboard came back on its keys, so the next reading composes and
+        // shows its candidates there instead of reopening the panel.
+        type("ㄋㄧˇ")
+        assertEquals("你", text)
+        assertEquals(sixCandidates, suggestions.map { it.word })
+        assertFalse(assertNotNull(panelOf(inputView)).isVisible)
+    }
+
     @Test fun switchingLanguageClosesThePanel() {
         val inputView = createInputView()
         val strip = stripOf(inputView)
