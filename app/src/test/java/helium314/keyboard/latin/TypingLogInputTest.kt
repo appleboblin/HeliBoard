@@ -8,6 +8,7 @@ import helium314.keyboard.ShadowInputMethodManager2
 import helium314.keyboard.ShadowInputMethodService
 import helium314.keyboard.ShadowLocaleManagerCompat
 import helium314.keyboard.event.Event
+import helium314.keyboard.keyboard.KeyboardSwitcher
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
 import helium314.keyboard.latin.common.Constants
 import helium314.keyboard.latin.dictionary.Dictionary
@@ -33,7 +34,6 @@ import kotlin.test.assertTrue
     ShadowLocaleManagerCompat::class,
     ShadowInputMethodManager2::class,
     ShadowInputMethodService::class,
-    ShadowKeyboardSwitcher::class,
     ShadowHandler::class,
     ShadowFacilitator2::class,
 ])
@@ -45,6 +45,10 @@ class TypingLogInputTest {
         TypingLogs.instanceForTesting = log
         ShadowInputMethodService.reset()
         latinIME.prefs().edit { clear() }
+        // A real keyboard, so key events carry coordinates on a key.
+        val inputView = KeyboardSwitcher.getInstance().onCreateInputView(latinIME, true)
+        latinIME.setInputView(inputView)
+        idle()
     }
 
     @After fun tearDown() {
@@ -58,6 +62,7 @@ class TypingLogInputTest {
             putBoolean(Settings.PREF_TYPING_LOG_ENABLED, enabled)
         }
         ShadowInputMethodService.currentInputType = inputType
+        ShadowInputMethodService.currentImeOptions = imeOptions
         val editorInfo = EditorInfo().apply {
             this.inputType = inputType
             this.imeOptions = imeOptions
@@ -71,7 +76,15 @@ class TypingLogInputTest {
 
     private fun input(letters: String) {
         letters.forEach { char ->
-            latinIME.onEvent(Event.createEventForCodePointFromUnknownSource(char.code))
+            val keyboard = requireNotNull(KeyboardSwitcher.getInstance().keyboard) { "no keyboard" }
+            val key = requireNotNull(
+                keyboard.getKey(char.code)
+                    ?: keyboard.getKey(char.lowercaseChar().code)
+                    ?: keyboard.getKey(char.uppercaseChar().code)
+            ) { "no key for $char" }
+            val x = key.x + key.width / 4
+            val y = key.y + key.height / 4
+            latinIME.onEvent(Event.createSoftwareKeypressEvent(char.code, 0, x, y, false))
             idle()
         }
     }
@@ -129,6 +142,17 @@ class TypingLogInputTest {
         assertEquals("hullo", log.undos.single().restoredText)
     }
 
+    @Test fun ordinaryFieldRecordsLettersWithTheirOffsets() {
+        startField(InputType.TYPE_CLASS_TEXT)
+        input("hi")
+
+        assertEquals(listOf("h", "i"), log.letters.map { it.letter })
+        log.letters.forEach { letter ->
+            assertEquals(-0.25f, letter.xOffset, 0.05f)
+            assertEquals(-0.25f, letter.yOffset, 0.05f)
+        }
+    }
+
     @Test fun switchOffWritesNothing() {
         startField(InputType.TYPE_CLASS_TEXT, enabled = false)
         input("hello")
@@ -140,6 +164,22 @@ class TypingLogInputTest {
     @Test fun passwordFieldWritesNothing() {
         startField(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
         input("secret")
+
+        assertTrue(log.isEmpty)
+    }
+
+    @Test fun emailFieldWritesNothing() {
+        startField(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
+        input("me")
+        input(" ")
+
+        assertTrue(log.isEmpty)
+    }
+
+    @Test fun urlFieldWritesNothing() {
+        startField(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
+        input("example")
+        input(" ")
 
         assertTrue(log.isEmpty)
     }

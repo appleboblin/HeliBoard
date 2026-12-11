@@ -73,6 +73,26 @@ class TypingLogPolicyTest {
         )
     }
 
+    @Test fun emailFieldIsNoOp() {
+        assertSame(
+            NoOpTypingLog,
+            TypingLogs.forSettings(
+                context,
+                settingsValues(inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
+            )
+        )
+    }
+
+    @Test fun urlFieldIsNoOp() {
+        assertSame(
+            NoOpTypingLog,
+            TypingLogs.forSettings(
+                context,
+                settingsValues(inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
+            )
+        )
+    }
+
     @Test fun noPersonalizedLearningIsNoOp() {
         assertSame(
             NoOpTypingLog,

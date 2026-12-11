@@ -129,17 +129,6 @@ class ZhuyinController(
         val text: String
     )
 
-    private fun typingLog(settingsValues: SettingsValues): TypingLog =
-        if (settingsValues.mTypingLogEnabled
-            && !settingsValues.mIncognitoModeEnabled
-            && !settingsValues.mInputAttributes.mNoLearning
-            && !settingsValues.mInputAttributes.mIsPasswordField
-        ) {
-            typingLogForSettings(settingsValues)
-        } else {
-            NoOpTypingLog
-        }
-
     /** The reading and candidates the user is choosing from, before [index] is applied. */
     private fun pickedCandidate(current: ZhuyinSession, index: Int): PickedCandidate? {
         val candidates = current.candidates
@@ -564,7 +553,7 @@ class ZhuyinController(
             field.endOtherComposing()
         }
         val settingsValues = Settings.getValues()
-        val log = typingLog(settingsValues)
+        val log = typingLogForSettings(settingsValues)
         if (picked != null) {
             log.recordZhuyinPick(
                 System.currentTimeMillis(),

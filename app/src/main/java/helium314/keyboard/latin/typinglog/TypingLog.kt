@@ -8,8 +8,9 @@ import java.io.OutputStream
  *
  * Records are written off the main thread. [TypingLogs.forSettings] returns
  * [NoOpTypingLog] instead of a real log while the switch is off, in password
- * fields, with [android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING],
- * and in incognito mode, so callers never have to repeat those checks.
+ * or non-general-text fields, with
+ * [android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING], and
+ * in incognito mode, so callers never have to repeat those checks.
  */
 interface TypingLog {
     fun recordCommit(

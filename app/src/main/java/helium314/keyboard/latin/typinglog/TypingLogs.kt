@@ -11,6 +11,7 @@ import java.io.File
  *
  * The switch is off by default, and off also means [NoOpTypingLog]: nothing is
  * written, no database is opened, and no queue grows. Password fields,
+ * fields that are not general text (email, web address and similar),
  * [android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING] and
  * incognito mode take the same path.
  */
@@ -41,6 +42,7 @@ object TypingLogs {
             || settingsValues.mIncognitoModeEnabled
             || settingsValues.mInputAttributes.mNoLearning
             || settingsValues.mInputAttributes.mIsPasswordField
+            || !settingsValues.mInputAttributes.mIsGeneralTextInput
         ) {
             return NoOpTypingLog
         }

@@ -1531,4 +1531,22 @@ class ZhuyinControllerTest {
         assertTrue(log.picks.isEmpty())
         assertTrue(log.commits.isEmpty())
     }
+
+    @Test fun typingLogWritesNothingInEmailOrUrlFields() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_TYPING_LOG_ENABLED, true) }
+        val log = RecordingTypingLog()
+        TypingLogs.instanceForTesting = log
+
+        startZhuyin(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
+        type("ㄋㄧˇ")
+        pick(0)
+        assertTrue(log.picks.isEmpty())
+        assertTrue(log.commits.isEmpty())
+
+        startZhuyin(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
+        type("ㄋㄧˇ")
+        pick(0)
+        assertTrue(log.picks.isEmpty())
+        assertTrue(log.commits.isEmpty())
+    }
 }

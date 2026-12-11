@@ -67,6 +67,7 @@ import helium314.keyboard.latin.suggestions.Suggest.OnGetSuggestedWordsCallback;
 import helium314.keyboard.latin.suggestions.SuggestedWords;
 import helium314.keyboard.latin.suggestions.SuggestedWordInfo;
 import helium314.keyboard.latin.suggestions.SuggestionStripViewAccessor;
+import helium314.keyboard.latin.typinglog.NoOpTypingLog;
 import helium314.keyboard.latin.typinglog.TypingLog;
 import helium314.keyboard.latin.typinglog.TypingLogs;
 import helium314.keyboard.latin.utils.AsyncResultHolder;
@@ -162,7 +163,7 @@ public final class InputLogic {
                 () -> ZhuyinEngine.Companion.get(latinIME),
                 new ZhuyinFieldAdapter(),
                 suggestionStripViewAccessor,
-                settingsValues -> TypingLogs.get(mLatinIME));
+                settingsValues -> TypingLogs.forSettings(mLatinIME, settingsValues));
         mInputLogicHandler = new InputLogicHandler(mLatinIME.mHandler, this);
         mSuggest = new Suggest(dictionaryFacilitator);
         mDictionaryFacilitator = dictionaryFacilitator;
@@ -2611,6 +2612,7 @@ public final class InputLogic {
     private void recordCommit(final SettingsValues settingsValues, final String chosenWord,
             @Nullable final SuggestedWordInfo chosenWordInfo) {
         final TypingLog typingLog = TypingLogs.forSettings(mLatinIME, settingsValues);
+        if (typingLog instanceof NoOpTypingLog) return;
         final String typedWord = mWordComposer.getTypedWord();
         final ArrayList<String> offered = new ArrayList<>(mSuggestedWords.size());
         for (int i = 0; i < mSuggestedWords.size(); i++) {
