@@ -3,6 +3,8 @@ package helium314.keyboard.latin.zhuyin
 
 import android.content.Context
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.StateListDrawable
 import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
@@ -302,6 +304,18 @@ class ZhuyinPanelView(context: Context) : FrameLayout(context) {
             ellipsize = TextUtils.TruncateAt.END
             setTextColor(colors.get(ColorType.SUGGESTED_WORD))
             colors.setBackground(this, ColorType.STRIP_BACKGROUND)
+            // The cell keeps the strip's look until pressed, then shows the
+            // key background in the theme's pressed state, as a key does.
+            val stripBackground = checkNotNull(background)
+            val contentPadding = intArrayOf(paddingLeft, paddingTop, paddingRight, paddingBottom)
+            background = StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_pressed), keyBackground())
+                addState(intArrayOf(), stripBackground)
+            }
+            // The key background can carry different padding; keep the strip's.
+            setPadding(
+                contentPadding[0], contentPadding[1], contentPadding[2], contentPadding[3]
+            )
             contentDescription = if (state.obscureInput) {
                 context.getString(R.string.zhuyin_candidate)
             } else {
@@ -317,6 +331,24 @@ class ZhuyinPanelView(context: Context) : FrameLayout(context) {
             }
         }
         addView(view, layoutParams(cell.width, height, x, y))
+    }
+
+    /**
+     * The theme's key background drawable, selected the way the keyboard view
+     * selects it, so its pressed state draws the same thing as a pressed key.
+     */
+    private fun keyBackground(): Drawable {
+        val attrs = context.obtainStyledAttributes(
+            null,
+            R.styleable.KeyboardView,
+            R.attr.keyboardViewStyle,
+            R.style.KeyboardView
+        )
+        return try {
+            colors.selectAndColorDrawable(attrs, ColorType.KEY_BACKGROUND)
+        } finally {
+            attrs.recycle()
+        }
     }
 
     private fun addColumnEntries(

@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package helium314.keyboard.latin
 
+import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.Drawable
 import android.os.Looper
 import android.os.SystemClock
 import android.text.InputType
@@ -18,6 +22,7 @@ import helium314.keyboard.ShadowLocaleManagerCompat
 import helium314.keyboard.event.Event
 import helium314.keyboard.keyboard.KeyboardSwitcher
 import helium314.keyboard.keyboard.MainKeyboardView
+import helium314.keyboard.latin.common.ColorType
 import helium314.keyboard.latin.common.LocaleUtils.constructLocale
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.suggestions.SuggestionStripView
@@ -194,6 +199,28 @@ class ZhuyinPanelTest {
 
     private fun panelWords(inputView: View): List<String> =
         panelCells(inputView).map { it.text.toString() }
+
+    /** The theme's key background drawable, as the keyboard view selects it. */
+    private fun keyBackground(context: Context): Drawable {
+        val attrs = context.obtainStyledAttributes(
+            null,
+            R.styleable.KeyboardView,
+            R.attr.keyboardViewStyle,
+            R.style.KeyboardView
+        )
+        return try {
+            Settings.getValues().mColors.selectAndColorDrawable(attrs, ColorType.KEY_BACKGROUND)
+        } finally {
+            attrs.recycle()
+        }
+    }
+
+    private fun draw(drawable: Drawable, width: Int, height: Int): Bitmap {
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        drawable.setBounds(0, 0, width, height)
+        drawable.draw(Canvas(bitmap))
+        return bitmap
+    }
 
     private fun openPanel(inputView: View, strip: SuggestionStripView) {
         val arrow = assertNotNull(strip.findViewById<View>(R.id.zhuyin_more_key))
@@ -729,6 +756,33 @@ class ZhuyinPanelTest {
         // The row is as tall as a key row, not the text's own height.
         assertTrue(cells[0].height > cells[0].textSize)
         assertEquals(cells[0].height, cells[1].height)
+    }
+
+    @Test fun aPressedCellShowsTheThemesKeyPressedBackground() {
+        val inputView = createInputView()
+        val strip = stripOf(inputView)
+        layoutStrip(strip)
+        startZhuyin()
+        type("ㄋㄧˇ")
+        openPanel(inputView, strip)
+
+        val cell = panelCells(inputView).first()
+        val width = cell.width
+        val height = cell.height
+        assertTrue(width > 0 && height > 0)
+
+        val expected = keyBackground(cell.context)
+        expected.state = intArrayOf(android.R.attr.state_pressed)
+        val expectedBitmap = draw(expected, width, height)
+
+        cell.isPressed = true
+        val pressedBitmap = draw(assertNotNull(cell.background), width, height)
+        cell.isPressed = false
+
+        assertTrue(
+            expectedBitmap.sameAs(pressedBitmap),
+            "a pressed cell must draw the theme's key-pressed background"
+        )
     }
 
     @Test fun theArrowShowsWhenTheStripHoldsItsWholeWindowButCandidatesRemain() {
