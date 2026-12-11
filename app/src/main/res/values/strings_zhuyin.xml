@@ -19,6 +19,8 @@
 
     <!-- The Zhuyin word list in settings. -->
     <string name="zhuyin_settings_title" translatable="false">Zhuyin words</string>
+    <!-- Above the word list when a search has more matches than the store shows. -->
+    <string name="zhuyin_settings_search_limit">Showing the first %1$d matches</string>
     <string name="zhuyin_settings_add_word" translatable="false">Add word</string>
     <string name="zhuyin_settings_reading" translatable="false">Reading</string>
     <string name="zhuyin_settings_word" translatable="false">Word</string>

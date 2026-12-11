@@ -54,12 +54,19 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.OutputStreamWriter
 
+/** A row in the word list: a word, or the note that the search was cut short. */
+private sealed interface ZhuyinListItem {
+    data class Word(val entry: UserDictionaryEntry) : ZhuyinListItem
+    data class LimitNote(val shown: Int) : ZhuyinListItem
+}
+
 /**
  * The Zhuyin word list: search, add, delete, import, export and clear learning.
  *
  * It reads and writes the same store the keyboard uses, so a change made here
  * is offered by the keyboard on the next field. The list and its search come
  * from the store, which narrows by reading or word and keeps the newest first.
+ * A search that reaches the store's limit says how many matches it shows.
  */
 @Composable
 fun ZhuyinSettingsScreen(onClickBack: () -> Unit) {
@@ -121,29 +128,51 @@ fun ZhuyinSettingsScreen(onClickBack: () -> Unit) {
         onClickBack = onClickBack,
         title = { Text(stringResource(R.string.zhuyin_settings_title)) },
         filteredItems = { term ->
-            if (listVersion < 0) emptyList() else actions.entries(term)
-        },
-        itemContent = { entry ->
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(entry.word, style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        entry.zhuyin,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+            if (listVersion < 0) {
+                emptyList()
+            } else {
+                val result = actions.search(term)
+                buildList {
+                    if (result.limitReached) {
+                        add(ZhuyinListItem.LimitNote(result.entries.size))
+                    }
+                    result.entries.forEach { add(ZhuyinListItem.Word(it)) }
                 }
-                IconButton(onClick = { entryToDelete = entry }) {
-                    Icon(
-                        painterResource(R.drawable.ic_bin),
-                        stringResource(R.string.zhuyin_settings_delete_word)
-                    )
+            }
+        },
+        itemContent = { item ->
+            when (item) {
+                is ZhuyinListItem.LimitNote -> Text(
+                    stringResource(R.string.zhuyin_settings_search_limit, item.shown),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                )
+                is ZhuyinListItem.Word -> {
+                    val entry = item.entry
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(entry.word, style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                entry.zhuyin,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(onClick = { entryToDelete = entry }) {
+                            Icon(
+                                painterResource(R.drawable.ic_bin),
+                                stringResource(R.string.zhuyin_settings_delete_word)
+                            )
+                        }
+                    }
                 }
             }
         },
