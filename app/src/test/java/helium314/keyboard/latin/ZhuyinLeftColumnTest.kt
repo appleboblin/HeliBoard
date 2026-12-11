@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package helium314.keyboard.latin
 
+import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Looper
 import android.text.InputType
@@ -12,12 +13,15 @@ import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.TextView
 import androidx.core.content.edit
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.isVisible
 import helium314.keyboard.ShadowInputMethodManager2
 import helium314.keyboard.ShadowInputMethodService
 import helium314.keyboard.ShadowLocaleManagerCompat
 import helium314.keyboard.event.Event
+import helium314.keyboard.keyboard.ColorSetting
 import helium314.keyboard.keyboard.KeyboardSwitcher
+import helium314.keyboard.keyboard.KeyboardTheme
 import helium314.keyboard.latin.common.ColorType
 import helium314.keyboard.latin.common.LocaleUtils.constructLocale
 import helium314.keyboard.latin.settings.Settings
@@ -29,6 +33,7 @@ import helium314.keyboard.latin.zhuyin.ZhuyinEngine
 import helium314.keyboard.latin.zhuyin.ZhuyinPanelView
 import io.github.appleboblin.zhuyin.InMemoryUserDictionaryStore
 import io.github.appleboblin.zhuyin.ZhuyinLexicon
+import kotlin.math.abs
 import org.junit.After
 import org.junit.Before
 import org.junit.runner.RunWith
@@ -40,6 +45,7 @@ import org.robolectric.annotation.Config
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -66,6 +72,17 @@ class ZhuyinLeftColumnTest {
         const val SINGLE_CHARACTERS = "Single characters"
         const val ALTERNATIVE_READING = "Alternative reading"
         const val STRIP_WIDTH = 100
+        const val MATCHING_THEME = "hint-text-equals-text"
+        const val PALE_THEME = "pale-accent-on-light"
+        const val HIGH_CONTRAST_THEME = "pink-accent-on-black"
+        const val MIN_CONTRAST = 4.5
+        const val MAX_HUE_DISTANCE = 20f
+
+        /** The default light theme's accent, a fill colour that is pale as text. */
+        const val PALE_ACCENT = 0xFFB0C6FF.toInt()
+
+        /** The owner's accent: clearly readable as text on a black background. */
+        const val PINK_ACCENT = 0xFFEE4BFF.toInt()
     }
 
     private class FakeLexicon(
@@ -207,23 +224,58 @@ class ZhuyinLeftColumnTest {
     private fun suggestionColour(): Int =
         Settings.getValues().mColors.get(ColorType.SUGGESTED_WORD)
 
-    /** The strip's colour for its selected candidate, which the active entry uses. */
-    private fun selectedColour(): Int =
-        Settings.getValues().mColors.get(ColorType.SUGGESTION_AUTO_CORRECT)
+    /** The theme's plain accent colour, which the chosen entry starts from. */
+    private fun accentColour(): Int =
+        Settings.getValues().mColors.get(ColorType.EMOJI_CATEGORY_SELECTED)
 
-    /** The colour the strip gives its other candidates while one is selected. */
-    private fun dimmedColour(): Int =
-        Settings.getValues().mColors.get(ColorType.KEY_HINT_TEXT)
+    private fun stripColour(): Int =
+        Settings.getValues().mColors.get(ColorType.STRIP_BACKGROUND)
 
-    /** The active entry is in the strip's selected colour, with no fill. */
+    private fun contrast(colour: Int): Double =
+        ColorUtils.calculateContrast(colour, stripColour())
+
+    /**
+     * Writes a user colour theme, makes it the day and night theme, and loads
+     * it, so the input view built afterwards picks up its colours.
+     */
+    private fun useUserTheme(name: String, colours: List<ColorSetting>) {
+        KeyboardTheme.writeUserColors(latinIME.prefs(), name, colours)
+        latinIME.prefs().edit {
+            putString(Settings.PREF_THEME_COLORS, name)
+            putString(Settings.PREF_THEME_COLORS_NIGHT, name)
+        }
+        val oldSettings = Settings.getValues()
+        Settings.getInstance().loadSettings(
+            latinIME, oldSettings.mLocale, oldSettings.mInputAttributes
+        )
+    }
+
+    /**
+     * The chosen entry starts from the accent, stays readable on the strip,
+     * keeps the accent's hue, and differs from the other entries. It has no fill.
+     */
     private fun assertActiveEntry(cell: TextView) {
-        assertEquals(selectedColour(), cell.currentTextColor, cell.text.toString())
+        val colour = cell.currentTextColor
+        assertTrue(contrast(colour) >= MIN_CONTRAST, "${cell.text}: ${hex(colour)}")
+        assertNotEquals(suggestionColour(), colour, cell.text.toString())
+        assertKeepsAccentHue(colour)
         assertNull(cell.background as? ColorDrawable, cell.text.toString())
     }
 
-    /** An inactive entry is dimmed like the strip's other candidates, with no fill. */
+    /** The correction may move the accent, but only along the same hue. */
+    private fun assertKeepsAccentHue(colour: Int) {
+        val accentHue = FloatArray(3).also { Color.colorToHSV(accentColour(), it) }[0]
+        val hue = FloatArray(3).also { Color.colorToHSV(colour, it) }[0]
+        val difference = abs(accentHue - hue)
+        val distance = minOf(difference, 360f - difference)
+        assertTrue(distance <= MAX_HUE_DISTANCE, "${hex(colour)} is $distance° from the accent")
+    }
+
+    private fun hex(colour: Int) = "#%06X".format(colour and 0xFFFFFF)
+
+    /** Every other entry keeps the plain suggestion colour, with no fill. */
     private fun assertInactiveEntry(cell: TextView) {
-        assertEquals(dimmedColour(), cell.currentTextColor, cell.text.toString())
+        assertEquals(suggestionColour(), cell.currentTextColor, cell.text.toString())
         assertNull(cell.background as? ColorDrawable, cell.text.toString())
     }
 
@@ -488,7 +540,7 @@ class ZhuyinLeftColumnTest {
         assertEquals(readings.getValue("ㄨㄛˇ"), suggestions.map { it.word })
     }
 
-    @Test fun choosingAnAlternativeShowsItInTheStripsSelectedColour() {
+    @Test fun choosingAnAlternativeShowsItInTheAccentColour() {
         val inputView = createInputView()
         val strip = stripOf(inputView)
         layoutStrip(strip)
@@ -510,7 +562,7 @@ class ZhuyinLeftColumnTest {
         assertNoEntryActive(columnCells(inputView))
     }
 
-    @Test fun choosingSingleCharactersShowsItInTheStripsSelectedColour() {
+    @Test fun choosingSingleCharactersShowsItInTheAccentColour() {
         val inputView = createInputView()
         val strip = stripOf(inputView)
         layoutStrip(strip)
@@ -525,7 +577,7 @@ class ZhuyinLeftColumnTest {
         for (cell in columnCells(inputView).filter { it !== chosen }) assertInactiveEntry(cell)
     }
 
-    @Test fun choosingNextWordSingleCharactersShowsItInTheStripsSelectedColour() {
+    @Test fun choosingNextWordSingleCharactersShowsItInTheAccentColour() {
         ZhuyinEngine.instanceForTesting = ZhuyinEngine.forTesting(
             FakeLexicon(
                 readings = mapOf("ㄨㄛˇ" to listOf("我")),
@@ -546,6 +598,101 @@ class ZhuyinLeftColumnTest {
         val chosen = columnCells(inputView).single { it.text.toString() == "單字" }
         assertActiveEntry(chosen)
         for (cell in columnCells(inputView).filter { it !== chosen }) assertInactiveEntry(cell)
+    }
+
+    @Test fun aThemeWithTheSameHintAndTextColoursStillShowsTheChosenEntry() {
+        // The owner's theme sets the text and the hint text to white on black,
+        // so an entry drawn in the hint colour cannot be told from the others.
+        useUserTheme(
+            MATCHING_THEME,
+            listOf(
+                ColorSetting(KeyboardTheme.COLOR_BACKGROUND, auto = false, color = Color.BLACK),
+                ColorSetting(KeyboardTheme.COLOR_TEXT, auto = false, color = Color.WHITE),
+                ColorSetting(KeyboardTheme.COLOR_HINT_TEXT, auto = false, color = Color.WHITE),
+                ColorSetting(KeyboardTheme.COLOR_ACCENT, auto = false, color = PINK_ACCENT)
+            )
+        )
+        val colors = Settings.getValues().mColors
+        assertEquals(colors.get(ColorType.KEY_TEXT), colors.get(ColorType.KEY_HINT_TEXT))
+
+        val inputView = createInputView()
+        val strip = stripOf(inputView)
+        layoutStrip(strip)
+        startZhuyin()
+
+        type("ㄨㄛˇ")
+        openPanel(inputView, strip)
+        clickColumn(inputView, "ㄨㄟˇ")
+
+        val cells = columnCells(inputView)
+        val chosen = cells.single { it.text.toString() == "ㄨㄟˇ" }
+        val others = cells.filter { it !== chosen }
+        assertActiveEntry(chosen)
+        for (cell in others) assertInactiveEntry(cell)
+        assertNotEquals(colors.get(ColorType.KEY_HINT_TEXT), chosen.currentTextColor)
+        assertNotEquals(others.first().currentTextColor, chosen.currentTextColor)
+    }
+
+    @Test fun aPaleAccentOnALightBackgroundIsBlendedUntilTheChosenEntryReads() {
+        // The default light theme's accent is a pale fill colour, nearly
+        // invisible as text on the strip. A theme that keeps those colours
+        // must still show the chosen entry clearly.
+        useUserTheme(
+            PALE_THEME,
+            listOf(
+                ColorSetting(KeyboardTheme.COLOR_BACKGROUND, auto = false, color = 0xFFE8EAED.toInt()),
+                ColorSetting(KeyboardTheme.COLOR_KEYS, auto = false, color = Color.WHITE),
+                ColorSetting(KeyboardTheme.COLOR_TEXT, auto = false, color = 0xFF37474F.toInt()),
+                ColorSetting(KeyboardTheme.COLOR_ACCENT, auto = false, color = PALE_ACCENT)
+            )
+        )
+        assertEquals(PALE_ACCENT, accentColour())
+        assertTrue(contrast(PALE_ACCENT) < MIN_CONTRAST, "the pale accent is the case to fix")
+
+        val inputView = createInputView()
+        val strip = stripOf(inputView)
+        layoutStrip(strip)
+        startZhuyin()
+
+        type("ㄨㄛˇ")
+        openPanel(inputView, strip)
+        clickColumn(inputView, "ㄨㄟˇ")
+
+        val cells = columnCells(inputView)
+        val chosen = cells.single { it.text.toString() == "ㄨㄟˇ" }
+        assertActiveEntry(chosen)
+        assertNotEquals(PALE_ACCENT, chosen.currentTextColor)
+        for (cell in cells.filter { it !== chosen }) assertInactiveEntry(cell)
+    }
+
+    @Test fun aHighContrastAccentIsUsedAsItIs() {
+        // An accent that already reads on the strip keeps exactly its colour;
+        // the contrast correction must not move it.
+        useUserTheme(
+            HIGH_CONTRAST_THEME,
+            listOf(
+                ColorSetting(KeyboardTheme.COLOR_BACKGROUND, auto = false, color = Color.BLACK),
+                ColorSetting(KeyboardTheme.COLOR_TEXT, auto = false, color = Color.WHITE),
+                ColorSetting(KeyboardTheme.COLOR_HINT_TEXT, auto = false, color = Color.WHITE),
+                ColorSetting(KeyboardTheme.COLOR_ACCENT, auto = false, color = PINK_ACCENT)
+            )
+        )
+        assertEquals(PINK_ACCENT, accentColour())
+        assertTrue(contrast(PINK_ACCENT) >= MIN_CONTRAST, hex(PINK_ACCENT))
+
+        val inputView = createInputView()
+        val strip = stripOf(inputView)
+        layoutStrip(strip)
+        startZhuyin()
+
+        type("ㄨㄛˇ")
+        openPanel(inputView, strip)
+        clickColumn(inputView, "ㄨㄟˇ")
+
+        val cells = columnCells(inputView)
+        val chosen = cells.single { it.text.toString() == "ㄨㄟˇ" }
+        assertEquals(PINK_ACCENT, chosen.currentTextColor)
+        for (cell in cells.filter { it !== chosen }) assertInactiveEntry(cell)
     }
 
     @Test fun theNextWordColumnTypesPunctuationAndClearsTheNextWords() {
