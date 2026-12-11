@@ -25,6 +25,7 @@ import helium314.keyboard.latin.utils.PopupKeysUtilsKt;
 import helium314.keyboard.latin.utils.ToolbarKey;
 import helium314.keyboard.latin.utils.ToolbarUtilsKt;
 import kotlin.Pair;
+import kotlin.collections.ArraysKt;
 
 import java.util.Arrays;
 import java.util.Locale;
@@ -943,10 +944,21 @@ public class Key implements Comparable<Key> {
     }
 
     public final boolean hasActionKeyPopups() {
-        // Action keys use the action popup colours. Their popup keys can be
-        // labels as well as icons: the label is drawn with the action icon
-        // colour, so 注音 on Enter looks like the other action popups.
-        return hasActionKeyBackground();
+        if (!hasActionKeyBackground()) return false;
+        // Only Zhuyin's Enter has a label popup: 注音 (Shift+Enter) commits the
+        // raw reading. Its label is drawn with the action icon colour, so it
+        // uses the action popup colours too. Other action keys keep upstream's
+        // icon-only rule.
+        if (isZhuyinEnter()) return true;
+        return ArraysKt.none(getPopupKeys(), (key) -> key.mIconName == null);
+    }
+
+    private boolean isZhuyinEnter() {
+        if (mCode != Constants.CODE_ENTER || mPopupKeys == null) return false;
+        for (final PopupKeySpec popupKey : mPopupKeys) {
+            if (popupKey.mCode == KeyCode.SHIFT_ENTER) return true;
+        }
+        return false;
     }
 
     public boolean hasFunctionalBackground() {
