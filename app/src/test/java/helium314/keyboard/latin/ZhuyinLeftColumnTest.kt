@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package helium314.keyboard.latin
 
+import android.graphics.drawable.ColorDrawable
 import android.os.Looper
 import android.text.InputType
 import android.text.Spanned
@@ -17,7 +18,9 @@ import helium314.keyboard.ShadowInputMethodService
 import helium314.keyboard.ShadowLocaleManagerCompat
 import helium314.keyboard.event.Event
 import helium314.keyboard.keyboard.KeyboardSwitcher
+import helium314.keyboard.latin.common.ColorType
 import helium314.keyboard.latin.common.LocaleUtils.constructLocale
+import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.suggestions.SuggestionStripView
 import helium314.keyboard.latin.utils.SubtypeSettings
 import helium314.keyboard.latin.utils.mainLayoutNameOrQwerty
@@ -38,6 +41,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -199,6 +203,35 @@ class ZhuyinLeftColumnTest {
 
     private fun columnWords(inputView: View): List<String> =
         columnCells(inputView).map { it.text.toString() }
+
+    private fun suggestionColour(): Int =
+        Settings.getValues().mColors.get(ColorType.SUGGESTED_WORD)
+
+    /** The strip's colour for its selected candidate, which the active entry uses. */
+    private fun selectedColour(): Int =
+        Settings.getValues().mColors.get(ColorType.SUGGESTION_AUTO_CORRECT)
+
+    /** The colour the strip gives its other candidates while one is selected. */
+    private fun dimmedColour(): Int =
+        Settings.getValues().mColors.get(ColorType.KEY_HINT_TEXT)
+
+    /** The active entry is in the strip's selected colour, with no fill. */
+    private fun assertActiveEntry(cell: TextView) {
+        assertEquals(selectedColour(), cell.currentTextColor, cell.text.toString())
+        assertNull(cell.background as? ColorDrawable, cell.text.toString())
+    }
+
+    /** An inactive entry is dimmed like the strip's other candidates, with no fill. */
+    private fun assertInactiveEntry(cell: TextView) {
+        assertEquals(dimmedColour(), cell.currentTextColor, cell.text.toString())
+        assertNull(cell.background as? ColorDrawable, cell.text.toString())
+    }
+
+    /** With no active entry, every entry keeps the strip's plain suggestion colour. */
+    private fun assertNoEntryActive(cells: List<TextView>) {
+        assertTrue(cells.all { it.currentTextColor == suggestionColour() })
+        assertTrue(cells.all { it.background !is ColorDrawable })
+    }
 
     private fun clickColumn(inputView: View, label: String) {
         columnCells(inputView).first { it.text.toString() == label }.performClick()
@@ -453,6 +486,66 @@ class ZhuyinLeftColumnTest {
 
         clickColumn(inputView, "單字")
         assertEquals(readings.getValue("ㄨㄛˇ"), suggestions.map { it.word })
+    }
+
+    @Test fun choosingAnAlternativeShowsItInTheStripsSelectedColour() {
+        val inputView = createInputView()
+        val strip = stripOf(inputView)
+        layoutStrip(strip)
+        startZhuyin()
+
+        type("ㄨㄛˇ")
+        openPanel(inputView, strip)
+        // Nothing is chosen yet, so every entry keeps the plain suggestion colour.
+        assertNoEntryActive(columnCells(inputView))
+
+        clickColumn(inputView, "ㄨㄟˇ")
+
+        val chosen = columnCells(inputView).single { it.text.toString() == "ㄨㄟˇ" }
+        assertActiveEntry(chosen)
+        for (cell in columnCells(inputView).filter { it !== chosen }) assertInactiveEntry(cell)
+
+        // Choosing it again restores the full list, so no entry is active.
+        clickColumn(inputView, "ㄨㄟˇ")
+        assertNoEntryActive(columnCells(inputView))
+    }
+
+    @Test fun choosingSingleCharactersShowsItInTheStripsSelectedColour() {
+        val inputView = createInputView()
+        val strip = stripOf(inputView)
+        layoutStrip(strip)
+        startZhuyin()
+
+        type("ㄨㄛˇ")
+        openPanel(inputView, strip)
+        clickColumn(inputView, "單字")
+
+        val chosen = columnCells(inputView).single { it.text.toString() == "單字" }
+        assertActiveEntry(chosen)
+        for (cell in columnCells(inputView).filter { it !== chosen }) assertInactiveEntry(cell)
+    }
+
+    @Test fun choosingNextWordSingleCharactersShowsItInTheStripsSelectedColour() {
+        ZhuyinEngine.instanceForTesting = ZhuyinEngine.forTesting(
+            FakeLexicon(
+                readings = mapOf("ㄨㄛˇ" to listOf("我")),
+                next = mapOf("我" to listOf("我們", "我", "你好", "你"))
+            ),
+            store
+        )
+        val inputView = createInputView()
+        val strip = stripOf(inputView)
+        layoutStrip(strip)
+        startZhuyin()
+
+        type("ㄨㄛˇ")
+        pickFromStrip("我")
+        openPanel(inputView, strip)
+        clickColumn(inputView, "單字")
+
+        val chosen = columnCells(inputView).single { it.text.toString() == "單字" }
+        assertActiveEntry(chosen)
+        for (cell in columnCells(inputView).filter { it !== chosen }) assertInactiveEntry(cell)
     }
 
     @Test fun theNextWordColumnTypesPunctuationAndClearsTheNextWords() {
