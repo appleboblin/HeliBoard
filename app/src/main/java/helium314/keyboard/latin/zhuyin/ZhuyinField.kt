@@ -12,4 +12,7 @@ interface ZhuyinField {
 
     /** Commits text at the cursor, in one batch edit. */
     fun commit(text: String)
+
+    /** Up to [maxChars] characters before the cursor, for the typing log's context. */
+    fun textBeforeCursor(maxChars: Int): CharSequence
 }

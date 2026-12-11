@@ -22,6 +22,8 @@ import helium314.keyboard.latin.suggestions.SuggestedWordInfo
 import helium314.keyboard.latin.suggestions.SuggestedWords
 import helium314.keyboard.latin.suggestions.SuggestionStripView
 import helium314.keyboard.latin.suggestions.SuggestionStripViewAccessor
+import helium314.keyboard.latin.typinglog.NoOpTypingLog
+import helium314.keyboard.latin.typinglog.TypingLog
 import helium314.keyboard.latin.utils.Log
 import io.github.appleboblin.zhuyin.SessionEdit
 import io.github.appleboblin.zhuyin.UserDictionaryStore
@@ -42,7 +44,8 @@ import io.github.appleboblin.zhuyin.ZhuyinSession
 class ZhuyinController(
     private val engineProvider: () -> ZhuyinEngine,
     private val field: ZhuyinField,
-    private val stripAccessor: SuggestionStripViewAccessor
+    private val stripAccessor: SuggestionStripViewAccessor,
+    private val typingLogForSettings: (SettingsValues) -> TypingLog = { NoOpTypingLog }
 ) {
     private companion object {
         const val TAG = "ZhuyinController"
@@ -118,6 +121,25 @@ class ZhuyinController(
 
     /** Whether next words are narrowed to single characters, as the column's 單字 does. */
     private var nextWordsSingleCharactersOnly = false
+
+    private data class PickedCandidate(
+        val reading: String,
+        val candidates: List<String>,
+        val index: Int,
+        val text: String
+    )
+
+    /** The reading and candidates the user is choosing from, before [index] is applied. */
+    private fun pickedCandidate(current: ZhuyinSession, index: Int): PickedCandidate? {
+        val candidates = current.candidates
+        val candidate = candidates.getOrNull(index) ?: return null
+        return PickedCandidate(
+            reading = current.composing.substring(current.convertedLength),
+            candidates = candidates.map { it.text },
+            index = index,
+            text = candidate.text
+        )
+    }
 
     /** The strip of the current input view, which the panel's arrow and list belong to. */
     private var stripView: SuggestionStripView? = null
@@ -266,7 +288,8 @@ class ZhuyinController(
         if (!active) return
         val current = session ?: return
         if (current.composing.isNotEmpty()) {
-            current.confirm()?.let(::applyEdit)
+            val picked = pickedCandidate(current, current.selectedIndex)
+            current.confirm()?.let { applyEdit(it, picked) }
         } else {
             current.forgetContext()
         }
@@ -277,7 +300,12 @@ class ZhuyinController(
 
     private fun endField() {
         session?.let { current ->
-            current.finish(learn = false)?.let(::applyEdit)
+            val picked = if (current.composing.isNotEmpty()) {
+                pickedCandidate(current, current.selectedIndex)
+            } else {
+                null
+            }
+            current.finish(learn = false)?.let { applyEdit(it, picked) }
             current.reset()
         }
         readingStarted = false
@@ -406,9 +434,14 @@ class ZhuyinController(
         }
         if (codePoint == Constants.CODE_ENTER) {
             // Enter converts: the highlighted candidate, or the raw reading when there is none.
+            val picked = if (current.composing.isNotEmpty()) {
+                pickedCandidate(current, current.selectedIndex)
+            } else {
+                null
+            }
             val edit = current.confirm()
             if (edit != null) {
-                applyEdit(edit)
+                applyEdit(edit, picked)
                 updateStrip()
                 return true
             }
@@ -435,7 +468,12 @@ class ZhuyinController(
         if (!active) return
         val current = session ?: return
         if (current.composing.isEmpty() && !clearNextWords) return
-        current.finish()?.let(::applyEdit)
+        val picked = if (current.composing.isNotEmpty()) {
+            pickedCandidate(current, current.selectedIndex)
+        } else {
+            null
+        }
+        current.finish()?.let { applyEdit(it, picked) }
         // A literal ends the sentence: next words of the committed word would describe
         // a context that the literal has left.
         if (clearNextWords) {
@@ -486,12 +524,14 @@ class ZhuyinController(
             updateStrip()
             return
         }
+        val picked = if (composing) pickedCandidate(current, index) else null
+        val offered = stripSuggestions.map { it.word }
         val edit = if (composing) {
             current.pick(index)
         } else {
             current.pickNextWord(index)
         }
-        applyEdit(edit)
+        applyEdit(edit, picked, tappedIndex, offered)
         updateStrip()
     }
 
@@ -500,14 +540,40 @@ class ZhuyinController(
      * cursor; `composing` goes to the composition box and the field never gets a
      * composing span from the controller.
      */
-    private fun applyEdit(edit: SessionEdit) {
+    private fun applyEdit(
+        edit: SessionEdit,
+        picked: PickedCandidate? = null,
+        usedIndex: Int = picked?.index ?: -1,
+        offered: List<String> = stripSuggestions.map { it.word }
+    ) {
         if (!readingStarted) {
             // No reading is in the box yet, so any composing span in the field belongs to
             // something else (for example resumed suggestions). Ending it keeps its text
             // in the field: the commit below must not replace it.
             field.endOtherComposing()
         }
+        val settingsValues = Settings.getValues()
+        val log = typingLogForSettings(settingsValues)
+        if (picked != null) {
+            log.recordZhuyinPick(
+                System.currentTimeMillis(),
+                picked.reading,
+                picked.candidates,
+                picked.index,
+                picked.text,
+                edit.commit.isEmpty()
+            )
+        }
         if (edit.commit.isNotEmpty()) {
+            log.recordCommit(
+                System.currentTimeMillis(),
+                settingsValues.mLocale.toLanguageTag(),
+                "",
+                edit.commit,
+                field.textBeforeCursor(20).toString(),
+                offered,
+                usedIndex
+            )
             field.commit(edit.commit)
         }
         // Only a commit can leave text for the next Backspace to delete into it.
@@ -901,18 +967,19 @@ class ZhuyinController(
         if (!active || !panelOpen) return
         val current = session ?: return
         val composing = current.composing.isNotEmpty()
-        val entryCount = if (composing) current.candidates.size else visibleNextWords(current).size
-        if (index !in 0 until entryCount) {
+        val entries = if (composing) current.candidates.map { it.text } else visibleNextWords(current)
+        if (index !in entries.indices) {
             refreshPanel()
             return
         }
+        val picked = if (composing) pickedCandidate(current, index) else null
         val edit = if (composing) {
             current.pick(index)
         } else {
             val originalIndex = visibleNextWordIndices(current).getOrNull(index) ?: return
             current.pickNextWord(originalIndex)
         }
-        applyEdit(edit)
+        applyEdit(edit, picked, index, entries)
         updateStrip()
     }
 

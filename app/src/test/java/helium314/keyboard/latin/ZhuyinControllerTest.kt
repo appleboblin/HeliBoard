@@ -27,6 +27,8 @@ import helium314.keyboard.latin.suggestions.SuggestionStripView
 import helium314.keyboard.latin.utils.SubtypeSettings
 import helium314.keyboard.latin.utils.mainLayoutNameOrQwerty
 import helium314.keyboard.latin.utils.prefs
+import helium314.keyboard.latin.typinglog.RecordingTypingLog
+import helium314.keyboard.latin.typinglog.TypingLogs
 import helium314.keyboard.latin.settings.Settings
 import io.github.appleboblin.zhuyin.InMemoryUserDictionaryStore
 import io.github.appleboblin.zhuyin.ZhuyinLexicon
@@ -114,6 +116,7 @@ class ZhuyinControllerTest {
         latinIME.prefs().edit { clear() }
         SubtypeSettings.reloadEnabledSubtypes(latinIME)
         ZhuyinEngine.resetForTesting()
+        TypingLogs.resetForTesting()
     }
 
     private fun idle() = shadowOf(Looper.getMainLooper()).idle()
@@ -1468,5 +1471,82 @@ class ZhuyinControllerTest {
 
         assertTrue(stripWords(strip).isEmpty())
         assertNull(strip.findViewById<View>(R.id.zhuyin_more_key))
+    }
+
+    @Test fun typingLogRecordsZhuyinPicksAndCommits() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_TYPING_LOG_ENABLED, true) }
+        val log = RecordingTypingLog()
+        TypingLogs.instanceForTesting = log
+        startZhuyin()
+
+        type("ㄋㄧˇ")
+        pick(1)
+
+        val pick = log.picks.single()
+        assertEquals("ㄋㄧˇ", pick.reading)
+        assertEquals(listOf("你", "妳", "擬"), pick.candidates)
+        assertEquals(1, pick.pickedIndex)
+        assertEquals("妳", pick.pickedText)
+        assertFalse(pick.partial)
+
+        val commit = log.commits.single()
+        assertEquals("妳", commit.committedText)
+        assertEquals(1, commit.usedIndex)
+        assertEquals(listOf("你", "妳", "擬"), commit.offered)
+    }
+
+    @Test fun typingLogRecordsPartialZhuyinPicks() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_TYPING_LOG_ENABLED, true) }
+        val log = RecordingTypingLog()
+        TypingLogs.instanceForTesting = log
+        startZhuyin()
+
+        type("ㄓㄜˋㄕˋ")
+        pickWord("這")
+        assertTrue(log.picks.single().partial)
+        assertTrue(log.commits.isEmpty())
+
+        pickWord("是")
+        assertFalse(log.picks.last().partial)
+        assertEquals("這是", log.commits.single().committedText)
+        assertEquals(2, log.picks.size)
+    }
+
+    @Test fun typingLogWritesNothingWhenOffOrIncognito() {
+        val log = RecordingTypingLog()
+        TypingLogs.instanceForTesting = log
+        startZhuyin()
+        type("ㄋㄧˇ")
+        pick(0)
+        assertTrue(log.picks.isEmpty())
+        assertTrue(log.commits.isEmpty())
+
+        latinIME.prefs().edit {
+            putBoolean(Settings.PREF_TYPING_LOG_ENABLED, true)
+            putBoolean(Settings.PREF_ALWAYS_INCOGNITO_MODE, true)
+        }
+        startZhuyin()
+        type("ㄋㄧˇ")
+        pick(0)
+        assertTrue(log.picks.isEmpty())
+        assertTrue(log.commits.isEmpty())
+    }
+
+    @Test fun typingLogWritesNothingInEmailOrUrlFields() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_TYPING_LOG_ENABLED, true) }
+        val log = RecordingTypingLog()
+        TypingLogs.instanceForTesting = log
+
+        startZhuyin(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
+        type("ㄋㄧˇ")
+        pick(0)
+        assertTrue(log.picks.isEmpty())
+        assertTrue(log.commits.isEmpty())
+
+        startZhuyin(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
+        type("ㄋㄧˇ")
+        pick(0)
+        assertTrue(log.picks.isEmpty())
+        assertTrue(log.commits.isEmpty())
     }
 }

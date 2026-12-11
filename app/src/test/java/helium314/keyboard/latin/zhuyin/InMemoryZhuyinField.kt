@@ -37,4 +37,7 @@ class InMemoryZhuyinField : ZhuyinField {
         this.text = this.text.substring(0, cursor) + text + this.text.substring(cursor)
         cursor += text.length
     }
+
+    override fun textBeforeCursor(maxChars: Int): CharSequence =
+        text.substring((cursor - maxChars).coerceAtLeast(0), cursor)
 }

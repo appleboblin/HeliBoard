@@ -29,6 +29,7 @@ import androidx.annotation.Nullable;
 import helium314.keyboard.compat.AppWorkarounds;
 import helium314.keyboard.event.Event;
 import helium314.keyboard.event.InputTransaction;
+import helium314.keyboard.keyboard.Key;
 import helium314.keyboard.keyboard.Keyboard;
 import helium314.keyboard.keyboard.KeyboardElement;
 import helium314.keyboard.keyboard.KeyboardLayoutSet;
@@ -66,6 +67,9 @@ import helium314.keyboard.latin.suggestions.Suggest.OnGetSuggestedWordsCallback;
 import helium314.keyboard.latin.suggestions.SuggestedWords;
 import helium314.keyboard.latin.suggestions.SuggestedWordInfo;
 import helium314.keyboard.latin.suggestions.SuggestionStripViewAccessor;
+import helium314.keyboard.latin.typinglog.NoOpTypingLog;
+import helium314.keyboard.latin.typinglog.TypingLog;
+import helium314.keyboard.latin.typinglog.TypingLogs;
 import helium314.keyboard.latin.utils.AsyncResultHolder;
 import helium314.keyboard.latin.utils.GestureDataGatheringKt;
 import helium314.keyboard.latin.utils.InputTypeUtils;
@@ -158,7 +162,8 @@ public final class InputLogic {
         mZhuyinController = new ZhuyinController(
                 () -> ZhuyinEngine.Companion.get(latinIME),
                 new ZhuyinFieldAdapter(),
-                suggestionStripViewAccessor);
+                suggestionStripViewAccessor,
+                settingsValues -> TypingLogs.forSettings(mLatinIME, settingsValues));
         mInputLogicHandler = new InputLogicHandler(mLatinIME.mHandler, this);
         mSuggest = new Suggest(dictionaryFacilitator);
         mDictionaryFacilitator = dictionaryFacilitator;
@@ -179,6 +184,12 @@ public final class InputLogic {
             } else {
                 mConnection.finishComposingText();
             }
+        }
+
+        @Override
+        public CharSequence textBeforeCursor(final int maxChars) {
+            final CharSequence before = mConnection.getTextBeforeCursor(maxChars, 0);
+            return before == null ? "" : before;
         }
 
         @Override
@@ -1143,6 +1154,9 @@ public final class InputLogic {
     private void handleNonSeparatorEvent(final Event event, final SettingsValues settingsValues,
             final InputTransaction inputTransaction) {
         final int codePoint = event.getCodePoint();
+        if (Character.isLetter(codePoint)) {
+            recordLetterTap(event, settingsValues);
+        }
         // TODO: refactor this method to stop flipping isComposingWord around all the time, and
         // make it shorter (possibly cut into several pieces). Also factor
         // handleNonSpecialCharacterEvent which has the same name as other handle* methods but is
@@ -2110,6 +2124,8 @@ public final class InputLogic {
             setComposingTextInternal(textToCommit, 1);
         }
         // Don't restart suggestion yet. We'll restart if the user deletes the separator.
+        TypingLogs.forSettings(mLatinIME, inputTransaction.getSettingsValues()).recordUndo(
+                System.currentTimeMillis(), committedWordString, originallyTypedWord.toString());
         mLastComposedWord = LastComposedWord.NOT_A_COMPOSED_WORD;
 
         // We have a separator between the word and the cursor: we should show predictions.
@@ -2498,6 +2514,10 @@ public final class InputLogic {
         boolean isBatchMode = mWordComposer.isBatchMode();
         commitChosenWord(settingsValues, stringToCommit, autoCorrectionOrNull, LastComposedWord.COMMIT_TYPE_DECIDED_WORD, separator);
         if (!typedWord.equals(stringToCommit)) {
+            if (!isBatchMode) {
+                TypingLogs.forSettings(mLatinIME, settingsValues)
+                        .recordAutocorrect(System.currentTimeMillis(), typedWord, stringToCommit);
+            }
             // This will make the correction flash for a short while as a visual clue
             // to the user that auto-correction happened. It has no other effect; in particular
             // note that this won't affect the text inside the text field AT ALL: it only makes
@@ -2555,6 +2575,8 @@ public final class InputLogic {
             startTimeMillis = SystemClock.elapsedRealtime();
         }
 
+        recordCommit(settingsValues, chosenWord, chosenWordInfo);
+
         if (chosenWordInfo != null && chosenWordInfo.getWordToReplace() != null) {
             // we want to replace more than just the composing span
             mConnection.replaceTextAtCursor(chosenWordInfo.getWordToReplace(), chosenWordWithSuggestions, 1);
@@ -2585,6 +2607,53 @@ public final class InputLogic {
             Log.d(TAG, "commitChosenWord() : " + runTimeMillis + " ms to run "
                     + "WordComposer.commitWord()");
         }
+    }
+
+    private void recordCommit(final SettingsValues settingsValues, final String chosenWord,
+            @Nullable final SuggestedWordInfo chosenWordInfo) {
+        final TypingLog typingLog = TypingLogs.forSettings(mLatinIME, settingsValues);
+        if (typingLog instanceof NoOpTypingLog) return;
+        final String typedWord = mWordComposer.getTypedWord();
+        final ArrayList<String> offered = new ArrayList<>(mSuggestedWords.size());
+        for (int i = 0; i < mSuggestedWords.size(); i++) {
+            offered.add(mSuggestedWords.getWord(i));
+        }
+        int usedIndex = -1;
+        if (chosenWordInfo != null) {
+            for (int i = 0; i < mSuggestedWords.size(); i++) {
+                if (mSuggestedWords.getInfo(i) == chosenWordInfo) {
+                    usedIndex = i;
+                    break;
+                }
+            }
+        }
+        final CharSequence before = mConnection.getTextBeforeCursor(20 + typedWord.length(), 0);
+        String contextBefore = before == null ? "" : before.toString();
+        if (!typedWord.isEmpty() && contextBefore.endsWith(typedWord)) {
+            contextBefore = contextBefore.substring(0, contextBefore.length() - typedWord.length());
+        }
+        if (contextBefore.length() > 20) {
+            contextBefore = contextBefore.substring(contextBefore.length() - 20);
+        }
+        typingLog.recordCommit(System.currentTimeMillis(), settingsValues.mLocale.toLanguageTag(),
+                typedWord, chosenWord, contextBefore, offered, usedIndex);
+    }
+
+    private void recordLetterTap(final Event event, final SettingsValues settingsValues) {
+        final Keyboard keyboard = KeyboardSwitcher.getInstance().getKeyboard();
+        if (keyboard == null) return;
+        final int x = event.getX();
+        final int y = event.getY();
+        if (!Constants.isValidCoordinate(x) || !Constants.isValidCoordinate(y)) return;
+        final int codePoint = event.getCodePoint();
+        Key key = keyboard.getKey(codePoint);
+        if (key == null) key = keyboard.getKey(Character.toLowerCase(codePoint));
+        if (key == null) key = keyboard.getKey(Character.toUpperCase(codePoint));
+        if (key == null || key.getWidth() <= 0 || key.getHeight() <= 0) return;
+        final float xOffset = (x - (key.getX() + key.getWidth() / 2f)) / key.getWidth();
+        final float yOffset = (y - (key.getY() + key.getHeight() / 2f)) / key.getHeight();
+        TypingLogs.forSettings(mLatinIME, settingsValues).recordLetter(System.currentTimeMillis(),
+                StringUtils.newSingleCodePointString(codePoint), xOffset, yOffset);
     }
 
     /**
