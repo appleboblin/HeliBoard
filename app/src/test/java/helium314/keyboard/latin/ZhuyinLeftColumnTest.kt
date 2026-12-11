@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package helium314.keyboard.latin
 
+import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Looper
 import android.text.InputType
@@ -17,7 +18,9 @@ import helium314.keyboard.ShadowInputMethodManager2
 import helium314.keyboard.ShadowInputMethodService
 import helium314.keyboard.ShadowLocaleManagerCompat
 import helium314.keyboard.event.Event
+import helium314.keyboard.keyboard.ColorSetting
 import helium314.keyboard.keyboard.KeyboardSwitcher
+import helium314.keyboard.keyboard.KeyboardTheme
 import helium314.keyboard.latin.common.ColorType
 import helium314.keyboard.latin.common.LocaleUtils.constructLocale
 import helium314.keyboard.latin.settings.Settings
@@ -40,6 +43,7 @@ import org.robolectric.annotation.Config
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -66,6 +70,7 @@ class ZhuyinLeftColumnTest {
         const val SINGLE_CHARACTERS = "Single characters"
         const val ALTERNATIVE_READING = "Alternative reading"
         const val STRIP_WIDTH = 100
+        const val MATCHING_THEME = "hint-text-equals-text"
     }
 
     private class FakeLexicon(
@@ -207,23 +212,19 @@ class ZhuyinLeftColumnTest {
     private fun suggestionColour(): Int =
         Settings.getValues().mColors.get(ColorType.SUGGESTED_WORD)
 
-    /** The strip's colour for its selected candidate, which the active entry uses. */
-    private fun selectedColour(): Int =
-        Settings.getValues().mColors.get(ColorType.SUGGESTION_AUTO_CORRECT)
+    /** The theme's plain accent colour, which the chosen entry uses. */
+    private fun accentColour(): Int =
+        Settings.getValues().mColors.get(ColorType.EMOJI_CATEGORY_SELECTED)
 
-    /** The colour the strip gives its other candidates while one is selected. */
-    private fun dimmedColour(): Int =
-        Settings.getValues().mColors.get(ColorType.KEY_HINT_TEXT)
-
-    /** The active entry is in the strip's selected colour, with no fill. */
+    /** The chosen entry is in the accent colour, with no fill. */
     private fun assertActiveEntry(cell: TextView) {
-        assertEquals(selectedColour(), cell.currentTextColor, cell.text.toString())
+        assertEquals(accentColour(), cell.currentTextColor, cell.text.toString())
         assertNull(cell.background as? ColorDrawable, cell.text.toString())
     }
 
-    /** An inactive entry is dimmed like the strip's other candidates, with no fill. */
+    /** Every other entry keeps the plain suggestion colour, with no fill. */
     private fun assertInactiveEntry(cell: TextView) {
-        assertEquals(dimmedColour(), cell.currentTextColor, cell.text.toString())
+        assertEquals(suggestionColour(), cell.currentTextColor, cell.text.toString())
         assertNull(cell.background as? ColorDrawable, cell.text.toString())
     }
 
@@ -488,7 +489,7 @@ class ZhuyinLeftColumnTest {
         assertEquals(readings.getValue("ㄨㄛˇ"), suggestions.map { it.word })
     }
 
-    @Test fun choosingAnAlternativeShowsItInTheStripsSelectedColour() {
+    @Test fun choosingAnAlternativeShowsItInTheAccentColour() {
         val inputView = createInputView()
         val strip = stripOf(inputView)
         layoutStrip(strip)
@@ -510,7 +511,7 @@ class ZhuyinLeftColumnTest {
         assertNoEntryActive(columnCells(inputView))
     }
 
-    @Test fun choosingSingleCharactersShowsItInTheStripsSelectedColour() {
+    @Test fun choosingSingleCharactersShowsItInTheAccentColour() {
         val inputView = createInputView()
         val strip = stripOf(inputView)
         layoutStrip(strip)
@@ -525,7 +526,7 @@ class ZhuyinLeftColumnTest {
         for (cell in columnCells(inputView).filter { it !== chosen }) assertInactiveEntry(cell)
     }
 
-    @Test fun choosingNextWordSingleCharactersShowsItInTheStripsSelectedColour() {
+    @Test fun choosingNextWordSingleCharactersShowsItInTheAccentColour() {
         ZhuyinEngine.instanceForTesting = ZhuyinEngine.forTesting(
             FakeLexicon(
                 readings = mapOf("ㄨㄛˇ" to listOf("我")),
@@ -546,6 +547,46 @@ class ZhuyinLeftColumnTest {
         val chosen = columnCells(inputView).single { it.text.toString() == "單字" }
         assertActiveEntry(chosen)
         for (cell in columnCells(inputView).filter { it !== chosen }) assertInactiveEntry(cell)
+    }
+
+    @Test fun aThemeWithTheSameHintAndTextColoursStillShowsTheChosenEntry() {
+        // The owner's theme sets the text to white and leaves the hint text the
+        // same, so an entry drawn in the hint colour cannot be told apart.
+        KeyboardTheme.writeUserColors(
+            latinIME.prefs(),
+            MATCHING_THEME,
+            listOf(
+                ColorSetting(KeyboardTheme.COLOR_TEXT, auto = false, color = Color.WHITE),
+                ColorSetting(KeyboardTheme.COLOR_HINT_TEXT, auto = false, color = Color.WHITE)
+            )
+        )
+        latinIME.prefs().edit {
+            putString(Settings.PREF_THEME_COLORS, MATCHING_THEME)
+            putString(Settings.PREF_THEME_COLORS_NIGHT, MATCHING_THEME)
+        }
+        val oldSettings = Settings.getValues()
+        Settings.getInstance().loadSettings(
+            latinIME, oldSettings.mLocale, oldSettings.mInputAttributes
+        )
+        val colors = Settings.getValues().mColors
+        assertEquals(colors.get(ColorType.KEY_TEXT), colors.get(ColorType.KEY_HINT_TEXT))
+
+        val inputView = createInputView()
+        val strip = stripOf(inputView)
+        layoutStrip(strip)
+        startZhuyin()
+
+        type("ㄨㄛˇ")
+        openPanel(inputView, strip)
+        clickColumn(inputView, "ㄨㄟˇ")
+
+        val cells = columnCells(inputView)
+        val chosen = cells.single { it.text.toString() == "ㄨㄟˇ" }
+        val others = cells.filter { it !== chosen }
+        assertActiveEntry(chosen)
+        for (cell in others) assertInactiveEntry(cell)
+        assertNotEquals(colors.get(ColorType.KEY_HINT_TEXT), chosen.currentTextColor)
+        assertNotEquals(others.first().currentTextColor, chosen.currentTextColor)
     }
 
     @Test fun theNextWordColumnTypesPunctuationAndClearsTheNextWords() {

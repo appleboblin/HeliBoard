@@ -364,19 +364,19 @@ class ZhuyinPanelView(context: Context) : FrameLayout(context) {
             orientation = LinearLayout.VERTICAL
             colors.setBackground(this, ColorType.STRIP_BACKGROUND)
         }
-        val hasSelectedEntry = entries.any { it.selected }
         val segment = height / entries.size
         val lastSegment = height - segment * (entries.size - 1)
         for (index in entries.indices) {
             val entry = entries[index]
             val entryHeight = if (index == entries.lastIndex) lastSegment else segment - dividerWidth
-            // As in the strip: the selected entry is in the full-strength text colour,
-            // the others are dimmed like key hints, and with no selection every entry
-            // keeps the plain suggestion colour.
-            val textColor = when {
-                entry.selected -> colors.get(ColorType.SUGGESTION_AUTO_CORRECT)
-                hasSelectedEntry -> colors.get(ColorType.KEY_HINT_TEXT)
-                else -> colors.get(ColorType.SUGGESTED_WORD)
+            // The chosen entry is in the theme's accent colour, and every other
+            // entry keeps the plain suggestion colour, whether or not something
+            // is chosen. No entry uses the hint colour, which some themes make
+            // the same as the text.
+            val textColor = if (entry.selected) {
+                colors.get(ColorType.EMOJI_CATEGORY_SELECTED)
+            } else {
+                colors.get(ColorType.SUGGESTED_WORD)
             }
             val view = TextView(context, null, R.attr.suggestionWordStyle).apply {
                 text = entry.text
