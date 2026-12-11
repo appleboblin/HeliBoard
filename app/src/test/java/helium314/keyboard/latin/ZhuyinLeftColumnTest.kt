@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package helium314.keyboard.latin
 
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.os.Looper
 import android.text.InputType
 import android.text.Spanned
@@ -11,13 +13,16 @@ import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.TextView
 import androidx.core.content.edit
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.isVisible
 import helium314.keyboard.ShadowInputMethodManager2
 import helium314.keyboard.ShadowInputMethodService
 import helium314.keyboard.ShadowLocaleManagerCompat
 import helium314.keyboard.event.Event
 import helium314.keyboard.keyboard.KeyboardSwitcher
+import helium314.keyboard.latin.common.ColorType
 import helium314.keyboard.latin.common.LocaleUtils.constructLocale
+import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.suggestions.SuggestionStripView
 import helium314.keyboard.latin.utils.SubtypeSettings
 import helium314.keyboard.latin.utils.mainLayoutNameOrQwerty
@@ -38,6 +43,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -199,6 +205,37 @@ class ZhuyinLeftColumnTest {
 
     private fun columnWords(inputView: View): List<String> =
         columnCells(inputView).map { it.text.toString() }
+
+    private fun suggestionColour(): Int =
+        Settings.getValues().mColors.get(ColorType.SUGGESTED_WORD)
+
+    /** The theme's accent colour, which Colors exposes as the action key's background. */
+    private fun accentColour(): Int =
+        Settings.getValues().mColors.get(ColorType.ACTION_KEY_BACKGROUND)
+
+    /** The text colour the panel must pick to stay readable on the accent. */
+    private fun accentTextColour(): Int =
+        if (ColorUtils.calculateContrast(Color.BLACK, accentColour()) >=
+            ColorUtils.calculateContrast(Color.WHITE, accentColour())
+        ) Color.BLACK else Color.WHITE
+
+    /** The active entry is filled with the accent and keeps its text readable. */
+    private fun assertActiveEntry(cell: TextView) {
+        assertEquals(
+            accentColour(),
+            (cell.background as? ColorDrawable)?.color,
+            cell.text.toString()
+        )
+        assertEquals(accentTextColour(), cell.currentTextColor, cell.text.toString())
+        val contrast = ColorUtils.calculateContrast(cell.currentTextColor, accentColour())
+        assertTrue(contrast >= 4.5, "${cell.text} has a contrast of $contrast on the accent")
+    }
+
+    /** An inactive entry keeps the strip's own background and suggestion colour. */
+    private fun assertInactiveEntry(cell: TextView) {
+        assertNull(cell.background as? ColorDrawable, cell.text.toString())
+        assertEquals(suggestionColour(), cell.currentTextColor, cell.text.toString())
+    }
 
     private fun clickColumn(inputView: View, label: String) {
         columnCells(inputView).first { it.text.toString() == label }.performClick()
@@ -453,6 +490,66 @@ class ZhuyinLeftColumnTest {
 
         clickColumn(inputView, "單字")
         assertEquals(readings.getValue("ㄨㄛˇ"), suggestions.map { it.word })
+    }
+
+    @Test fun choosingAnAlternativeFillsItWithTheAccentColour() {
+        val inputView = createInputView()
+        val strip = stripOf(inputView)
+        layoutStrip(strip)
+        startZhuyin()
+
+        type("ㄨㄛˇ")
+        openPanel(inputView, strip)
+        // Nothing is chosen yet, so every entry stays inactive.
+        assertTrue(columnCells(inputView).all { it.background !is ColorDrawable })
+
+        clickColumn(inputView, "ㄨㄟˇ")
+
+        val chosen = columnCells(inputView).single { it.text.toString() == "ㄨㄟˇ" }
+        assertActiveEntry(chosen)
+        for (cell in columnCells(inputView).filter { it !== chosen }) assertInactiveEntry(cell)
+
+        // Choosing it again restores the full list, so no entry is active.
+        clickColumn(inputView, "ㄨㄟˇ")
+        assertTrue(columnCells(inputView).all { it.background !is ColorDrawable })
+    }
+
+    @Test fun choosingSingleCharactersFillsItWithTheAccentColour() {
+        val inputView = createInputView()
+        val strip = stripOf(inputView)
+        layoutStrip(strip)
+        startZhuyin()
+
+        type("ㄨㄛˇ")
+        openPanel(inputView, strip)
+        clickColumn(inputView, "單字")
+
+        val chosen = columnCells(inputView).single { it.text.toString() == "單字" }
+        assertActiveEntry(chosen)
+        for (cell in columnCells(inputView).filter { it !== chosen }) assertInactiveEntry(cell)
+    }
+
+    @Test fun choosingNextWordSingleCharactersFillsItWithTheAccentColour() {
+        ZhuyinEngine.instanceForTesting = ZhuyinEngine.forTesting(
+            FakeLexicon(
+                readings = mapOf("ㄨㄛˇ" to listOf("我")),
+                next = mapOf("我" to listOf("我們", "我", "你好", "你"))
+            ),
+            store
+        )
+        val inputView = createInputView()
+        val strip = stripOf(inputView)
+        layoutStrip(strip)
+        startZhuyin()
+
+        type("ㄨㄛˇ")
+        pickFromStrip("我")
+        openPanel(inputView, strip)
+        clickColumn(inputView, "單字")
+
+        val chosen = columnCells(inputView).single { it.text.toString() == "單字" }
+        assertActiveEntry(chosen)
+        for (cell in columnCells(inputView).filter { it !== chosen }) assertInactiveEntry(cell)
     }
 
     @Test fun theNextWordColumnTypesPunctuationAndClearsTheNextWords() {

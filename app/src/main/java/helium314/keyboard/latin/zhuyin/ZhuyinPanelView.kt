@@ -2,6 +2,7 @@
 package helium314.keyboard.latin.zhuyin
 
 import android.content.Context
+import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Handler
 import android.os.Looper
@@ -87,6 +88,18 @@ class ZhuyinPanelView(context: Context) : FrameLayout(context) {
     var onColumnPick: ((Int) -> Unit)? = null
 
     private val colors = Settings.getValues().mColors
+
+    /**
+     * The theme's accent colour, which the theme colours expose as the action
+     * key's background. The left column fills its active entry with it.
+     */
+    private val accentColor = colors.get(ColorType.ACTION_KEY_BACKGROUND)
+
+    /** Text that stays readable on [accentColor]: whichever of black and white contrasts more. */
+    private val accentTextColor =
+        if (ColorUtils.calculateContrast(Color.BLACK, accentColor) >=
+            ColorUtils.calculateContrast(Color.WHITE, accentColor)
+        ) Color.BLACK else Color.WHITE
     private val dividerWidth = max(1, (resources.displayMetrics.density).toInt())
     private val repeatHandler = Handler(Looper.getMainLooper())
     private val repeatStartTimeout: Int
@@ -341,11 +354,13 @@ class ZhuyinPanelView(context: Context) : FrameLayout(context) {
                 isSingleLine = true
                 gravity = Gravity.CENTER
                 ellipsize = TextUtils.TruncateAt.END
-                setTextColor(colors.get(ColorType.SUGGESTED_WORD))
-                colors.setBackground(
-                    this,
-                    if (entry.selected) ColorType.KEY_BACKGROUND else ColorType.STRIP_BACKGROUND
-                )
+                if (entry.selected) {
+                    setTextColor(accentTextColor)
+                    background = ColorDrawable(accentColor)
+                } else {
+                    setTextColor(colors.get(ColorType.SUGGESTED_WORD))
+                    colors.setBackground(this, ColorType.STRIP_BACKGROUND)
+                }
                 contentDescription = when (entry.kind) {
                     ZhuyinColumnKind.READING -> if (state.obscureInput) {
                         context.getString(R.string.zhuyin_alternative_reading)
