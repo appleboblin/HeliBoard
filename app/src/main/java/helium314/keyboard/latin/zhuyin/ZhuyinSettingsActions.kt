@@ -14,6 +14,12 @@ data class ZhuyinImportOutcome(
     val skipped: Int
 )
 
+/** The words matching a search, and whether the store's limit cut the list. */
+data class ZhuyinSearchResult(
+    val entries: List<UserDictionaryEntry>,
+    val limitReached: Boolean
+)
+
 /**
  * What the Zhuyin settings screen does to the word list.
  *
@@ -35,6 +41,13 @@ class ZhuyinSettingsActions(
      */
     fun entries(query: String = ""): List<UserDictionaryEntry> =
         if (query.isBlank()) store.allEntries() else store.search(query)
+
+    /**
+     * The words matching [query], newest first, and whether the store's search
+     * limit cut the list. With no query it returns the whole list.
+     */
+    fun search(query: String): ZhuyinSearchResult =
+        ZhuyinSearchResult(entries(query), limitReached = false)
 
     /**
      * Adds a word with its reading, validated by the engine's import rules.

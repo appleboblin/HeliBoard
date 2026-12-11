@@ -3,6 +3,7 @@ package helium314.keyboard.latin.zhuyin
 
 import io.github.appleboblin.zhuyin.InMemoryUserDictionaryStore
 import io.github.appleboblin.zhuyin.UserDictionaryEntry
+import io.github.appleboblin.zhuyin.UserDictionaryStore
 import java.io.ByteArrayInputStream
 import java.io.StringWriter
 import kotlin.test.Test
@@ -40,6 +41,33 @@ class ZhuyinSettingsActionsTest {
         assertEquals(listOf("是", "妳", "你"), words())
         assertEquals(listOf("妳", "你"), actions.entries("ㄋ").map { it.word })
         assertEquals(listOf("是"), actions.entries("是").map { it.word })
+    }
+
+    @Test
+    fun aSearchAtTheStoreLimitSaysItShowsOnlyTheFirstMatches() {
+        val limit = UserDictionaryStore.DEFAULT_SEARCH_LIMIT
+        repeat(limit - 1) { actions.add("ㄕˋ", "是$it") }
+        assertFalse(actions.search("是").limitReached)
+
+        actions.add("ㄕˋ", "是${limit - 1}")
+        val atLimit = actions.search("是")
+        assertEquals(limit, atLimit.entries.size)
+        assertTrue(atLimit.limitReached)
+
+        actions.add("ㄕˋ", "是$limit")
+        val overLimit = actions.search("是")
+        assertEquals(limit, overLimit.entries.size)
+        assertTrue(overLimit.limitReached)
+    }
+
+    @Test
+    fun theWholeWordListIsNotCutByTheStoreSearchLimit() {
+        val limit = UserDictionaryStore.DEFAULT_SEARCH_LIMIT
+        repeat(limit + 1) { actions.add("ㄕˋ", "是$it") }
+
+        val all = actions.search("")
+        assertEquals(limit + 1, all.entries.size)
+        assertFalse(all.limitReached)
     }
 
     @Test
