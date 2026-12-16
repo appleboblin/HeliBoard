@@ -50,6 +50,9 @@ public:
         int beam = 4,
         int max_word_tokens = 12);
 
+    // The text of a sequence of token ids, as word_search decodes it.
+    std::string decode_word(const std::vector<int>& word) const;
+
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

@@ -662,4 +662,14 @@ std::vector<WordScore> EnglishModel::words(
     return impl.word_search(prompt, top, beam, max_word_tokens);
 }
 
+std::string EnglishModel::decode_word(const std::vector<int>& word) const {
+    for (const int token : word) {
+        if (token < 0 || token >= impl_->n_vocab) {
+            throw std::invalid_argument(
+                "token " + std::to_string(token) + " is outside the vocabulary");
+        }
+    }
+    return impl_->decode_word(word);
+}
+
 }  // namespace heliboard_model

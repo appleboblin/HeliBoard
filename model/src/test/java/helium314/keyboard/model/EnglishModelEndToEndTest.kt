@@ -165,4 +165,117 @@ class EnglishModelEndToEndTest {
             deleteRecursively(moved)
         }
     }
+
+    @Test
+    fun promptKeepsOnlyTheFirst24Taps() {
+        val directory = assumeModelDir()
+        val modelFile = File(directory, "model-q6_k.gguf")
+        assertTrue(modelFile.isFile, "model-q6_k.gguf is missing from ${directory.absolutePath}")
+        val letterIds = readLetterTokenIds(directory)
+        val tap = Tap(intArrayOf(letterIds[0]), floatArrayOf(1.0f))
+        EnglishModel(modelFile.absolutePath, directory.absolutePath, threads = 1).use { model ->
+            val contextIds = model.tokenize("I think the")
+            val prompt = model.prompt(contextIds, List(29) { tap })
+            assertEquals(24, prompt.tapPositions.size)
+            val expected = IntArray(1 + contextIds.size + 1 + 24 + 1)
+            expected[0] = model.bosToken
+            contextIds.copyInto(expected, 1)
+            expected[1 + contextIds.size] = model.typedStartToken
+            expected[expected.size - 1] = model.typedEndToken
+            assertContentEquals(expected, prompt.inputIds)
+            assertContentEquals(
+                IntArray(24) { 2 + contextIds.size + it },
+                prompt.tapPositions,
+            )
+        }
+    }
+
+    @Test
+    fun emojiAndByteFallbackPiecesDecodeWithoutCrashing() {
+        val directory = assumeModelDir()
+        val modelFile = File(directory, "model-q6_k.gguf")
+        assertTrue(modelFile.isFile, "model-q6_k.gguf is missing from ${directory.absolutePath}")
+        EnglishModel(modelFile.absolutePath, directory.absolutePath, threads = 1).use { model ->
+            val emojiIds = model.tokenize("\uD83D\uDE42")
+            assertEquals("\uD83D\uDE42", model.decodeWord(emojiIds))
+
+            val byteIds = model.tokenize("\uE000")
+            assertTrue(byteIds.size > 1, "expected byte-fallback pieces for U+E000: ${byteIds.toList()}")
+            assertEquals("\uE000", model.decodeWord(byteIds))
+
+            // A lone byte-fallback piece is not valid UTF-8; it must decode to a
+            // replacement character instead of reaching the JVM through NewStringUTF.
+            assertEquals("\uFFFD", model.decodeWord(intArrayOf(byteIds[1])))
+        }
+    }
+
+    @Test
+    fun promptAndSearchRequireRoomForTheWord() {
+        val directory = assumeModelDir()
+        val modelFile = File(directory, "model-q6_k.gguf")
+        assertTrue(modelFile.isFile, "model-q6_k.gguf is missing from ${directory.absolutePath}")
+        EnglishModel(modelFile.absolutePath, directory.absolutePath, threads = 1).use { model ->
+            val promptError = assertFailsWith<IllegalArgumentException> {
+                model.prompt(IntArray(241))
+            }
+            assertTrue(
+                promptError.message.orEmpty().contains("leaves no room for a word"),
+                "unexpected prompt error: ${promptError.message}",
+            )
+            val longest = model.prompt(IntArray(240))
+            assertEquals(243, longest.inputIds.size)
+            val searchError = assertFailsWith<IllegalArgumentException> {
+                model.words(longest, maxWordTokens = 13)
+            }
+            assertTrue(
+                searchError.message.orEmpty().contains("leaves no room for a word"),
+                "unexpected search error: ${searchError.message}",
+            )
+        }
+    }
+
+    @Test
+    fun changedTapWeightsOnWarmModelGiveTheColdAnswer() {
+        val directory = assumeModelDir()
+        val modelFile = File(directory, "model-q6_k.gguf")
+        assertTrue(modelFile.isFile, "model-q6_k.gguf is missing from ${directory.absolutePath}")
+        val letterIds = readLetterTokenIds(directory)
+        val contextIds = intArrayOf(314, 803, 267) // "I think the"
+        val h = letterIds['h' - 'a']
+        val e = letterIds['e' - 'a']
+        val l = letterIds['l' - 'a']
+        val p = letterIds['p' - 'a']
+        fun taps(weights: Float) = listOf(
+            Tap(intArrayOf(h, e), floatArrayOf(weights, 1.0f - weights)),
+            Tap(intArrayOf(e, l), floatArrayOf(weights, 1.0f - weights)),
+            Tap(intArrayOf(l, p), floatArrayOf(weights, 1.0f - weights)),
+        )
+        val tapsA = taps(0.9f)
+        val tapsB = taps(0.1f)
+        EnglishModel(modelFile.absolutePath, directory.absolutePath, threads = 1).use { warm ->
+            EnglishModel(modelFile.absolutePath, directory.absolutePath, threads = 1).use { cold ->
+                val answerA = warm.words(warm.prompt(contextIds, tapsA))
+                val cachedB = warm.words(warm.prompt(contextIds, tapsB))
+                val coldB = cold.words(cold.prompt(contextIds, tapsB))
+                assertNotEquals(
+                    answerA.map { it.word },
+                    coldB.map { it.word },
+                    "changing the tap weights did not change the answer",
+                )
+                assertEquals(
+                    coldB.map { it.word },
+                    cachedB.map { it.word },
+                    "the warm model reused the first taps' prompt cache",
+                )
+                coldB.zip(cachedB).forEach { (expected, got) ->
+                    assertEquals(
+                        expected.score,
+                        got.score,
+                        1e-5,
+                        "the warm model's score for '${expected.word}' differs from cold",
+                    )
+                }
+            }
+        }
+    }
 }

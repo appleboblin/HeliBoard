@@ -3,6 +3,7 @@
 
 #include <jni.h>
 
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -55,6 +56,30 @@ std::vector<float> from_float_array(JNIEnv* env, jfloatArray array) {
         env->GetFloatArrayRegion(array, 0, size, reinterpret_cast<jfloat*>(values.data()));
     }
     return values;
+}
+
+jobject make_native_word(
+    JNIEnv* env,
+    jclass word_class,
+    jmethodID constructor,
+    const WordScore& score) {
+    const std::size_t size = score.word.size();
+    if (size > static_cast<std::size_t>(std::numeric_limits<jsize>::max())) {
+        throw std::length_error("word is too long for a Java byte array");
+    }
+    jbyteArray bytes = env->NewByteArray(static_cast<jsize>(size));
+    if (bytes == nullptr) {
+        return nullptr;
+    }
+    if (size > 0) {
+        env->SetByteArrayRegion(
+            bytes, 0, static_cast<jsize>(size),
+            reinterpret_cast<const jbyte*>(score.word.data()));
+    }
+    jobject word = env->NewObject(
+        word_class, constructor, bytes, static_cast<jdouble>(score.score));
+    env->DeleteLocalRef(bytes);
+    return word;
 }
 
 }  // namespace
@@ -219,36 +244,55 @@ Java_helium314_keyboard_model_EnglishModel_nativeWords(
             ids, positions, tap_letter_ids, tap_weights,
             top, beam, max_word_tokens);
 
-        jclass score_class = env->FindClass("helium314/keyboard/model/WordScore");
-        if (score_class == nullptr) {
+        jclass word_class = env->FindClass("helium314/keyboard/model/NativeWord");
+        if (word_class == nullptr) {
             return nullptr;
         }
-        jmethodID constructor = env->GetMethodID(
-            score_class, "<init>", "(Ljava/lang/String;D)V");
+        jmethodID constructor = env->GetMethodID(word_class, "<init>", "([BD)V");
         if (constructor == nullptr) {
             return nullptr;
         }
         jobjectArray result = env->NewObjectArray(
-            static_cast<jsize>(scores.size()), score_class, nullptr);
+            static_cast<jsize>(scores.size()), word_class, nullptr);
         if (result == nullptr) {
             return nullptr;
         }
         for (std::size_t index = 0; index < scores.size(); ++index) {
-            jstring word = env->NewStringUTF(scores[index].word.c_str());
+            jobject word = make_native_word(
+                env, word_class, constructor, scores[index]);
             if (word == nullptr) {
                 return nullptr;
             }
-            jobject score = env->NewObject(
-                score_class, constructor, word,
-                static_cast<jdouble>(scores[index].score));
+            env->SetObjectArrayElement(result, static_cast<jsize>(index), word);
             env->DeleteLocalRef(word);
-            if (score == nullptr) {
-                return nullptr;
-            }
-            env->SetObjectArrayElement(result, static_cast<jsize>(index), score);
-            env->DeleteLocalRef(score);
         }
         return result;
+    } catch (const std::exception& error) {
+        throw_java(env, error.what());
+        return nullptr;
+    }
+}
+
+JNIEXPORT jobject JNICALL
+Java_helium314_keyboard_model_EnglishModel_nativeDecodeWord(
+    JNIEnv* env,
+    jobject,
+    jlong handle,
+    jintArray token_ids) {
+    try {
+        const std::vector<int> ids = from_int_array(env, token_ids);
+        const std::string text = from_handle(handle)->decode_word(ids);
+        jclass word_class = env->FindClass("helium314/keyboard/model/NativeWord");
+        if (word_class == nullptr) {
+            return nullptr;
+        }
+        jmethodID constructor = env->GetMethodID(word_class, "<init>", "([BD)V");
+        if (constructor == nullptr) {
+            return nullptr;
+        }
+        WordScore score;
+        score.word = text;
+        return make_native_word(env, word_class, constructor, score);
     } catch (const std::exception& error) {
         throw_java(env, error.what());
         return nullptr;

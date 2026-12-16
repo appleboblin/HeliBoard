@@ -83,26 +83,31 @@ class EnglishModel @JvmOverloads constructor(
 
     /**
      * Builds the training frame: BOS, [contextIds], `<typed_start>`, one zero
-     * per tap and `<typed_end>`.
+     * per tap and `<typed_end>`, keeping at most the first [MAX_TAPS] taps.
      */
     @Synchronized
     fun prompt(contextIds: IntArray, taps: List<Tap> = emptyList()): Prompt {
         requireOpen()
-        val length = contextIds.size + taps.size + 3
+        val keptTaps = taps.take(MAX_TAPS)
+        val length = contextIds.size + keptTaps.size + 3
         require(length <= CONTEXT_SIZE) {
-            "a prompt with ${contextIds.size} context tokens and ${taps.size} taps " +
+            "a prompt with ${contextIds.size} context tokens and ${keptTaps.size} taps " +
                 "does not fit a context of $CONTEXT_SIZE"
+        }
+        require(length + MAX_WORD_TOKENS + 1 <= CONTEXT_SIZE) {
+            "a prompt with ${contextIds.size} context tokens and ${keptTaps.size} taps " +
+                "leaves no room for a word of up to $MAX_WORD_TOKENS tokens in a context of $CONTEXT_SIZE"
         }
         val ids = IntArray(length)
         ids[0] = bosToken
         contextIds.copyInto(ids, 1)
         ids[1 + contextIds.size] = typedStartToken
         val tapStart = 2 + contextIds.size
-        ids[tapStart + taps.size] = typedEndToken
+        ids[tapStart + keptTaps.size] = typedEndToken
         return Prompt(
             inputIds = ids,
-            tapPositions = IntArray(taps.size) { tapStart + it },
-            taps = taps.toList(),
+            tapPositions = IntArray(keptTaps.size) { tapStart + it },
+            taps = keptTaps,
         )
     }
 
@@ -118,6 +123,10 @@ class EnglishModel @JvmOverloads constructor(
         require(top > 0) { "top must be positive" }
         require(beam > 0) { "beam must be positive" }
         require(maxWordTokens > 0) { "maxWordTokens must be positive" }
+        require(prompt.inputIds.size + maxWordTokens + 1 <= CONTEXT_SIZE) {
+            "a prompt with ${prompt.inputIds.size} tokens leaves no room for a word of " +
+                "up to $maxWordTokens tokens in a context of $CONTEXT_SIZE"
+        }
         require(prompt.tapPositions.size == prompt.taps.size) {
             "prompt has ${prompt.tapPositions.size} tap positions but ${prompt.taps.size} taps"
         }
@@ -149,7 +158,7 @@ class EnglishModel @JvmOverloads constructor(
             top,
             beam,
             maxWordTokens,
-        ).toList()
+        ).map { it.toWordScore() }
     }
 
     @Synchronized
@@ -184,6 +193,13 @@ class EnglishModel @JvmOverloads constructor(
             all
         }
         return words(prompt(contextIds, taps), top, beam, maxWordTokens)
+    }
+
+    /** Decodes token ids through the same native word path as [words]. */
+    @Synchronized
+    internal fun decodeWord(tokenIds: IntArray): String {
+        val current = requireOpen()
+        return String(nativeDecodeWord(current, tokenIds).bytes, Charsets.UTF_8)
     }
 
     /** Total positions decoded by this model, for checking prefix reuse. */
@@ -230,12 +246,19 @@ class EnglishModel @JvmOverloads constructor(
         top: Int,
         beam: Int,
         maxWordTokens: Int,
-    ): Array<WordScore>
+    ): Array<NativeWord>
+    private external fun nativeDecodeWord(handle: Long, tokenIds: IntArray): NativeWord
     private external fun nativeFedPositions(handle: Long): Long
 
     private companion object {
         const val CONTEXT_SIZE = 256
+        const val MAX_TAPS = 24
+        const val MAX_WORD_TOKENS = 12
     }
+}
+
+internal class NativeWord(val bytes: ByteArray, val score: Double) {
+    fun toWordScore() = WordScore(String(bytes, Charsets.UTF_8), score)
 }
 
 internal object NativeLibrary {

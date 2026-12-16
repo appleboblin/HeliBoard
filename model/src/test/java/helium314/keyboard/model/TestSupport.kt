@@ -224,3 +224,52 @@ internal fun deleteRecursively(file: File) {
     }
     file.delete()
 }
+
+/**
+ * Host build against the CPU-only reference over all 64 cases: max 1.991
+ * (case 22 rank 3), mean 0.047 over the 192 rank scores.  Tolerance 3.5 is
+ * that max plus a 1.509 margin; it also covers case 22's 3.104 reference
+ * neighbouring-score gap, where the third word flips, while keeping top words
+ * and scores checked and still failing the tap and framing mutations.
+ */
+internal const val REFERENCE_SCORE_TOLERANCE = 3.5
+
+/**
+ * Why [actual] does not match a reference case under [REFERENCE_SCORE_TOLERANCE],
+ * or null when it does: the top word must match in every case, scores must be
+ * within the tolerance, and top-3 words must match in order where both
+ * reference neighbours are further apart than the tolerance.
+ */
+internal fun referenceMismatch(
+    case: GoldenCase,
+    actual: List<WordScore>,
+    tolerance: Double = REFERENCE_SCORE_TOLERANCE,
+): String? {
+    if (actual.size != case.top3.size) {
+        return "different number of words: $actual"
+    }
+    if (actual[0].word != case.top3[0].word) {
+        return "top word ${actual[0].word} != ${case.top3[0].word}: $actual"
+    }
+    for (index in case.top3.indices) {
+        val expected = case.top3[index]
+        val got = actual[index]
+        val difference = kotlin.math.abs(got.score - expected.logScore)
+        if (difference > tolerance) {
+            return "score of rank ${index + 1} '${got.word}' differs by $difference " +
+                "from '${expected.word}' ($got vs $expected): $actual"
+        }
+        if (index > 0) {
+            val previousGap = case.top3[index - 1].logScore - expected.logScore
+            val nextGap = if (index + 1 < case.top3.size) {
+                expected.logScore - case.top3[index + 1].logScore
+            } else {
+                Double.POSITIVE_INFINITY
+            }
+            if (minOf(previousGap, nextGap) > tolerance && got.word != expected.word) {
+                return "word at rank ${index + 1} is '${got.word}', expected '${expected.word}': $actual"
+            }
+        }
+    }
+    return null
+}

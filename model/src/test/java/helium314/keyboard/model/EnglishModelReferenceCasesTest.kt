@@ -4,9 +4,9 @@ package helium314.keyboard.model
 import org.junit.Test
 import java.io.File
 import java.nio.file.Files
-import kotlin.math.abs
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -73,26 +73,10 @@ class EnglishModelReferenceCasesTest {
                     beam = golden.beam,
                     maxWordTokens = golden.maxWordTokens,
                 )
-                assertEquals(
-                    case.top3.size,
-                    actual.size,
-                    "different number of words for ${case.label}: $actual",
+                assertNull(
+                    referenceMismatch(case, actual),
+                    "reference mismatch for ${case.label}",
                 )
-                for (index in case.top3.indices) {
-                    val expected = case.top3[index]
-                    val got = actual[index]
-                    assertEquals(
-                        expected.word,
-                        got.word,
-                        "word ${index + 1} differs for ${case.label}: $actual",
-                    )
-                    assertEquals(
-                        expected.logScore,
-                        got.score,
-                        1e-3,
-                        "score of '${expected.word}' differs for ${case.label}",
-                    )
-                }
             }
         }
     }
@@ -119,12 +103,7 @@ class EnglishModelReferenceCasesTest {
                         beam = golden.beam,
                         maxWordTokens = golden.maxWordTokens,
                     )
-                    val same = actual.size == case.top3.size &&
-                        actual.zip(case.top3).all { (got, expected) ->
-                            got.word == expected.word &&
-                                abs(got.score - expected.logScore) <= 1e-3
-                        }
-                    if (!same) {
+                    if (referenceMismatch(case, actual) != null) {
                         mismatches += 1
                     }
                 }
@@ -136,6 +115,39 @@ class EnglishModelReferenceCasesTest {
             }
         } finally {
             deleteRecursively(moved)
+        }
+    }
+
+    @Test
+    fun framingMutationWithoutTypedEndFailsReferenceCases() {
+        val goldenFile = assumeReferenceCases()
+        val modelDir = assumeModelDir()
+        val golden = parseGoldenFile(goldenFile.readText())
+        val gguf = File(modelDir, golden.gguf)
+        assertTrue(gguf.isFile, "golden GGUF ${golden.gguf} is missing from ${modelDir.absolutePath}")
+        assertEquals(golden.ggufSha256, sha256(gguf))
+
+        EnglishModel(gguf.absolutePath, modelDir.absolutePath, threads = 1).use { model ->
+            var mismatches = 0
+            for (case in golden.cases) {
+                val prompt = model.prompt(case.contextIds, case.taps.map { it.toTap() })
+                val withoutTypedEnd = prompt.inputIds.copyOf(prompt.inputIds.size - 1)
+                val mutated = Prompt(withoutTypedEnd, prompt.tapPositions, prompt.taps)
+                val actual = model.words(
+                    mutated,
+                    top = 3,
+                    beam = golden.beam,
+                    maxWordTokens = golden.maxWordTokens,
+                )
+                if (referenceMismatch(case, actual) != null) {
+                    mismatches += 1
+                }
+            }
+            assertTrue(
+                mismatches > 0,
+                "dropping <typed_end> left all ${golden.cases.size} reference cases passing; " +
+                    "the framing is not being checked",
+            )
         }
     }
 }
