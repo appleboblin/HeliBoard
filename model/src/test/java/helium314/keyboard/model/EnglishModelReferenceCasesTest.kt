@@ -49,6 +49,7 @@ class EnglishModelReferenceCasesTest {
         )
 
         EnglishModel(gguf.absolutePath, modelDir.absolutePath, threads = 1).use { model ->
+            var wordSetDifferences = 0
             for (case in golden.cases) {
                 val tokens = model.tokenize(case.contextText)
                 val expectedContext = if (golden.maxContextTokens > 0) {
@@ -77,7 +78,15 @@ class EnglishModelReferenceCasesTest {
                     referenceMismatch(case, actual),
                     "reference mismatch for ${case.label}",
                 )
+                if (hasDifferentTop3WordSet(case, actual)) {
+                    wordSetDifferences += 1
+                }
             }
+            assertTrue(
+                wordSetDifferences <= REFERENCE_WORD_SET_DIFFERENCES_LIMIT,
+                "$wordSetDifferences reference cases have a different top-3 word set; " +
+                    "the limit is $REFERENCE_WORD_SET_DIFFERENCES_LIMIT",
+            )
         }
     }
 
@@ -95,6 +104,7 @@ class EnglishModelReferenceCasesTest {
             writeMovedLetterTable(modelDir, moved)
             EnglishModel(gguf.absolutePath, moved.absolutePath, threads = 1).use { model ->
                 var mismatches = 0
+                var wordSetDifferences = 0
                 for (case in golden.cases) {
                     val prompt = model.prompt(case.contextIds, case.taps.map { it.toTap() })
                     val actual = model.words(
@@ -106,11 +116,16 @@ class EnglishModelReferenceCasesTest {
                     if (referenceMismatch(case, actual) != null) {
                         mismatches += 1
                     }
+                    if (hasDifferentTop3WordSet(case, actual)) {
+                        wordSetDifferences += 1
+                    }
                 }
                 assertTrue(
-                    mismatches > 0,
+                    mismatches > 0 ||
+                        wordSetDifferences > REFERENCE_WORD_SET_DIFFERENCES_LIMIT,
                     "moving the letter rows by one letter left all ${golden.cases.size} " +
-                        "reference cases passing; the tap table is not being checked",
+                        "reference cases passing ($mismatches mismatches, " +
+                        "$wordSetDifferences word-set differences); the tap table is not checked",
                 )
             }
         } finally {
@@ -129,6 +144,7 @@ class EnglishModelReferenceCasesTest {
 
         EnglishModel(gguf.absolutePath, modelDir.absolutePath, threads = 1).use { model ->
             var mismatches = 0
+            var wordSetDifferences = 0
             for (case in golden.cases) {
                 val prompt = model.prompt(case.contextIds, case.taps.map { it.toTap() })
                 val withoutTypedEnd = prompt.inputIds.copyOf(prompt.inputIds.size - 1)
@@ -142,11 +158,52 @@ class EnglishModelReferenceCasesTest {
                 if (referenceMismatch(case, actual) != null) {
                     mismatches += 1
                 }
+                if (hasDifferentTop3WordSet(case, actual)) {
+                    wordSetDifferences += 1
+                }
             }
             assertTrue(
-                mismatches > 0,
-                "dropping <typed_end> left all ${golden.cases.size} reference cases passing; " +
-                    "the framing is not being checked",
+                mismatches > 0 ||
+                    wordSetDifferences > REFERENCE_WORD_SET_DIFFERENCES_LIMIT,
+                "dropping <typed_end> left all ${golden.cases.size} reference cases passing " +
+                    "($mismatches mismatches, $wordSetDifferences word-set differences); " +
+                    "the framing is not checked",
+            )
+        }
+    }
+
+    @Test
+    fun blendK3MutationFailsReferenceCases() {
+        val goldenFile = assumeReferenceCases()
+        val modelDir = assumeModelDir()
+        val golden = parseGoldenFile(goldenFile.readText())
+        val gguf = File(modelDir, golden.gguf)
+        assertTrue(gguf.isFile, "golden GGUF ${golden.gguf} is missing from ${modelDir.absolutePath}")
+        assertEquals(golden.ggufSha256, sha256(gguf))
+
+        EnglishModel(gguf.absolutePath, modelDir.absolutePath, threads = 1).use { model ->
+            var mismatches = 0
+            var wordSetDifferences = 0
+            for (case in golden.cases) {
+                val prompt = model.prompt(case.contextIds, case.taps.map { it.toK3Tap() })
+                val actual = model.words(
+                    prompt,
+                    top = 3,
+                    beam = golden.beam,
+                    maxWordTokens = golden.maxWordTokens,
+                )
+                if (referenceMismatch(case, actual) != null) {
+                    mismatches += 1
+                }
+                if (hasDifferentTop3WordSet(case, actual)) {
+                    wordSetDifferences += 1
+                }
+            }
+            assertTrue(
+                mismatches > 0 ||
+                    wordSetDifferences > REFERENCE_WORD_SET_DIFFERENCES_LIMIT,
+                "blending taps with k=3 left all ${golden.cases.size} reference cases passing " +
+                    "($mismatches mismatches, $wordSetDifferences word-set differences)",
             )
         }
     }

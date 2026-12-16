@@ -104,6 +104,20 @@ internal data class GoldenTap(
     val weights: FloatArray,
 ) {
     fun toTap() = Tap(letterIds.copyOf(), weights.copyOf())
+
+    /**
+     * The tap as blend k=3 would produce it instead of k=4: keep the three
+     * nearest letters and renormalise their weights.
+     */
+    fun toK3Tap(): Tap {
+        val kept = minOf(3, letterIds.size)
+        val sum = (0 until kept).sumOf { weights[it].toDouble() }
+        require(sum > 0.0) { "tap has no positive weights to renormalise" }
+        return Tap(
+            letterIds.copyOf(kept),
+            FloatArray(kept) { (weights[it] / sum).toFloat() },
+        )
+    }
 }
 
 internal data class GoldenTopWord(val word: String, val logScore: Double)
@@ -226,19 +240,23 @@ internal fun deleteRecursively(file: File) {
 }
 
 /**
- * Host build against the CPU-only reference over all 64 cases: max 1.991
- * (case 22 rank 3), mean 0.047 over the 192 rank scores.  Tolerance 3.5 is
- * that max plus a 1.509 margin; it also covers case 22's 3.104 reference
- * neighbouring-score gap, where the third word flips, while keeping top words
- * and scores checked and still failing the tap and framing mutations.
+ * Host build against the CPU-only reference over all 64 cases: the largest
+ * same-word score difference is 0.2587 (case 62, 'CompresserHer'), so the
+ * tolerance is 0.52, about twice that.  Scores are matched by word text, not
+ * rank, because words at ranks 2-3 may differ in a width-4 beam.
  */
-internal const val REFERENCE_SCORE_TOLERANCE = 3.5
+internal const val REFERENCE_SCORE_TOLERANCE = 0.52
 
 /**
- * Why [actual] does not match a reference case under [REFERENCE_SCORE_TOLERANCE],
- * or null when it does: the top word must match in every case, scores must be
- * within the tolerance, and top-3 words must match in order where both
- * reference neighbours are further apart than the tolerance.
+ * The reference and the host build have different top-3 word sets in 2 cases
+ * (22 and 46); allow 3 before the comparison fails.
+ */
+internal const val REFERENCE_WORD_SET_DIFFERENCES_LIMIT = 3
+
+/**
+ * Why [actual] does not match a reference case under [tolerance], or null
+ * when it does: the top word must match, and every word present in both the
+ * expected and actual lists must score within [tolerance] of the reference.
  */
 internal fun referenceMismatch(
     case: GoldenCase,
@@ -251,25 +269,18 @@ internal fun referenceMismatch(
     if (actual[0].word != case.top3[0].word) {
         return "top word ${actual[0].word} != ${case.top3[0].word}: $actual"
     }
-    for (index in case.top3.indices) {
-        val expected = case.top3[index]
-        val got = actual[index]
-        val difference = kotlin.math.abs(got.score - expected.logScore)
+    val actualByWord = actual.associate { it.word to it.score }
+    for (expected in case.top3) {
+        val got = actualByWord[expected.word] ?: continue
+        val difference = kotlin.math.abs(got - expected.logScore)
         if (difference > tolerance) {
-            return "score of rank ${index + 1} '${got.word}' differs by $difference " +
-                "from '${expected.word}' ($got vs $expected): $actual"
-        }
-        if (index > 0) {
-            val previousGap = case.top3[index - 1].logScore - expected.logScore
-            val nextGap = if (index + 1 < case.top3.size) {
-                expected.logScore - case.top3[index + 1].logScore
-            } else {
-                Double.POSITIVE_INFINITY
-            }
-            if (minOf(previousGap, nextGap) > tolerance && got.word != expected.word) {
-                return "word at rank ${index + 1} is '${got.word}', expected '${expected.word}': $actual"
-            }
+            return "score of '${expected.word}' differs by $difference " +
+                "from reference ${expected.logScore} (got $got): $actual"
         }
     }
     return null
 }
+
+/** Whether [actual] and the reference case list different top-3 word sets. */
+internal fun hasDifferentTop3WordSet(case: GoldenCase, actual: List<WordScore>): Boolean =
+    actual.map { it.word }.toSet() != case.top3.map { it.word }.toSet()
