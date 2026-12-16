@@ -1,0 +1,6 @@
+# English model files from appleboblin/keyboard-model runs/full-6h/gguf.
+# Checked against the model, letter files and these sha256 values at build time.
+run=full-6h
+model-q6_k.gguf=588f4caadd6c77a9c82887d7d36de81321c6cf174719a0d94fd550ff7a17c45c
+letter-embeddings.f32=8a3256c3ae6467f0e4b94544826a7c5cc7e06a80d9e21bb7fc36c60aad1005b0
+letter-embeddings.json=9e1dfeaf3a71b316d1152b69da0153b4fc734869630f34bf8fe9a388cc613d78

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The English model's setting. Kept out of strings.xml so upstream merges stay small. -->
+<resources>
+    <string name="use_english_model">Use the English model</string>
+    <string name="use_english_model_summary">Show next-word suggestions from the on-device English model</string>
+</resources>

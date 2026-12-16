@@ -64,9 +64,12 @@ android {
 
     defaultConfig {
         minSdk = 21
+        consumerProguardFiles("consumer-rules.pro")
         ndk {
+            // Only the 64-bit ABIs ship the English model; the app's dictionary
+            // engine (libjni_latinime) keeps all four.
             abiFilters.clear()
-            abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64"))
+            abiFilters.addAll(listOf("arm64-v8a", "x86_64"))
         }
         externalNativeBuild {
             cmake {

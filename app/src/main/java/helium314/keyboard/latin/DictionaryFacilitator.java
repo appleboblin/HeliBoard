@@ -35,7 +35,8 @@ public interface DictionaryFacilitator {
             Dictionary.TYPE_CONTACTS,
             Dictionary.TYPE_APPS,
             Dictionary.TYPE_USER_HISTORY,
-            Dictionary.TYPE_USER};
+            Dictionary.TYPE_USER,
+            Dictionary.TYPE_MODEL};
 
     String[] DYNAMIC_DICTIONARY_TYPES = new String[] {
             Dictionary.TYPE_CONTACTS,

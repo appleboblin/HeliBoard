@@ -60,6 +60,10 @@ target_link_libraries(latinime_model PRIVATE llama)
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(latinime_model PRIVATE -ffp-contract=off)
 endif()
+if(ANDROID)
+    # Ship the library stripped in every build type, debug included.
+    target_link_options(latinime_model PRIVATE "-Wl,--strip-all")
+endif()
 
 if(NOT ANDROID)
     set(JAVA_HOME_DIR "${JAVA_HOME}")

@@ -1,4 +1,5 @@
 import com.android.build.api.variant.ApplicationVariant
+import java.security.MessageDigest
 
 /**
  * Copies the Zhuyin data from the `zhuyin-engine` submodule into the app's
@@ -35,6 +36,85 @@ abstract class CopyZhuyinAssets : DefaultTask() {
         }
         licenseFile.get().asFile.copyTo(File(target, "ZHUYIN_ENGINE_LICENSE.txt"), overwrite = true)
         noticeFile.get().asFile.copyTo(File(target, "NOTICE"), overwrite = true)
+    }
+}
+
+/**
+ * Copies the English model files into the app's assets when `englishModel.dir`
+ * or `ENGLISH_MODEL_DIR` points at keyboard-model's gguf directory. Each file
+ * is checked against the sha256 list in `english-model-files.txt` first. With
+ * no directory set, the generated assets stay empty and the model falls back.
+ */
+abstract class CopyEnglishModelAssets : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val manifestFile: RegularFileProperty
+
+    @get:Optional
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val modelDirectory: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val outputDirectory: DirectoryProperty
+
+    @TaskAction
+    fun copyAssets() {
+        val output = outputDirectory.get().asFile
+        val target = File(output, "english_model")
+        target.deleteRecursively()
+        if (!output.exists() && !output.mkdirs()) {
+            throw GradleException("could not create English model assets directory $output")
+        }
+        val directory = modelDirectory.orNull?.asFile ?: return
+        if (!target.mkdirs()) {
+            throw GradleException("could not create English model assets directory $target")
+        }
+        val manifest = manifestFile.get().asFile
+        val entries = linkedMapOf<String, String>()
+        var run: String? = null
+        manifest.readLines().forEach { rawLine ->
+            val line = rawLine.trim()
+            if (line.isEmpty() || line.startsWith("#")) return@forEach
+            val separator = line.indexOf('=')
+            if (separator <= 0) throw GradleException("invalid English model manifest line: $rawLine")
+            val key = line.substring(0, separator).trim()
+            val value = line.substring(separator + 1).trim()
+            if (key == "run") run = value else entries[key] = value.lowercase()
+        }
+        if (run.isNullOrBlank()) throw GradleException("English model manifest has no run: $manifest")
+        val required = setOf("model-q6_k.gguf", "letter-embeddings.f32", "letter-embeddings.json")
+        val missing = required - entries.keys
+        if (missing.isNotEmpty()) {
+            throw GradleException("English model manifest is missing $missing")
+        }
+        entries.forEach { (name, expected) ->
+            val source = File(directory, name)
+            if (!source.isFile) {
+                throw GradleException("English model file '$name' is missing from ${directory.absolutePath}")
+            }
+            val actual = sha256(source)
+            if (!actual.equals(expected, ignoreCase = true)) {
+                throw GradleException(
+                    "English model file '$name' sha256 $actual does not match $expected in $manifest"
+                )
+            }
+            source.copyTo(File(target, name), overwrite = true)
+        }
+        manifest.copyTo(File(target, "english-model.txt"), overwrite = true)
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 }
 
@@ -126,6 +206,11 @@ android {
     }
     ndkVersion = "28.0.13004108"
 
+    androidResources {
+        // The English model files are copied out once, so keep them uncompressed in the APK.
+        noCompress.addAll(listOf("gguf", "f32", "json"))
+    }
+
     packaging {
         jniLibs {
             // shrinks APK by 3 MB, zipped size unchanged
@@ -156,6 +241,11 @@ android {
     }
 }
 
+val englishModelDirectory: File? = (
+    providers.gradleProperty("englishModel.dir").orNull?.takeIf { it.isNotBlank() }
+        ?: providers.environmentVariable("ENGLISH_MODEL_DIR").orNull?.takeIf { it.isNotBlank() }
+    )?.let { rootProject.layout.projectDirectory.dir(it).asFile }
+
 androidComponents.onVariants { variant ->
     val copyZhuyinAssets = tasks.register<CopyZhuyinAssets>(
         "generate${variant.name.replaceFirstChar { it.uppercase() }}ZhuyinAssets"
@@ -166,6 +256,17 @@ androidComponents.onVariants { variant ->
         outputDirectory.set(layout.buildDirectory.dir("generated/zhuyinAssets/${variant.name}"))
     }
     variant.sources.assets?.addGeneratedSourceDirectory(copyZhuyinAssets, CopyZhuyinAssets::outputDirectory)
+
+    val copyEnglishModelAssets = tasks.register<CopyEnglishModelAssets>(
+        "generate${variant.name.replaceFirstChar { it.uppercase() }}EnglishModelAssets"
+    ) {
+        manifestFile.set(layout.projectDirectory.file("english-model-files.txt"))
+        englishModelDirectory?.let { modelDirectory.set(it) }
+        outputDirectory.set(layout.buildDirectory.dir("generated/englishModelAssets/${variant.name}"))
+    }
+    variant.sources.assets?.addGeneratedSourceDirectory(
+        copyEnglishModelAssets, CopyEnglishModelAssets::outputDirectory
+    )
 }
 
 dependencies {

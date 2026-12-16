@@ -54,6 +54,8 @@ public abstract class Dictionary {
     // User history dictionary internal to LatinIME.
     public static final String TYPE_USER_HISTORY = "history";
     public static final String TYPE_EMOJI = "emoji";
+    // The bundled English language model's next words.
+    public static final String TYPE_MODEL = "model";
     public final String mDictType;
     // The locale for this dictionary. May be null if unknown (phony dictionary for example).
     public final Locale mLocale;

@@ -25,6 +25,9 @@ import helium314.keyboard.latin.dictionary.DictionaryFactory
 import helium314.keyboard.latin.dictionary.DictionaryStats
 import helium314.keyboard.latin.dictionary.ExpandableBinaryDictionary
 import helium314.keyboard.latin.dictionary.UserBinaryDictionary
+import helium314.keyboard.latin.english.EnglishModelEnvironment
+import helium314.keyboard.latin.english.EnglishModelLoader
+import helium314.keyboard.latin.english.ModelDictionary
 import helium314.keyboard.latin.permissions.PermissionsUtil
 import helium314.keyboard.latin.dictionary.history.UserHistoryDictionary
 import helium314.keyboard.latin.settings.Settings
@@ -61,6 +64,13 @@ import kotlin.time.Duration.Companion.seconds
  */
 class DictionaryFacilitatorImpl : DictionaryFacilitator {
     private var dictionaryGroups = listOf(DictionaryGroup())
+
+    @Volatile
+    private var englishModelEnvironment: EnglishModelEnvironment? = null
+
+    fun setEnglishModelEnvironment(environment: EnglishModelEnvironment?) {
+        englishModelEnvironment = environment
+    }
 
     @Volatile
     private var mLatchForWaitingLoadingMainDictionaries = CountDownLatch(0)
@@ -215,7 +225,22 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
                 }
                 subDicts[subDictType] = subDict
             }
-            val newDictGroup = DictionaryGroup(locale, mainDict, subDicts, context)
+            val modelDict: Dictionary? = if (locale.language == "en") {
+                val oldModel = if (!forceReload) oldDictGroupForLocale?.getDict(Dictionary.TYPE_MODEL) else null
+                if (oldModel != null) {
+                    dictTypesToCleanupForLocale?.remove(Dictionary.TYPE_MODEL)
+                    oldModel
+                } else {
+                    ModelDictionary(
+                        locale = locale,
+                        environmentProvider = { englishModelEnvironment },
+                        openModel = { EnglishModelLoader.forContext(context).load() },
+                    )
+                }
+            } else {
+                null
+            }
+            val newDictGroup = DictionaryGroup(locale, mainDict, subDicts, context, modelDict)
             newDictionaryGroups.add(newDictGroup)
         }
         return newDictionaryGroups to existingDictsToCleanup
@@ -705,7 +730,8 @@ private class DictionaryGroup(
     val locale: Locale = Locale(""),
     private var mainDict: Dictionary? = null,
     subDicts: Map<String, ExpandableBinaryDictionary> = emptyMap(),
-    context: Context? = null
+    context: Context? = null,
+    private var modelDict: Dictionary? = null
 ) {
     private val subDicts: ConcurrentHashMap<String, ExpandableBinaryDictionary> = ConcurrentHashMap(subDicts)
 
@@ -847,10 +873,11 @@ private class DictionaryGroup(
     }
 
     fun getDict(dictType: String): Dictionary? {
-        if (dictType == Dictionary.TYPE_MAIN) {
-            return mainDict
+        return when (dictType) {
+            Dictionary.TYPE_MAIN -> mainDict
+            Dictionary.TYPE_MODEL -> modelDict
+            else -> getSubDict(dictType)
         }
-        return getSubDict(dictType)
     }
 
     fun getSubDict(dictType: String): ExpandableBinaryDictionary? {
@@ -858,13 +885,20 @@ private class DictionaryGroup(
     }
 
     fun hasDict(dictType: String): Boolean {
-        if (dictType == Dictionary.TYPE_MAIN) {
-            return mainDict != null
+        return when (dictType) {
+            Dictionary.TYPE_MAIN -> mainDict != null
+            Dictionary.TYPE_MODEL -> modelDict != null
+            else -> subDicts.containsKey(dictType)
         }
-        return subDicts.containsKey(dictType)
     }
 
     fun closeDict(dictType: String) {
+        if (Dictionary.TYPE_MODEL == dictType) {
+            val dict = modelDict
+            modelDict = null
+            dict?.close()
+            return
+        }
         val dict = if (Dictionary.TYPE_MAIN == dictType) {
             mainDict
         } else {
