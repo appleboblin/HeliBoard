@@ -1,3 +1,6 @@
 [submodule "zhuyin-engine"]
 	path = zhuyin-engine
 	url = https://github.com/appleboblin/zhuyin-engine
+[submodule "llama.cpp"]
+	path = llama.cpp
+	url = https://github.com/ggml-org/llama.cpp.git

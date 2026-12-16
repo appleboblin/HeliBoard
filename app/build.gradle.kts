@@ -169,6 +169,9 @@ androidComponents.onVariants { variant ->
 }
 
 dependencies {
+    // The English language model's native runtime.
+    implementation(project(":model"))
+
     // Zhuyin engine, built from the zhuyin-engine git submodule (see settings.gradle).
     implementation("io.github.appleboblin.zhuyin:android")
 
