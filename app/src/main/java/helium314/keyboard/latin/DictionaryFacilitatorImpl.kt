@@ -25,7 +25,9 @@ import helium314.keyboard.latin.dictionary.DictionaryFactory
 import helium314.keyboard.latin.dictionary.DictionaryStats
 import helium314.keyboard.latin.dictionary.ExpandableBinaryDictionary
 import helium314.keyboard.latin.dictionary.UserBinaryDictionary
+import helium314.keyboard.latin.english.EnglishModelEngine
 import helium314.keyboard.latin.english.EnglishModelEnvironment
+import helium314.keyboard.latin.english.EnglishModelHolder
 import helium314.keyboard.latin.english.EnglishModelLoader
 import helium314.keyboard.latin.english.ModelDictionary
 import helium314.keyboard.latin.permissions.PermissionsUtil
@@ -62,7 +64,15 @@ import kotlin.time.Duration.Companion.seconds
  * Currently AndroidSpellCheckerService and LatinIME both use DictionaryFacilitator as
  * a client for interacting with dictionaries.
  */
-class DictionaryFacilitatorImpl : DictionaryFacilitator {
+class DictionaryFacilitatorImpl internal constructor(
+    private val openEnglishModel: (Context) -> EnglishModelEngine,
+    private val englishModelHolder: EnglishModelHolder,
+) : DictionaryFacilitator {
+    constructor() : this(
+        { EnglishModelLoader.forContext(it).load() },
+        ModelDictionary.sharedHolder,
+    )
+
     private var dictionaryGroups = listOf(DictionaryGroup())
 
     @Volatile
@@ -235,7 +245,8 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
                     ModelDictionary(
                         locale = locale,
                         environmentProvider = { englishModelEnvironment },
-                        openModel = { EnglishModelLoader.forContext(context).load() },
+                        openModel = { openEnglishModel(context) },
+                        holder = englishModelHolder,
                     ).also { it.startLoadingIfEnabled() }
                 }
             } else {

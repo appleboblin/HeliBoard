@@ -44,6 +44,7 @@ class ModelDictionaryTest {
         var zhuyinActive: Boolean = false,
     ) : EnglishModelEnvironment {
         var maxCharsRequested: Int? = null
+        val readyCount = java.util.concurrent.atomic.AtomicInteger(0)
 
         override fun textBeforeCursor(maxChars: Int): CharSequence? {
             maxCharsRequested = maxChars
@@ -51,6 +52,10 @@ class ModelDictionaryTest {
         }
 
         override fun isZhuyinActive(): Boolean = zhuyinActive
+
+        override fun onEnglishModelWordsReady() {
+            readyCount.incrementAndGet()
+        }
     }
 
     private class FakeEngine(
@@ -485,6 +490,94 @@ class ModelDictionaryTest {
 
         releaseLoad.countDown()
         assertTrue(awaitCondition { engine.closed }, "the cancelled load did not close the engine")
+    }
+
+    @Test fun getSuggestionsReturnsWithoutWaitingForSlowSearchAndWordsArriveLater() {
+        val environment = FakeEnvironment()
+        val engine = object : EnglishModelEngine {
+            override fun tokenize(text: String): IntArray = intArrayOf(1, 2, 3)
+
+            override fun nextWords(contextIds: IntArray): List<WordScore> {
+                Thread.sleep(2000)
+                return listOf(WordScore("end", -0.1), WordScore("next", -1.0))
+            }
+
+            override fun close() {}
+        }
+        val dictionary = dictionary(environment = environment, openModel = { engine })
+
+        val start = System.nanoTime()
+        assertNull(suggestionsFor(dictionary))
+        val elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)
+        assertTrue(elapsedMillis < 500, "getSuggestions waited $elapsedMillis ms for the model")
+        assertEquals(0, environment.readyCount.get())
+
+        assertTrue(
+            awaitCondition(5000) { environment.readyCount.get() == 1 },
+            "the model words never became ready",
+        )
+        val suggestions = assertNotNull(suggestionsFor(dictionary))
+        assertEquals(listOf("end", "next"), suggestions.map { it.word })
+    }
+
+    @Test fun searchOvertakenByNextKeyIsDroppedAndCancelled() {
+        val firstStarted = CountDownLatch(1)
+        val releaseFirst = CountDownLatch(1)
+        val calls = java.util.concurrent.atomic.AtomicInteger(0)
+        val cancels = java.util.concurrent.atomic.AtomicInteger(0)
+        val engine = object : EnglishModelEngine {
+            override fun tokenize(text: String): IntArray = intArrayOf(1, 2, 3)
+
+            override fun nextWords(contextIds: IntArray): List<WordScore> {
+                if (calls.getAndIncrement() == 0) {
+                    firstStarted.countDown()
+                    assertTrue(releaseFirst.await(5, TimeUnit.SECONDS), "first search was not released")
+                    return listOf(WordScore("stale", -0.1))
+                }
+                return listOf(WordScore("fresh", -0.1))
+            }
+
+            override fun cancelSearch() {
+                cancels.incrementAndGet()
+            }
+
+            override fun close() {}
+        }
+        val environment = FakeEnvironment(contextText = "I am going to the ")
+        val dictionary = dictionary(environment = environment, openModel = { engine })
+
+        assertNull(suggestionsFor(dictionary))
+        assertTrue(firstStarted.await(5, TimeUnit.SECONDS))
+
+        // The next key makes the old next-word answer obsolete.
+        assertNull(suggestionsFor(dictionary, ComposedData(InputPointers(1), false, "t")))
+        assertEquals(1, cancels.get())
+
+        releaseFirst.countDown()
+        environment.contextText = "The weather is really "
+        assertNull(suggestionsFor(dictionary))
+        assertTrue(
+            awaitCondition(5000) { suggestionsFor(dictionary)?.map { it.word } == listOf("fresh") },
+            "the new search's words never arrived",
+        )
+        Thread.sleep(100)
+        assertEquals(1, environment.readyCount.get(), "the dropped search notified the strip")
+        assertTrue(calls.get() >= 2)
+    }
+
+    @Test fun searchLogsOneTimedLineWithoutTypedText() {
+        val secretText = "secret words typed in the field"
+        val environment = FakeEnvironment(contextText = "$secretText ")
+        val dictionary = dictionary(environment = environment, engine = FakeEngine())
+
+        assertNotNull(awaitSuggestions(dictionary))
+        assertTrue(awaitCondition { dictionaryLogs().isNotEmpty() })
+        val logs = dictionaryLogs()
+        assertEquals(1, logs.size, logs.joinToString("\n") { it.msg })
+        assertTrue(logs.single().msg.contains(" ms"), logs.single().msg)
+        val loggedText = logs.joinToString("\n") { "${it.msg}\n${it.throwable?.stackTraceToString().orEmpty()}" }
+        assertFalse(loggedText.contains(secretText), loggedText)
+        assertFalse(loggedText.contains("secret"), loggedText)
     }
 
     @Test fun settingOffReleasesTheEngineAndTurningItOnReloads() {

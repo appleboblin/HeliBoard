@@ -44,6 +44,7 @@ internal class EnglishModelHolder {
                 state == State.IDLE -> {
                     state = State.LOADING
                     discardLoad = false
+                    notifyWaiters()
                     true
                 }
                 state == State.LOADING -> {
@@ -83,6 +84,7 @@ internal class EnglishModelHolder {
                     },
                 )
             }
+            notifyWaiters()
         }
         toClose?.let { closeQuietly(it) }
         failure?.let { Log.w(ModelDictionary.TAG, "Cannot load the English model", it) }
@@ -106,8 +108,30 @@ internal class EnglishModelHolder {
                 }
                 State.FAILED -> state = State.IDLE
             }
+            notifyWaiters()
         }
         toClose?.let { closeQuietly(it) }
+    }
+
+    /**
+     * Waits on a worker thread until a load finishes, or until [cancelled]
+     * becomes true. Returns whether the engine is ready to use.
+     */
+    fun awaitReady(cancelled: () -> Boolean): Boolean {
+        synchronized(lock) {
+            while (true) {
+                if (cancelled()) return false
+                when (state) {
+                    State.LOADING -> (lock as java.lang.Object).wait(50)
+                    State.READY -> return true
+                    State.IDLE, State.FAILED -> return false
+                }
+            }
+        }
+    }
+
+    private fun notifyWaiters() {
+        (lock as java.lang.Object).notifyAll()
     }
 
     /** Runs [block] on the ready engine, or returns null without waiting. */

@@ -9,7 +9,10 @@ import helium314.keyboard.latin.settings.SettingsValues
 import helium314.keyboard.latin.settings.SettingsValuesForSuggestion
 import helium314.keyboard.latin.suggestions.SuggestedWordInfo
 import helium314.keyboard.latin.utils.Log
+import helium314.keyboard.model.WordScore
 import java.util.Locale
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -18,15 +21,22 @@ import java.util.concurrent.atomic.AtomicBoolean
  *
  * With nothing typed it asks the model for the words after the text before
  * the cursor (trailing space dropped, at most [MAX_CONTEXT_TOKENS] tokens) and
- * returns them as predictions. With letters typed it returns nothing for now.
- * Until the merging ticket, model words get scores just below the 200+ scores
- * of user-history next-word predictions, so user-history words stay ahead of
- * them (while the main dictionary's next words, below 190, stay behind).
+ * returns them as predictions once a background search finishes. With letters
+ * typed it returns nothing for now. Until the merging ticket, model words get
+ * scores just below the 200+ scores of user-history next-word predictions, so
+ * user-history words stay ahead of them (while the main dictionary's next
+ * words, below 190, stay behind).
  *
  * Every other case falls back to no suggestions: setting off, model files
  * missing or failing their checksum or load, non-English locale, Zhuyin active,
  * password fields, and fields that turn off learning. Model load failure is
  * logged once without any typed text.
+ *
+ * Searches never run on the strip's synchronous path. A request returns
+ * immediately, and the words are delivered on a later strip update when the
+ * worker finishes. A new request or a typed letter cancels the earlier search
+ * and drops its answer; one log line per search gives its time in ms and
+ * nothing typed.
  *
  * The model itself lives in the process-wide [EnglishModelHolder], so every
  * English dictionary shares one engine and returns nothing until its
@@ -38,10 +48,24 @@ class ModelDictionary internal constructor(
     private val openModel: () -> EnglishModelEngine,
     private val settingsProvider: () -> SettingsValues? = { Settings.getValues() },
     private val holder: EnglishModelHolder = sharedHolder,
+    private val searchExecutor: Executor = sharedSearchExecutor,
 ) : Dictionary(TYPE_MODEL, locale) {
     private val released = AtomicBoolean(false)
     @Volatile
     private var suggestionFailureLogged = false
+    private val stateLock = Any()
+    private var closed = false
+    private var activeTask: SearchTask? = null
+    private var activeKey: String? = null
+    private var completedKey: String? = null
+    private var completedWords: List<WordScore> = emptyList()
+
+    private class SearchTask(val key: String) {
+        val cancelled = AtomicBoolean(false)
+
+        @Volatile
+        var runningEngine: EnglishModelEngine? = null
+    }
 
     init {
         holder.retain()
@@ -68,37 +92,169 @@ class ModelDictionary internal constructor(
         inOutWeightOfLangModelVsSpatialModel: FloatArray?,
     ): ArrayList<SuggestedWordInfo>? {
         if (composedData == null || composedData.mTypedWord.isNotEmpty() || composedData.mIsBatchMode) {
+            invalidateAll()
             return null
         }
-        if (mLocale?.language != "en") return null
-        val settings = settingsProvider() ?: return null
+        if (mLocale?.language != "en") {
+            invalidateAll()
+            return null
+        }
+        val settings = settingsProvider()
+        if (settings == null) {
+            invalidateAll()
+            return null
+        }
         if (!settings.mUseEnglishModel) {
+            invalidateAll()
             holder.releaseEngine()
             return null
         }
         val inputAttributes = settings.mInputAttributes
-        if (inputAttributes.mIsPasswordField || inputAttributes.mNoLearning) return null
-        val environment = environmentProvider() ?: return null
-        if (environment.isZhuyinActive()) return null
-        val context = environment.textBeforeCursor(MAX_CONTEXT_CHARS) ?: return null
+        if (inputAttributes.mIsPasswordField || inputAttributes.mNoLearning) {
+            invalidateAll()
+            return null
+        }
+        val environment = environmentProvider()
+        if (environment == null) {
+            invalidateAll()
+            return null
+        }
+        if (environment.isZhuyinActive()) {
+            invalidateAll()
+            return null
+        }
+        val context = environment.textBeforeCursor(MAX_CONTEXT_CHARS)
+        if (context == null) {
+            invalidateAll()
+            return null
+        }
+        val key = context.toString().trimEnd()
         holder.start(openModel)
 
-        val words = try {
-            holder.withEngine { model ->
-                val tokens = model.tokenize(context.toString().trimEnd())
-                val contextIds = if (tokens.size > MAX_CONTEXT_TOKENS) {
-                    tokens.copyOfRange(tokens.size - MAX_CONTEXT_TOKENS, tokens.size)
+        var taskToCancel: SearchTask? = null
+        var taskToStart: SearchTask? = null
+        val words: List<WordScore>? = synchronized(stateLock) {
+            if (closed) {
+                null
+            } else if (completedKey == key) {
+                completedWords
+            } else {
+                completedKey = null
+                completedWords = emptyList()
+                val current = activeTask
+                if (current != null && activeKey == key) {
+                    null
                 } else {
-                    tokens
+                    if (current != null) {
+                        taskToCancel = current
+                    }
+                    val task = SearchTask(key)
+                    activeTask = task
+                    activeKey = key
+                    taskToStart = task
+                    null
                 }
-                model.nextWords(contextIds)
+            }
+        }
+        taskToCancel?.let(::cancelTask)
+        taskToStart?.let { task ->
+            searchExecutor.execute { search(task) }
+        }
+        if (words == null) return null
+        return toSuggestions(words)
+    }
+
+    private fun search(task: SearchTask) {
+        if (task.cancelled.get()) {
+            clearTaskIfCurrent(task)
+            return
+        }
+        val key = task.key
+        if (!holder.awaitReady { task.cancelled.get() }) {
+            clearTaskIfCurrent(task)
+            return
+        }
+        val words: List<WordScore>? = try {
+            holder.withEngine { model ->
+                if (task.cancelled.get()) return@withEngine null
+                task.runningEngine = model
+                try {
+                    if (task.cancelled.get()) return@withEngine null
+                    val searchStart = System.nanoTime()
+                    try {
+                        val tokens = model.tokenize(key)
+                        val contextIds = if (tokens.size > MAX_CONTEXT_TOKENS) {
+                            tokens.copyOfRange(tokens.size - MAX_CONTEXT_TOKENS, tokens.size)
+                        } else {
+                            tokens
+                        }
+                        model.nextWords(contextIds)
+                    } finally {
+                        val elapsedMs = (System.nanoTime() - searchStart) / 1_000_000
+                        Log.i(TAG, "English model search took $elapsedMs ms")
+                    }
+                } finally {
+                    task.runningEngine = null
+                }
             }
         } catch (error: Throwable) {
             logSuggestionFailure(error)
-            return null
-        } ?: return null
-        if (words.isEmpty()) return null
+            clearTaskIfCurrent(task)
+            return
+        }
+        if (words == null) {
+            // The engine is still loading or closing; a later update may retry.
+            clearTaskIfCurrent(task)
+            return
+        }
 
+        var notify = false
+        synchronized(stateLock) {
+            if (!closed && !task.cancelled.get() &&
+                activeTask === task && activeKey == key) {
+                activeTask = null
+                activeKey = null
+                completedKey = key
+                completedWords = words
+                notify = words.isNotEmpty()
+            }
+        }
+        if (notify) {
+            environmentProvider()?.onEnglishModelWordsReady()
+        }
+    }
+
+    private fun cancelTask(task: SearchTask) {
+        if (task.cancelled.compareAndSet(false, true)) {
+            task.runningEngine?.let { engine ->
+                runCatching { engine.cancelSearch() }
+            }
+        }
+    }
+
+    private fun clearTaskIfCurrent(task: SearchTask) {
+        synchronized(stateLock) {
+            if (activeTask === task) {
+                activeTask = null
+                activeKey = null
+            }
+        }
+    }
+
+    private fun invalidateAll() {
+        val task = synchronized(stateLock) {
+            val previous = activeTask
+            activeTask = null
+            activeKey = null
+            completedKey = null
+            completedWords = emptyList()
+            previous
+        }
+        task?.let(::cancelTask)
+    }
+
+    private fun toSuggestions(words: List<WordScore>): ArrayList<SuggestedWordInfo>? {
+        if (words.isEmpty()) return null
         val suggestions = ArrayList<SuggestedWordInfo>(words.size)
         for (wordScore in words) {
             if (wordScore.word.isEmpty()) continue
@@ -124,7 +280,21 @@ class ModelDictionary internal constructor(
         }
     }
 
+    override fun onFinishInput() {
+        invalidateAll()
+    }
+
     override fun close() {
+        val task = synchronized(stateLock) {
+            closed = true
+            val previous = activeTask
+            activeTask = null
+            activeKey = null
+            completedKey = null
+            completedWords = emptyList()
+            previous
+        }
+        task?.let(::cancelTask)
         if (released.compareAndSet(false, true)) {
             holder.releaseOwner()
         }
@@ -132,11 +302,22 @@ class ModelDictionary internal constructor(
 
     override fun isInDictionary(word: String?): Boolean = false
 
+    private object SharedSearchExecutor : Executor {
+        private val executor = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "EnglishModelSearch").apply { isDaemon = true }
+        }
+
+        override fun execute(command: Runnable) {
+            executor.execute(command)
+        }
+    }
+
     companion object {
         const val TAG = "ModelDictionary"
         const val MAX_CONTEXT_CHARS = 256
         const val MAX_CONTEXT_TOKENS = 32
         private const val MODEL_SCORE_BASE = 199
-        private val sharedHolder = EnglishModelHolder()
+        internal val sharedHolder = EnglishModelHolder()
+        private val sharedSearchExecutor: Executor = SharedSearchExecutor
     }
 }

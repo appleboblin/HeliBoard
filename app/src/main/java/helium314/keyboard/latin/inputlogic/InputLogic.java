@@ -181,6 +181,15 @@ public final class InputLogic {
             public boolean isZhuyinActive() {
                 return mZhuyinController.isActive();
             }
+
+            @Override
+            public void onEnglishModelWordsReady() {
+                mLatinIME.mHandler.post(() -> {
+                    mLatinIME.mHandler.cancelUpdateSuggestionStrip();
+                    mSuggest.clearNextWordSuggestionsCache();
+                    performUpdateSuggestionStripSync(Settings.getValues(), InputStyle.TYPING);
+                });
+            }
         };
         attachEnglishModelEnvironment(dictionaryFacilitator);
     }

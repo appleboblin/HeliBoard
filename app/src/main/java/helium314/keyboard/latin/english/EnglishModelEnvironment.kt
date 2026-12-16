@@ -13,4 +13,7 @@ interface EnglishModelEnvironment {
 
     /** Whether the active subtype is Zhuyin and its controller owns input. */
     fun isZhuyinActive(): Boolean
+
+    /** Called on a worker thread when model words for the current request are ready. */
+    fun onEnglishModelWordsReady()
 }
