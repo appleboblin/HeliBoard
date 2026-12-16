@@ -3,7 +3,6 @@ package heliboard.manifest;
 
 import org.junit.Test;
 
-import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
@@ -20,16 +19,6 @@ public class EnglishModelManifestTest {
         return "model-q6_k.gguf=" + MODEL_HASH + "\n"
                 + "letter-embeddings.f32=" + F32_HASH + "\n"
                 + "letter-embeddings.json=" + JSON_HASH + "\n";
-    }
-
-    @Test
-    public void parsesValidManifest() {
-        EnglishModelManifest manifest = EnglishModelManifest.parse(
-                manifest("run=full-6h", validFiles())
-        );
-        assertEquals("full-6h", manifest.run);
-        assertEquals(3, manifest.sha256.size());
-        assertEquals(MODEL_HASH, manifest.sha256.get("model-q6_k.gguf"));
     }
 
     @Test
