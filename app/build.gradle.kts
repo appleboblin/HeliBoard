@@ -1,4 +1,5 @@
 import com.android.build.api.variant.ApplicationVariant
+import heliboard.manifest.EnglishModelManifest
 import java.security.MessageDigest
 
 /**
@@ -71,24 +72,12 @@ abstract class CopyEnglishModelAssets : DefaultTask() {
             throw GradleException("could not create English model assets directory $target")
         }
         val manifest = manifestFile.get().asFile
-        val entries = linkedMapOf<String, String>()
-        var run: String? = null
-        manifest.readLines().forEach { rawLine ->
-            val line = rawLine.trim()
-            if (line.isEmpty() || line.startsWith("#")) return@forEach
-            val separator = line.indexOf('=')
-            if (separator <= 0) throw GradleException("invalid English model manifest line: $rawLine")
-            val key = line.substring(0, separator).trim()
-            val value = line.substring(separator + 1).trim()
-            if (key == "run") run = value else entries[key] = value.lowercase()
+        val parsed = try {
+            EnglishModelManifest.parse(manifest.readText())
+        } catch (error: IllegalArgumentException) {
+            throw GradleException("${error.message}: $manifest", error)
         }
-        if (run.isNullOrBlank()) throw GradleException("English model manifest has no run: $manifest")
-        val required = setOf("model-q6_k.gguf", "letter-embeddings.f32", "letter-embeddings.json")
-        val missing = required - entries.keys
-        if (missing.isNotEmpty()) {
-            throw GradleException("English model manifest is missing $missing")
-        }
-        entries.forEach { (name, expected) ->
+        parsed.sha256.forEach { (name, expected) ->
             val source = File(directory, name)
             if (!source.isFile) {
                 throw GradleException("English model file '$name' is missing from ${directory.absolutePath}")
@@ -208,7 +197,8 @@ android {
 
     androidResources {
         // The English model files are copied out once, so keep them uncompressed in the APK.
-        noCompress.addAll(listOf("gguf", "f32", "json"))
+        // Name only these files; a bare "json" would store every layout JSON uncompressed.
+        noCompress.addAll(listOf("gguf", "f32", "letter-embeddings.json"))
     }
 
     packaging {

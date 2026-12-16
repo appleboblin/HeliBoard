@@ -229,13 +229,14 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
                 val oldModel = if (!forceReload) oldDictGroupForLocale?.getDict(Dictionary.TYPE_MODEL) else null
                 if (oldModel != null) {
                     dictTypesToCleanupForLocale?.remove(Dictionary.TYPE_MODEL)
+                    (oldModel as ModelDictionary).startLoadingIfEnabled()
                     oldModel
                 } else {
                     ModelDictionary(
                         locale = locale,
                         environmentProvider = { englishModelEnvironment },
                         openModel = { EnglishModelLoader.forContext(context).load() },
-                    )
+                    ).also { it.startLoadingIfEnabled() }
                 }
             } else {
                 null

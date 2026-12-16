@@ -22,7 +22,10 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.shadows.ShadowLog
 import java.io.FileNotFoundException
+import java.util.Collections
 import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -34,6 +37,7 @@ import kotlin.test.assertTrue
 class ModelDictionaryTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private lateinit var prefs: SharedPreferences
+    private lateinit var holder: EnglishModelHolder
 
     private class FakeEnvironment(
         var contextText: CharSequence? = "I am going to the ",
@@ -59,6 +63,8 @@ class ModelDictionaryTest {
     ) : EnglishModelEngine {
         val tokenizeInputs = mutableListOf<String>()
         val nextWordInputs = mutableListOf<List<Int>>()
+
+        @Volatile
         var closed = false
 
         override fun tokenize(text: String): IntArray {
@@ -81,6 +87,7 @@ class ModelDictionaryTest {
         ShadowLog.clear()
         prefs = context.prefs()
         prefs.edit().clear().commit()
+        holder = EnglishModelHolder()
     }
 
     @After fun tearDown() {
@@ -112,16 +119,21 @@ class ModelDictionaryTest {
         environment: FakeEnvironment = FakeEnvironment(),
         engine: FakeEngine = FakeEngine(),
         openModel: () -> EnglishModelEngine = { engine },
+        modelHolder: EnglishModelHolder = holder,
+        settingsProvider: (() -> SettingsValues?)? = null,
     ) = ModelDictionary(
         locale = locale,
         environmentProvider = { environment },
         openModel = openModel,
-        settingsProvider = { settings },
+        settingsProvider = settingsProvider ?: { settings },
+        holder = modelHolder,
     )
+
+    private val defaultComposedData = ComposedData(InputPointers(1), false, "")
 
     private fun suggestionsFor(
         dictionary: ModelDictionary,
-        composedData: ComposedData = ComposedData(InputPointers(1), false, ""),
+        composedData: ComposedData = defaultComposedData,
     ): ArrayList<SuggestedWordInfo>? = dictionary.getSuggestions(
         composedData,
         NgramContext.EMPTY_PREV_WORDS_INFO,
@@ -131,6 +143,27 @@ class ModelDictionaryTest {
         1f,
         floatArrayOf(-1f),
     )
+
+    private fun awaitSuggestions(
+        dictionary: ModelDictionary,
+        composedData: ComposedData = defaultComposedData,
+    ): ArrayList<SuggestedWordInfo>? {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (true) {
+            val result = suggestionsFor(dictionary, composedData)
+            if (result != null || System.nanoTime() >= deadline) return result
+            Thread.sleep(2)
+        }
+    }
+
+    private fun awaitCondition(timeoutMillis: Long = 5000, condition: () -> Boolean): Boolean {
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
+        while (!condition()) {
+            if (System.nanoTime() >= deadline) return false
+            Thread.sleep(2)
+        }
+        return true
+    }
 
     private fun dictionaryLogs() = ShadowLog.getLogsForTag(ModelDictionary.TAG)
 
@@ -203,16 +236,20 @@ class ModelDictionaryTest {
     @Test fun missingOrFailedModelFallsBackAndLogsOnceWithoutTypedText() {
         val secretText = "secret words typed in the field"
         val environment = FakeEnvironment(contextText = secretText)
+        val openCalled = CountDownLatch(1)
         var opens = 0
         val dictionary = dictionary(
             environment = environment,
             openModel = {
                 opens++
+                openCalled.countDown()
                 throw FileNotFoundException("english_model/model-q6_k.gguf")
             },
         )
 
         assertNull(suggestionsFor(dictionary))
+        assertTrue(openCalled.await(5, TimeUnit.SECONDS))
+        assertTrue(awaitCondition { dictionaryLogs().isNotEmpty() })
         assertNull(suggestionsFor(dictionary))
         assertEquals(1, opens)
 
@@ -223,10 +260,17 @@ class ModelDictionaryTest {
     }
 
     @Test fun unsupportedAbiLinkageErrorFallsBack() {
+        val openCalled = CountDownLatch(1)
         val dictionary = dictionary(
-            openModel = { throw UnsatisfiedLinkError("liblatinime_model.so") },
+            openModel = {
+                openCalled.countDown()
+                throw UnsatisfiedLinkError("liblatinime_model.so")
+            },
         )
 
+        assertNull(suggestionsFor(dictionary))
+        assertTrue(openCalled.await(5, TimeUnit.SECONDS))
+        assertTrue(awaitCondition { dictionaryLogs().isNotEmpty() })
         assertNull(suggestionsFor(dictionary))
         assertEquals(1, dictionaryLogs().size)
     }
@@ -235,7 +279,7 @@ class ModelDictionaryTest {
         val engine = FakeEngine()
         val dictionary = dictionary(engine = engine)
 
-        val suggestions = assertNotNull(suggestionsFor(dictionary))
+        val suggestions = assertNotNull(awaitSuggestions(dictionary))
 
         assertEquals(listOf("end", "next", "right"), suggestions.map { it.word })
         // User-history next-word predictions score 200+, while the main
@@ -254,11 +298,20 @@ class ModelDictionaryTest {
         val environment = FakeEnvironment(contextText = "I am going to the   ")
         val dictionary = dictionary(environment = environment, engine = engine)
 
-        assertNotNull(suggestionsFor(dictionary))
+        assertNotNull(awaitSuggestions(dictionary))
 
         assertEquals(listOf("I am going to the"), engine.tokenizeInputs)
         assertEquals((9..40).toList(), engine.nextWordInputs.single())
         assertEquals(ModelDictionary.MAX_CONTEXT_CHARS, environment.maxCharsRequested)
+    }
+
+    @Test fun contextRequestIsCappedAt256Characters() {
+        val environment = FakeEnvironment(contextText = "hi")
+        val dictionary = dictionary(environment = environment)
+
+        assertNotNull(awaitSuggestions(dictionary))
+
+        assertEquals(256, environment.maxCharsRequested)
     }
 
     @Test fun shortContextIsKeptWhole() {
@@ -268,7 +321,7 @@ class ModelDictionaryTest {
             engine = engine,
         )
 
-        assertNotNull(suggestionsFor(dictionary))
+        assertNotNull(awaitSuggestions(dictionary))
 
         assertEquals(listOf("hi"), engine.tokenizeInputs)
         assertEquals(listOf(4, 5, 6), engine.nextWordInputs.single())
@@ -289,10 +342,172 @@ class ModelDictionaryTest {
         val engine = FakeEngine()
         val dictionary = dictionary(engine = engine)
 
-        assertNotNull(suggestionsFor(dictionary))
+        assertNotNull(awaitSuggestions(dictionary))
         dictionary.close()
 
         assertTrue(engine.closed)
         assertNull(suggestionsFor(dictionary))
+    }
+
+    @Test fun twoDictionariesShareOneEngineAndOneLoad() {
+        val engine = FakeEngine()
+        val loadStarted = CountDownLatch(1)
+        val releaseLoad = CountDownLatch(1)
+        var opens = 0
+        val openModel = {
+            opens++
+            loadStarted.countDown()
+            assertTrue(releaseLoad.await(5, TimeUnit.SECONDS), "load was not released")
+            engine
+        }
+        val modelSettings = settings()
+        val first = dictionary(
+            locale = Locale.US,
+            settings = modelSettings,
+            openModel = openModel,
+        )
+        val second = dictionary(
+            locale = Locale.UK,
+            settings = modelSettings,
+            openModel = openModel,
+        )
+
+        first.startLoadingIfEnabled()
+        second.startLoadingIfEnabled()
+        assertTrue(loadStarted.await(5, TimeUnit.SECONDS))
+        assertNull(suggestionsFor(first))
+        assertNull(suggestionsFor(second))
+        assertEquals(1, opens)
+
+        releaseLoad.countDown()
+        val firstSuggestions = assertNotNull(awaitSuggestions(first))
+        val secondSuggestions = assertNotNull(awaitSuggestions(second))
+        assertEquals(listOf("end", "next", "right"), firstSuggestions.map { it.word })
+        assertEquals(listOf("end", "next", "right"), secondSuggestions.map { it.word })
+        assertEquals(1, opens)
+
+        first.close()
+        assertFalse(engine.closed)
+        assertNotNull(awaitSuggestions(second))
+        second.close()
+        assertTrue(engine.closed)
+    }
+
+    @Test fun getSuggestionsDoesNotBlockWhileSlowLoadRuns() {
+        val loadStarted = CountDownLatch(1)
+        val releaseLoad = CountDownLatch(1)
+        val engine = FakeEngine()
+        val dictionary = dictionary(
+            openModel = {
+                loadStarted.countDown()
+                assertTrue(releaseLoad.await(2, TimeUnit.SECONDS), "load was not released")
+                engine
+            },
+        )
+
+        val firstStart = System.nanoTime()
+        assertNull(suggestionsFor(dictionary))
+        val firstMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - firstStart)
+        assertTrue(loadStarted.await(5, TimeUnit.SECONDS))
+        assertTrue(firstMillis < 500, "getSuggestions blocked for $firstMillis ms")
+
+        val secondStart = System.nanoTime()
+        assertNull(suggestionsFor(dictionary))
+        val secondMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - secondStart)
+        assertTrue(secondMillis < 500, "getSuggestions blocked for $secondMillis ms while loading")
+        assertTrue(engine.tokenizeInputs.isEmpty())
+
+        releaseLoad.countDown()
+        assertNotNull(awaitSuggestions(dictionary))
+        assertEquals(listOf("I am going to the"), engine.tokenizeInputs)
+    }
+
+    @Test fun closeReturnsWhileSlowSearchRuns() {
+        val searchStarted = CountDownLatch(1)
+        val releaseSearch = CountDownLatch(1)
+        var closed = false
+        val engine = object : EnglishModelEngine {
+            override fun tokenize(text: String): IntArray = intArrayOf(1, 2, 3)
+
+            override fun nextWords(contextIds: IntArray): List<WordScore> {
+                searchStarted.countDown()
+                assertTrue(releaseSearch.await(5, TimeUnit.SECONDS), "search was not released")
+                return listOf(WordScore("end", -0.1))
+            }
+
+            override fun close() {
+                closed = true
+            }
+        }
+        val dictionary = dictionary(openModel = { engine })
+        val result = arrayOfNulls<ArrayList<SuggestedWordInfo>>(1)
+        val searchThread = Thread {
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (System.nanoTime() < deadline && searchStarted.count > 0) {
+                result[0] = suggestionsFor(dictionary)
+                if (searchStarted.count == 0L) break
+                Thread.sleep(2)
+            }
+        }.apply { start() }
+
+        assertTrue(searchStarted.await(5, TimeUnit.SECONDS))
+        val start = System.nanoTime()
+        dictionary.close()
+        val closeMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)
+        assertTrue(closeMillis < 500, "close blocked for $closeMillis ms during a search")
+        assertFalse(closed)
+
+        releaseSearch.countDown()
+        searchThread.join(5000)
+        assertFalse(searchThread.isAlive)
+        assertTrue(closed)
+    }
+
+    @Test fun closeReturnsWhileSlowLoadRuns() {
+        val loadStarted = CountDownLatch(1)
+        val releaseLoad = CountDownLatch(1)
+        val engine = FakeEngine()
+        val dictionary = dictionary(
+            openModel = {
+                loadStarted.countDown()
+                assertTrue(releaseLoad.await(5, TimeUnit.SECONDS), "load was not released")
+                engine
+            },
+        )
+
+        dictionary.startLoadingIfEnabled()
+        assertTrue(loadStarted.await(5, TimeUnit.SECONDS))
+        val start = System.nanoTime()
+        dictionary.close()
+        val closeMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)
+        assertTrue(closeMillis < 500, "close blocked for $closeMillis ms during a load")
+        assertFalse(engine.closed)
+
+        releaseLoad.countDown()
+        assertTrue(awaitCondition { engine.closed }, "the cancelled load did not close the engine")
+    }
+
+    @Test fun settingOffReleasesTheEngineAndTurningItOnReloads() {
+        val engines = Collections.synchronizedList(mutableListOf<FakeEngine>())
+        var useModel = true
+        val dictionary = dictionary(
+            settingsProvider = { settings(useModel = useModel) },
+            openModel = { FakeEngine().also { engines += it } },
+        )
+
+        assertNotNull(awaitSuggestions(dictionary))
+        assertEquals(1, engines.size)
+
+        useModel = false
+        assertNull(suggestionsFor(dictionary))
+        assertTrue(engines[0].closed)
+
+        useModel = true
+        assertNotNull(awaitSuggestions(dictionary))
+        assertEquals(2, engines.size)
+        assertFalse(engines[1].closed)
+
+        dictionary.close()
+        assertTrue(engines[1].closed)
     }
 }

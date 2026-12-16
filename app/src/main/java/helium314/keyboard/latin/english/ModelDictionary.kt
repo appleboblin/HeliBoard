@@ -10,6 +10,7 @@ import helium314.keyboard.latin.settings.SettingsValuesForSuggestion
 import helium314.keyboard.latin.suggestions.SuggestedWordInfo
 import helium314.keyboard.latin.utils.Log
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * The `model` dictionary: English next-word suggestions from the bundled
@@ -26,18 +27,37 @@ import java.util.Locale
  * missing or failing their checksum or load, non-English locale, Zhuyin active,
  * password fields, and fields that turn off learning. Model load failure is
  * logged once without any typed text.
+ *
+ * The model itself lives in the process-wide [EnglishModelHolder], so every
+ * English dictionary shares one engine and returns nothing until its
+ * background load finishes.
  */
-class ModelDictionary(
+class ModelDictionary internal constructor(
     locale: Locale,
     private val environmentProvider: () -> EnglishModelEnvironment?,
     private val openModel: () -> EnglishModelEngine,
     private val settingsProvider: () -> SettingsValues? = { Settings.getValues() },
+    private val holder: EnglishModelHolder = sharedHolder,
 ) : Dictionary(TYPE_MODEL, locale) {
-    private var engine: EnglishModelEngine? = null
-    private var loadAttempted = false
+    private val released = AtomicBoolean(false)
+    @Volatile
     private var suggestionFailureLogged = false
 
-    @Synchronized
+    init {
+        holder.retain()
+    }
+
+    /** Starts the background load now, when the setting is on and this is an English group. */
+    fun startLoadingIfEnabled() {
+        if (mLocale?.language != "en") return
+        val settings = settingsProvider() ?: return
+        if (!settings.mUseEnglishModel) {
+            holder.releaseEngine()
+            return
+        }
+        holder.start(openModel)
+    }
+
     override fun getSuggestions(
         composedData: ComposedData?,
         ngramContext: NgramContext?,
@@ -52,26 +72,31 @@ class ModelDictionary(
         }
         if (mLocale?.language != "en") return null
         val settings = settingsProvider() ?: return null
-        if (!settings.mUseEnglishModel) return null
+        if (!settings.mUseEnglishModel) {
+            holder.releaseEngine()
+            return null
+        }
         val inputAttributes = settings.mInputAttributes
         if (inputAttributes.mIsPasswordField || inputAttributes.mNoLearning) return null
         val environment = environmentProvider() ?: return null
         if (environment.isZhuyinActive()) return null
         val context = environment.textBeforeCursor(MAX_CONTEXT_CHARS) ?: return null
-        val model = model() ?: return null
+        holder.start(openModel)
 
         val words = try {
-            val tokens = model.tokenize(context.toString().trimEnd())
-            val contextIds = if (tokens.size > MAX_CONTEXT_TOKENS) {
-                tokens.copyOfRange(tokens.size - MAX_CONTEXT_TOKENS, tokens.size)
-            } else {
-                tokens
+            holder.withEngine { model ->
+                val tokens = model.tokenize(context.toString().trimEnd())
+                val contextIds = if (tokens.size > MAX_CONTEXT_TOKENS) {
+                    tokens.copyOfRange(tokens.size - MAX_CONTEXT_TOKENS, tokens.size)
+                } else {
+                    tokens
+                }
+                model.nextWords(contextIds)
             }
-            model.nextWords(contextIds)
         } catch (error: Throwable) {
             logSuggestionFailure(error)
             return null
-        }
+        } ?: return null
         if (words.isEmpty()) return null
 
         val suggestions = ArrayList<SuggestedWordInfo>(words.size)
@@ -92,19 +117,6 @@ class ModelDictionary(
         return suggestions.ifEmpty { null }
     }
 
-    @Synchronized
-    private fun model(): EnglishModelEngine? {
-        engine?.let { return it }
-        if (loadAttempted) return null
-        loadAttempted = true
-        return try {
-            openModel().also { engine = it }
-        } catch (error: Throwable) {
-            Log.w(TAG, "Cannot load the English model", error)
-            null
-        }
-    }
-
     private fun logSuggestionFailure(error: Throwable) {
         if (!suggestionFailureLogged) {
             suggestionFailureLogged = true
@@ -112,20 +124,19 @@ class ModelDictionary(
         }
     }
 
-    @Synchronized
     override fun close() {
-        val current = engine
-        engine = null
-        loadAttempted = true
-        current?.let { runCatching { it.close() } }
+        if (released.compareAndSet(false, true)) {
+            holder.releaseOwner()
+        }
     }
 
     override fun isInDictionary(word: String?): Boolean = false
 
     companion object {
         const val TAG = "ModelDictionary"
-        const val MAX_CONTEXT_CHARS = 1024
+        const val MAX_CONTEXT_CHARS = 256
         const val MAX_CONTEXT_TOKENS = 32
         private const val MODEL_SCORE_BASE = 199
+        private val sharedHolder = EnglishModelHolder()
     }
 }

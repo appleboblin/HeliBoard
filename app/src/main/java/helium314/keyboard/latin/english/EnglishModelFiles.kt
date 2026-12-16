@@ -73,8 +73,20 @@ internal class EnglishModelLoader(
     private val targetDirectory: File,
     private val openAsset: (String) -> InputStream,
     private val openEngine: (gguf: File, lettersDirectory: File) -> EnglishModelEngine,
+    private val writeAsset: (InputStream, File) -> Unit = { input, destination ->
+        input.use { source ->
+            destination.outputStream().use { output ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val read = source.read(buffer)
+                    if (read < 0) break
+                    output.write(buffer, 0, read)
+                }
+            }
+        }
+    },
 ) {
-    fun load(): EnglishModelEngine {
+    fun load(): EnglishModelEngine = synchronized(LOAD_LOCK) {
         val manifestBytes = openAsset("$ASSET_DIR/$MANIFEST_FILE").use { it.readBytes() }
         val manifest = EnglishModelManifest.parse(String(manifestBytes, Charsets.UTF_8))
         if (!targetDirectory.isDirectory && !targetDirectory.mkdirs()) {
@@ -84,25 +96,24 @@ internal class EnglishModelLoader(
         for ((name, expected) in manifest.sha256) {
             val target = File(targetDirectory, name)
             if (target.isFile && sha256(target) == expected) continue
-            val temp = File(targetDirectory, "$name.tmp")
-            temp.delete()
-            val actual = try {
-                copyAndHash(openAsset("$ASSET_DIR/$name"), temp)
+            val temp = File.createTempFile("$name.", ".tmp", targetDirectory)
+            try {
+                openAsset("$ASSET_DIR/$name").use { input ->
+                    writeAsset(input, temp)
+                }
+                val actual = sha256(temp)
+                if (actual != expected) {
+                    throw IOException("sha256 mismatch for English model file $name")
+                }
+                if (target.exists() && !target.delete()) {
+                    throw IOException("could not replace English model file $name")
+                }
+                if (!temp.renameTo(target)) {
+                    throw IOException("could not move English model file $name")
+                }
             } catch (error: Throwable) {
                 temp.delete()
                 throw error
-            }
-            if (actual != expected) {
-                temp.delete()
-                throw IOException("sha256 mismatch for English model file $name")
-            }
-            if (target.exists() && !target.delete()) {
-                temp.delete()
-                throw IOException("could not replace English model file $name")
-            }
-            if (!temp.renameTo(target)) {
-                temp.delete()
-                throw IOException("could not move English model file $name")
             }
         }
 
@@ -112,7 +123,7 @@ internal class EnglishModelLoader(
         if (!gguf.isFile || !letters.isFile) {
             throw IOException("English model files are incomplete")
         }
-        return openEngine(gguf, targetDirectory)
+        openEngine(gguf, targetDirectory)
     }
 
     private fun writeInfoFile(destination: File, content: ByteArray) {
@@ -124,15 +135,18 @@ internal class EnglishModelLoader(
             }
             if (existing != null && existing.contentEquals(content)) return
         }
-        val temp = File(destination.parentFile, "${destination.name}.tmp")
-        temp.writeBytes(content)
-        if (destination.exists() && !destination.delete()) {
+        val temp = File.createTempFile("${destination.name}.", ".tmp", destination.parentFile)
+        try {
+            temp.writeBytes(content)
+            if (destination.exists() && !destination.delete()) {
+                throw IOException("could not replace English model info file")
+            }
+            if (!temp.renameTo(destination)) {
+                throw IOException("could not move English model info file")
+            }
+        } catch (error: Throwable) {
             temp.delete()
-            throw IOException("could not replace English model info file")
-        }
-        if (!temp.renameTo(destination)) {
-            temp.delete()
-            throw IOException("could not move English model info file")
+            throw error
         }
     }
 
@@ -143,6 +157,7 @@ internal class EnglishModelLoader(
         const val LETTERS_F32 = "letter-embeddings.f32"
         const val LETTERS_JSON = "letter-embeddings.json"
         const val TARGET_DIR = "english_model"
+        private val LOAD_LOCK = Any()
 
         fun forContext(context: Context): EnglishModelLoader {
             val appContext = context.applicationContext ?: context
@@ -163,22 +178,6 @@ internal class EnglishModelLoader(
                     val read = input.read(buffer)
                     if (read < 0) break
                     digest.update(buffer, 0, read)
-                }
-            }
-            return digest.digest().toHex()
-        }
-
-        private fun copyAndHash(input: InputStream, target: File): String {
-            val digest = MessageDigest.getInstance("SHA-256")
-            input.use { source ->
-                target.outputStream().use { output ->
-                    val buffer = ByteArray(64 * 1024)
-                    while (true) {
-                        val read = source.read(buffer)
-                        if (read < 0) break
-                        digest.update(buffer, 0, read)
-                        output.write(buffer, 0, read)
-                    }
                 }
             }
             return digest.digest().toHex()

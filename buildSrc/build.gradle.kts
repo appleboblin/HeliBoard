@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: GPL-3.0-only
+plugins {
+    java
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+}
