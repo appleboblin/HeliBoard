@@ -38,6 +38,7 @@ class EnglishModel @JvmOverloads constructor(
     letterEmbeddingsDir: String? = null,
     threads: Int = 0,
 ) : AutoCloseable {
+    @Volatile
     private var handle: Long = 0L
 
     val nEmbd: Int
@@ -206,6 +207,17 @@ class EnglishModel @JvmOverloads constructor(
     val fedPositions: Long
         get() = synchronized(this) { nativeFedPositions(requireOpen()) }
 
+    /**
+     * Asks a [words] call running on another thread to stop at its next step.
+     * Call only while the model is open; [close] must not race it.
+     */
+    fun cancelSearch() {
+        val current = handle
+        if (current != 0L) {
+            nativeCancelSearch(current)
+        }
+    }
+
     @Synchronized
     override fun close() {
         val current = handle
@@ -249,6 +261,7 @@ class EnglishModel @JvmOverloads constructor(
     ): Array<NativeWord>
     private external fun nativeDecodeWord(handle: Long, tokenIds: IntArray): NativeWord
     private external fun nativeFedPositions(handle: Long): Long
+    private external fun nativeCancelSearch(handle: Long)
 
     private companion object {
         const val CONTEXT_SIZE = 256

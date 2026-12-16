@@ -310,4 +310,14 @@ Java_helium314_keyboard_model_EnglishModel_nativeFedPositions(
     }
 }
 
+JNIEXPORT void JNICALL
+Java_helium314_keyboard_model_EnglishModel_nativeCancelSearch(
+    JNIEnv* env, jobject, jlong handle) {
+    try {
+        from_handle(handle)->cancel_search();
+    } catch (const std::exception& error) {
+        throw_java(env, error.what());
+    }
+}
+
 }  // extern "C"

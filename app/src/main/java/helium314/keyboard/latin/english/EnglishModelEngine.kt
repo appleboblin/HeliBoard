@@ -11,6 +11,11 @@ interface EnglishModelEngine : AutoCloseable {
 
     /** The most likely whole words after the context tokens, best first. */
     fun nextWords(contextIds: IntArray): List<WordScore>
+
+    /** Asks a [nextWords] call running on another thread to stop. */
+    fun cancelSearch() {}
+
+    override fun close()
 }
 
 internal class NativeEnglishModelEngine(private val model: EnglishModel) : EnglishModelEngine {
@@ -18,6 +23,8 @@ internal class NativeEnglishModelEngine(private val model: EnglishModel) : Engli
 
     override fun nextWords(contextIds: IntArray): List<WordScore> =
         model.words(model.prompt(contextIds))
+
+    override fun cancelSearch() = model.cancelSearch()
 
     override fun close() = model.close()
 }
