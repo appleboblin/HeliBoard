@@ -174,7 +174,8 @@ class ClipboardHistoryView @JvmOverloads constructor(
                 keyboardWidth, keyboardWidth, 0f)
                     * settings.current.mSidePaddingScale).toInt()
             keyboardAttr.recycle()
-            setPadding(leftPadding, paddingTop, rightPadding, paddingBottom)
+            val cardMargin = clipboardLayoutParams.cardMargin
+            setPadding(leftPadding + cardMargin, paddingTop, rightPadding + cardMargin, paddingBottom)
         }
 
         // absurd workaround so Android sets the correct color from stateList (depending on "activated")

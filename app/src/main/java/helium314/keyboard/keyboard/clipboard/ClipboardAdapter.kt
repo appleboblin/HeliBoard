@@ -59,7 +59,7 @@ class ClipboardAdapter(
                 setOnLongClickListener(this@ViewHolder)
                 isHapticFeedbackEnabled = false
             }
-            Settings.getValues().mColors.setBackground(view, ColorType.CLIPBOARD_SUGGESTION_BACKGROUND)
+            Settings.getValues().mColors.setBackground(view, ColorType.CLIPBOARD_CARD_BACKGROUND)
             pinnedIconView = view.findViewById<ImageView>(R.id.clipboard_entry_pinned_icon).apply {
                 visibility = View.GONE
                 setImageResource(pinnedIconResId)

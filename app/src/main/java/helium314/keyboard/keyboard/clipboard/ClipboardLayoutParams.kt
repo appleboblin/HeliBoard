@@ -15,7 +15,7 @@ class ClipboardLayoutParams(ctx: Context) {
 
     private val keyVerticalGap: Int
     private val listHeight: Int
-    private val cardMargin: Int
+    val cardMargin: Int
     val bottomRowKeyboardHeight: Int
 
     init {
