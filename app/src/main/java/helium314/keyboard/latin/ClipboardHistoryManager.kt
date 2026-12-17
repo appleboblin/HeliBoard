@@ -69,7 +69,6 @@ class ClipboardHistoryManager(
     }
 
     // todo for later
-    //  setting whether to store sensitive clip data?
     //  care about other clip items than first?
     private fun fetchPrimaryClip() {
         if (tempPrimaryClip) return // avoid updating history
@@ -77,6 +76,7 @@ class ClipboardHistoryManager(
         if (clipData.itemCount == 0) return
         val clipItem = clipData.getItemAt(0) ?: return
         val description = clipData.description ?: return
+        if (ClipboardManagerCompat.isClipSensitive(description)) return
         val timeStamp = ClipboardManagerCompat.getClipTimestamp(clipData)
 
         if (description.hasMimeType("text/*")) {
@@ -177,9 +177,9 @@ class ClipboardHistoryManager(
         clipboardDao?.listener = listener
     }
 
-    private fun isClipSensitive(inputType: Int): Boolean {
-        ClipboardManagerCompat.getClipSensitivity(clipboardManager.primaryClip?.description)?.let { return it }
-        return InputTypeUtils.isPasswordInputType(inputType)
+    private fun isClipSensitive(description: ClipDescription?, inputType: Int): Boolean {
+        return ClipboardManagerCompat.isClipSensitive(description) ||
+            InputTypeUtils.isPasswordInputType(inputType)
     }
 
     fun getClipboardSuggestionView(editorInfo: EditorInfo?, parent: ViewGroup?): View? {
@@ -194,8 +194,9 @@ class ClipboardHistoryManager(
         val clipData = clipboardManager.primaryClip ?: return null
         if (clipData.itemCount == 0) return null
         val clipItem = clipData.getItemAt(0) ?: return null
-        val hasText = clipData.description?.hasMimeType("text/*") == true
-        val hasImage = clipData.description?.hasMimeType("image/*") == true && clipItem.uri != null
+        val description = clipData.description
+        val hasText = description?.hasMimeType("text/*") == true
+        val hasImage = description?.hasMimeType("image/*") == true && clipItem.uri != null
         if (!hasText && !hasImage) return null
         val timeStamp = ClipboardManagerCompat.getClipTimestamp(clipData)
         if (System.currentTimeMillis() - timeStamp > RECENT_TIME_MILLIS) return null
@@ -208,12 +209,13 @@ class ClipboardHistoryManager(
         clipIcon?.setBounds(0, 0, textView.lineHeight, textView.lineHeight) // scale the icon to the text
         textView.setCompoundDrawablesRelative(clipIcon, null, null, null)
         val inputType = editorInfo?.inputType ?: InputType.TYPE_NULL
+        val sensitive = isClipSensitive(description, inputType)
         if (hasText) {
             if (TextUtils.isEmpty(content)) return null
             if (InputTypeUtils.isNumberInputType(inputType) && !content.isValidNumber()) return null
             val shortenedContent = content.take(200) // for display only
             KeyboardTypeface.applyToTextView(textView)
-            textView.text = (if (isClipSensitive(inputType)) "*".repeat(shortenedContent.length) else shortenedContent)
+            textView.text = (if (sensitive) "*".repeat(shortenedContent.length) else shortenedContent)
         }
         val onClickListener = View.OnClickListener {
             dontShowCurrentSuggestion = true
@@ -245,20 +247,25 @@ class ClipboardHistoryManager(
             if (InputTypeUtils.isNumberInputType(inputType)) return null
             val imageView = binding.clipboardSuggestionImage
             imageView.isVisible = true
-            try {
-                val uri = clipItem.uri ?: return null
-                val chipSize = imageView.resources.getDimensionPixelSize(R.dimen.config_suggestions_strip_height)
-                val bitmap = ClipboardHistoryEntry.decodeSampledBitmap(
-                    latinIME, uri, chipSize, chipSize
-                )
-                if (bitmap == null) {
-                    Log.w(TAG, "could not decode clipboard image")
+            if (sensitive) {
+                // no preview of the clip's content: just a plain image icon
+                imageView.setImageResource(R.drawable.ic_clipboard_image)
+            } else {
+                try {
+                    val uri = clipItem.uri ?: return null
+                    val chipSize = imageView.resources.getDimensionPixelSize(R.dimen.config_suggestions_strip_height)
+                    val bitmap = ClipboardHistoryEntry.decodeSampledBitmap(
+                        latinIME, uri, chipSize, chipSize
+                    )
+                    if (bitmap == null) {
+                        Log.w(TAG, "could not decode clipboard image")
+                        return null
+                    }
+                    imageView.setImageBitmap(bitmap)
+                } catch (e: Exception) {
+                    Log.w(TAG, "error setting clipboard image", e) // happens with SecurityException: Permission Denial
                     return null
                 }
-                imageView.setImageBitmap(bitmap)
-            } catch (e: Exception) {
-                Log.w(TAG, "error setting clipboard image", e) // happens with SecurityException: Permission Denial
-                return null
             }
             imageView.setOnClickListener(onClickListener)
         }
@@ -276,6 +283,9 @@ class ClipboardHistoryManager(
         val colors = latinIME.mSettings.current.mColors
         textView.setTextColor(colors.get(ColorType.KEY_TEXT))
         clipIcon?.let { colors.setColor(it, ColorType.CLIPBOARD_SUGGESTION_ICON) }
+        if (hasImage && sensitive) {
+            colors.setColor(binding.clipboardSuggestionImage, ColorType.CLIPBOARD_SUGGESTION_ICON)
+        }
         colors.setColor(closeButton, ColorType.REMOVE_SUGGESTION_ICON)
         colors.setBackground(binding.root, ColorType.CLIPBOARD_SUGGESTION_BACKGROUND)
 

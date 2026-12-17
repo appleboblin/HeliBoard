@@ -6,8 +6,11 @@ import android.content.ClipData;
 import android.content.ClipDescription;
 import android.content.ClipboardManager;
 import android.os.Build;
+import android.os.PersistableBundle;
 
 public class ClipboardManagerCompat {
+
+    private static final String EXTRA_IS_SENSITIVE = "android.content.extra.IS_SENSITIVE";
 
     public static void clearPrimaryClip(ClipboardManager cm) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -31,10 +34,29 @@ public class ClipboardManagerCompat {
         return System.currentTimeMillis();
     }
 
-    public static Boolean getClipSensitivity(final ClipDescription cd) {
+    /**
+     * True when the copying app marked the clip as sensitive with the
+     * {@code android.content.extra.IS_SENSITIVE} extra (the key behind
+     * {@code ClipDescription.EXTRA_IS_SENSITIVE} on API 33+). The key is read by its string
+     * on every API level, because apps set it on older versions too.
+     */
+    public static boolean isClipSensitive(final ClipDescription cd) {
+        if (cd == null) return false;
+        final PersistableBundle extras;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            return cd != null && cd.getExtras() != null && cd.getExtras().getBoolean("android.content.extra.IS_SENSITIVE");
+            extras = cd.getExtras();
+        } else {
+            extras = getExtrasCompat(cd);
         }
-        return null; // can't determine
+        return extras != null && extras.getBoolean(EXTRA_IS_SENSITIVE, false);
+    }
+
+    private static PersistableBundle getExtrasCompat(final ClipDescription cd) {
+        try {
+            final Object extras = ClipDescription.class.getMethod("getExtras").invoke(cd);
+            return extras instanceof PersistableBundle ? (PersistableBundle) extras : null;
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 }
