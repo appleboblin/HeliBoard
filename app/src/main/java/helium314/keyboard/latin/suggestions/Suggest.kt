@@ -43,9 +43,16 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
     private var mAutoCorrectionThreshold = 0f
     private val mPlausibilityThreshold = 0f
     private val nextWordSuggestionsCache = HashMap<NgramContext, SuggestionResults>()
+    private val nextWordSuggestionsCacheLock = Any()
+    private var nextWordSuggestionsCacheGeneration = 0L
 
     // cache cleared whenever LatinIME.loadSettings is called, notably on changing layout and switching input fields
-    fun clearNextWordSuggestionsCache() = nextWordSuggestionsCache.clear()
+    fun clearNextWordSuggestionsCache() {
+        synchronized(nextWordSuggestionsCacheLock) {
+            nextWordSuggestionsCache.clear()
+            nextWordSuggestionsCacheGeneration++
+        }
+    }
 
     /**
      * Set the normalized-score threshold for a suggestion to be considered strong enough that we
@@ -382,11 +389,19 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
     /** get suggestions based on the current ngram context, with an empty typed word (that's what next word suggestions do)  */
     private fun getNextWordSuggestions(ngramContext: NgramContext, keyboard: Keyboard, inputStyle: InputStyle,
                                        settingsValuesForSuggestion: SettingsValuesForSuggestion): SuggestionResults {
-        val cachedResults = nextWordSuggestionsCache[ngramContext]
+        var generation = 0L
+        val cachedResults = synchronized(nextWordSuggestionsCacheLock) {
+            generation = nextWordSuggestionsCacheGeneration
+            nextWordSuggestionsCache[ngramContext]
+        }
         if (cachedResults != null) return cachedResults
         val newResults = mDictionaryFacilitator.getSuggestionResults(ComposedData(InputPointers(1),
             false, ""), ngramContext, keyboard, settingsValuesForSuggestion, SESSION_ID_TYPING, inputStyle)
-        nextWordSuggestionsCache[ngramContext] = newResults
+        synchronized(nextWordSuggestionsCacheLock) {
+            if (nextWordSuggestionsCacheGeneration == generation) {
+                nextWordSuggestionsCache[ngramContext] = newResults
+            }
+        }
         return newResults
     }
 

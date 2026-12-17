@@ -32,9 +32,12 @@ import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowLog
 import java.util.*
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 @Suppress("NonAsciiCharacters")
 @RunWith(RobolectricTestRunner::class)
@@ -63,6 +66,7 @@ class SuggestTest {
         tapTypingSuggestions = suggestionResults(emptyList())
         glideTypingSuggestions = suggestionResults(emptyList())
         nextWordSuggestions = suggestionResults(emptyList())
+        nextWordSuggestionsProvider = null
     }
 
     @Test fun `'on' to 'in' if 'in' was used before in this context`() {
@@ -591,6 +595,41 @@ class SuggestTest {
         assertEquals(listOf("bur", "BUR", "BUT", "BIT", "BUY", "😢", "BUTTER"), result4.suggestedWordInfoList.map { it.word })
     }
 
+    @Test fun `stale next word result is not cached after the model words clear`() {
+        val calls = AtomicInteger(0)
+        nextWordSuggestionsProvider = {
+            if (calls.getAndIncrement() == 0) {
+                // onEnglishModelWordsReady clears the cache while this older
+                // strip update is still computing its no-model result.
+                suggest.clearNextWordSuggestionsCache()
+                suggestionResults(listOf(suggestion("stale", 500, Locale.ENGLISH)))
+            } else {
+                suggestionResults(listOf(suggestion("model", 199, Locale.ENGLISH)))
+            }
+        }
+        val params = KeyboardParams()
+        params.GRID_HEIGHT = 1
+        params.GRID_WIDTH = 1
+        params.mId = KeyboardLayoutSet.getFakeKeyboardId(KeyboardElement.ALPHABET)
+        val keyboard = Keyboard(params)
+        val settingsValuesForSuggestion = Settings.getValues().mSettingsValuesForSuggestion
+
+        val first = suggest.getSuggestedWords(
+            WordComposer(), null, NgramContext.EMPTY_PREV_WORDS_INFO, keyboard,
+            settingsValuesForSuggestion, false, InputStyle.TYPING, 0,
+        )
+        assertTrue(first.suggestedWordInfoList.any { it.word.equals("stale", ignoreCase = true) })
+        val second = suggest.getSuggestedWords(
+            WordComposer(), null, NgramContext.EMPTY_PREV_WORDS_INFO, keyboard,
+            settingsValuesForSuggestion, false, InputStyle.TYPING, 0,
+        )
+        assertTrue(
+            second.suggestedWordInfoList.any { it.word.equals("model", ignoreCase = true) },
+            "model words were hidden by the stale cached result: ${second.suggestedWordInfoList}",
+        )
+        assertFalse(second.suggestedWordInfoList.any { it.word.equals("stale", ignoreCase = true) })
+    }
+
     private fun getSuggestedWords(gesture: Boolean, typedWord: String, capsMode: CapsMode): SuggestedWords {
         val wc = WordComposer()
         if (gesture) wc.setBatchInputPointers(InputPointers(1))
@@ -670,6 +709,7 @@ private var currentTypingLocale = Locale.ENGLISH
 private var tapTypingSuggestions = suggestionResults(emptyList())
 private var glideTypingSuggestions = suggestionResults(emptyList())
 private var nextWordSuggestions = suggestionResults(emptyList())
+private var nextWordSuggestionsProvider: (() -> SuggestionResults)? = null
 
 fun suggestion(word: String, score: Int, locale: Locale = currentTypingLocale, shortcut: Boolean = false) =
     SuggestedWordInfo(
@@ -705,7 +745,7 @@ class ShadowFacilitator {
                              settingsValuesForSuggestion: SettingsValuesForSuggestion, sessionId: Int, inputStyle: InputStyle
     ): SuggestionResults = when {
         composedData.mIsBatchMode -> glideTypingSuggestions
-        composedData.mTypedWord.isEmpty() -> nextWordSuggestions
+        composedData.mTypedWord.isEmpty() -> nextWordSuggestionsProvider?.invoke() ?: nextWordSuggestions
         else -> tapTypingSuggestions
     }
 }

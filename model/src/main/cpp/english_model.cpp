@@ -10,6 +10,7 @@
 #include "llama.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -17,13 +18,19 @@
 #include <mutex>
 #include <stdexcept>
 #include <string>
-#include <thread>
 #include <vector>
 
 namespace heliboard_model {
 namespace {
 
 constexpr int kDefaultContext = 256;
+// One decode step handles one position per beam sequence; two threads are
+// enough for that on the phone without dragging in the little cores.
+constexpr int kDefaultThreads = 2;
+// The prompt sequence is seq 0, so the context holds up to kMaxBeam + 1
+// sequences.  The extra KV cells let all live hypotheses cover a word at once.
+constexpr int kMaxBeam = 8;
+constexpr int kDefaultMaxWordTokens = 12;
 constexpr const char* kSpaceMarker = "\xE2\x96\x81";  // SentencePiece's ▁
 
 void llama_log_callback(enum ggml_log_level level, const char* text, void*) {
@@ -41,11 +48,7 @@ void init_llama_backend() {
 }
 
 int default_threads() {
-    const unsigned count = std::thread::hardware_concurrency();
-    if (count == 0) {
-        return 1;
-    }
-    return static_cast<int>(std::min<unsigned>(8, count));
+    return kDefaultThreads;
 }
 
 struct InputItem {
@@ -148,6 +151,7 @@ struct EnglishModel::Impl {
 
     std::vector<InputItem> fed;
     long long fed_positions = 0;
+    std::atomic<std::uint64_t> cancel_generation{0};
 
     ~Impl() {
         if (token_batch_ready) {
@@ -309,34 +313,64 @@ struct EnglishModel::Impl {
         struct Live {
             std::vector<int> word;
             double score = 0.0;
+            int seq_id = -1;
         };
         struct Finished {
             std::string word;
             double score = 0.0;
         };
+        struct Grown {
+            double score = 0.0;
+            std::vector<int> word;
+            int parent = -1;
+            int token = -1;
+        };
+        struct SeqCleanup {
+            struct llama_context* context = nullptr;
+            int max_seq = 0;
+            ~SeqCleanup() {
+                if (context == nullptr) {
+                    return;
+                }
+                for (int seq = 1; seq <= max_seq; ++seq) {
+                    llama_memory_seq_rm(llama_get_memory(context), seq, 0, -1);
+                }
+            }
+        };
 
+        SeqCleanup cleanup{context, beam};
+        for (int seq = 1; seq <= beam; ++seq) {
+            llama_memory_seq_rm(llama_get_memory(context), seq, 0, -1);
+        }
+        const std::uint64_t generation =
+            cancel_generation.load(std::memory_order_relaxed);
+        const auto cancelled = [this, generation]() {
+            return cancel_generation.load(std::memory_order_relaxed) != generation;
+        };
+
+        if (cancelled()) {
+            return {};
+        }
+        // Fills seq 0 with the prompt, reusing its cached prefix from earlier
+        // searches.  Every beam sequence is copied from seq 0 from there.
+        const std::vector<float> prompt_logits = logits(prompt);
+        if (cancelled()) {
+            return {};
+        }
+
+        const int prompt_positions = static_cast<int>(prompt.size());
         std::vector<Live> live(1);
-        live[0].score = 0.0;
+        live[0].seq_id = -1;
+        std::vector<std::vector<float>> row_logprobs;
+        row_logprobs.push_back(log_softmax(prompt_logits));
         std::vector<Finished> finished;
         const int steps = max_word_tokens + 1;
-        const std::size_t vocab_size = static_cast<std::size_t>(n_vocab);
         const std::size_t beam_size = static_cast<std::size_t>(beam);
 
         for (int step = 0; step < steps && !live.empty(); ++step) {
-            std::vector<std::vector<float>> row_logprobs;
-            row_logprobs.reserve(live.size());
-            for (const Live& hypothesis : live) {
-                std::vector<InputItem> items = prompt;
-                items.reserve(prompt.size() + hypothesis.word.size());
-                for (const int token : hypothesis.word) {
-                    InputItem item;
-                    item.is_token = true;
-                    item.token = token;
-                    items.push_back(std::move(item));
-                }
-                row_logprobs.push_back(log_softmax(logits(items)));
+            if (cancelled()) {
+                return {};
             }
-
             const std::vector<std::uint8_t>& mask =
                 step == 0 ? start_mask : continue_mask;
             std::vector<std::vector<std::pair<float, int>>> top_rows;
@@ -368,10 +402,6 @@ struct EnglishModel::Impl {
                 top_rows.push_back(std::move(candidates));
             }
 
-            struct Grown {
-                double score = 0.0;
-                std::vector<int> word;
-            };
             std::vector<Grown> grown;
             for (std::size_t row_index = 0; row_index < live.size(); ++row_index) {
                 const Live& hypothesis = live[row_index];
@@ -396,6 +426,8 @@ struct EnglishModel::Impl {
                         option.score = hypothesis.score + static_cast<double>(value);
                         option.word = hypothesis.word;
                         option.word.push_back(token);
+                        option.parent = static_cast<int>(row_index);
+                        option.token = token;
                         grown.push_back(std::move(option));
                     }
                 }
@@ -417,7 +449,7 @@ struct EnglishModel::Impl {
                 finished_scores.empty() ? -std::numeric_limits<double>::infinity()
                                         : finished_scores[0];
 
-            std::vector<Live> next_live;
+            std::vector<Grown> next_live;
             const std::size_t option_limit = std::min(beam_size, grown.size());
             for (std::size_t i = 0; i < option_limit; ++i) {
                 const double score = grown[i].score;
@@ -428,12 +460,106 @@ struct EnglishModel::Impl {
                 if (score < best_done - 20.0) {
                     continue;
                 }
-                Live next;
-                next.word = std::move(grown[i].word);
-                next.score = score;
-                next_live.push_back(std::move(next));
+                next_live.push_back(std::move(grown[i]));
             }
-            live = std::move(next_live);
+            if (next_live.empty() || step + 1 >= steps) {
+                break;
+            }
+            if (cancelled()) {
+                return {};
+            }
+
+            std::vector<int> target_seq(next_live.size(), -1);
+            if (step == 0) {
+                // live[0] is the prompt in seq 0; copy its cache to every new
+                // hypothesis and decode the first word token in one batch.
+                for (std::size_t i = 0; i < next_live.size(); ++i) {
+                    const int seq = static_cast<int>(i) + 1;
+                    llama_memory_seq_cp(
+                        llama_get_memory(context), 0, seq, 0, -1);
+                    target_seq[i] = seq;
+                }
+            } else {
+                std::vector<int> child_count(live.size(), 0);
+                for (const Grown& candidate : next_live) {
+                    ++child_count[static_cast<std::size_t>(candidate.parent)];
+                }
+                std::vector<bool> in_use(beam_size + 1, false);
+                for (const Live& hypothesis : live) {
+                    in_use[static_cast<std::size_t>(hypothesis.seq_id)] = true;
+                }
+                std::vector<int> free_sequences;
+                for (int seq = 1; seq <= beam; ++seq) {
+                    if (!in_use[static_cast<std::size_t>(seq)]) {
+                        free_sequences.push_back(seq);
+                    }
+                }
+                for (std::size_t parent = 0; parent < live.size(); ++parent) {
+                    if (child_count[parent] == 0) {
+                        llama_memory_seq_rm(
+                            llama_get_memory(context), live[parent].seq_id, 0, -1);
+                        free_sequences.push_back(live[parent].seq_id);
+                    }
+                }
+                std::sort(free_sequences.begin(), free_sequences.end());
+                std::vector<bool> parent_reused(live.size(), false);
+                for (std::size_t i = 0; i < next_live.size(); ++i) {
+                    const int parent = next_live[i].parent;
+                    if (!parent_reused[static_cast<std::size_t>(parent)]) {
+                        parent_reused[static_cast<std::size_t>(parent)] = true;
+                        target_seq[i] = live[static_cast<std::size_t>(parent)].seq_id;
+                    } else {
+                        if (free_sequences.empty()) {
+                            throw std::runtime_error(
+                                "not enough sequences for the beam search");
+                        }
+                        const int seq = free_sequences.back();
+                        free_sequences.pop_back();
+                        llama_memory_seq_cp(
+                            llama_get_memory(context),
+                            live[static_cast<std::size_t>(parent)].seq_id,
+                            seq, 0, -1);
+                        target_seq[i] = seq;
+                    }
+                }
+            }
+
+            const int count = static_cast<int>(next_live.size());
+            for (int i = 0; i < count; ++i) {
+                token_batch.token[i] = next_live[static_cast<std::size_t>(i)].token;
+                token_batch.pos[i] = prompt_positions + step;
+                token_batch.n_seq_id[i] = 1;
+                token_batch.seq_id[i][0] = target_seq[static_cast<std::size_t>(i)];
+                token_batch.logits[i] = 1;
+            }
+            token_batch.n_tokens = count;
+            const int status = llama_decode(context, token_batch);
+            if (status != 0) {
+                throw std::runtime_error(
+                    "llama_decode failed with status " + std::to_string(status));
+            }
+
+            std::vector<std::vector<float>> next_logprobs;
+            next_logprobs.reserve(static_cast<std::size_t>(count));
+            for (int i = 0; i < count; ++i) {
+                const float* logits_pointer = llama_get_logits_ith(context, i);
+                if (logits_pointer == nullptr) {
+                    throw std::runtime_error("llama.cpp returned no logits");
+                }
+                next_logprobs.push_back(log_softmax(std::vector<float>(
+                    logits_pointer, logits_pointer + n_vocab)));
+            }
+
+            live.clear();
+            live.reserve(static_cast<std::size_t>(count));
+            for (int i = 0; i < count; ++i) {
+                Live next;
+                next.word = std::move(next_live[static_cast<std::size_t>(i)].word);
+                next.score = next_live[static_cast<std::size_t>(i)].score;
+                next.seq_id = target_seq[static_cast<std::size_t>(i)];
+                live.push_back(std::move(next));
+            }
+            row_logprobs = std::move(next_logprobs);
         }
 
         std::stable_sort(
@@ -553,10 +679,14 @@ EnglishModel::EnglishModel(
     impl.continue_mask[static_cast<std::size_t>(impl.eos_id)] = 1;
 
     struct llama_context_params params = llama_context_default_params();
-    params.n_ctx = static_cast<std::uint32_t>(n_ctx);
+    // Unified KV cache shares the prompt cells between the beam sequences.
+    // The extra cells beyond the prompt context hold one word per sequence.
+    params.n_ctx = static_cast<std::uint32_t>(
+        n_ctx + kMaxBeam * kDefaultMaxWordTokens);
     params.n_batch = static_cast<std::uint32_t>(n_ctx);
     params.n_ubatch = static_cast<std::uint32_t>(n_ctx);
-    params.n_seq_max = 1;
+    params.n_seq_max = static_cast<std::uint32_t>(kMaxBeam + 1);
+    params.kv_unified = true;
     params.n_threads = impl.threads;
     params.n_threads_batch = impl.threads;
     params.no_perf = true;
@@ -617,6 +747,10 @@ std::vector<WordScore> EnglishModel::words(
     if (top <= 0 || beam <= 0 || max_word_tokens <= 0) {
         throw std::invalid_argument("top, beam and max_word_tokens must be positive");
     }
+    if (beam > kMaxBeam) {
+        throw std::invalid_argument(
+            "beam must be at most " + std::to_string(kMaxBeam));
+    }
     if (prompt_ids.empty()) {
         throw std::invalid_argument("prompt is empty");
     }
@@ -660,6 +794,10 @@ std::vector<WordScore> EnglishModel::words(
         prompt[static_cast<std::size_t>(position)] = std::move(item);
     }
     return impl.word_search(prompt, top, beam, max_word_tokens);
+}
+
+void EnglishModel::cancel_search() {
+    impl_->cancel_generation.fetch_add(1, std::memory_order_relaxed);
 }
 
 std::string EnglishModel::decode_word(const std::vector<int>& word) const {

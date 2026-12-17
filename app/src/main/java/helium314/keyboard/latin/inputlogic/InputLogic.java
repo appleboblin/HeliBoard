@@ -42,6 +42,7 @@ import helium314.keyboard.latin.InputStyle;
 import helium314.keyboard.latin.common.CoordinateUtils;
 import helium314.keyboard.latin.dictionary.Dictionary;
 import helium314.keyboard.latin.DictionaryFacilitator;
+import helium314.keyboard.latin.DictionaryFacilitatorImpl;
 import helium314.keyboard.latin.LastComposedWord;
 import helium314.keyboard.latin.LatinIME;
 import helium314.keyboard.latin.NgramContext;
@@ -58,6 +59,7 @@ import helium314.keyboard.latin.common.StringUtils;
 import helium314.keyboard.latin.common.StringUtilsKt;
 import helium314.keyboard.latin.common.SuggestionSpanUtilsKt;
 import helium314.keyboard.latin.define.DebugFlags;
+import helium314.keyboard.latin.english.EnglishModelEnvironment;
 import helium314.keyboard.latin.settings.Settings;
 import helium314.keyboard.latin.settings.SettingsValues;
 import helium314.keyboard.latin.settings.SpacingAndPunctuations;
@@ -116,6 +118,7 @@ public final class InputLogic {
         if (mDictionaryFacilitator == facilitator) return;
         mDictionaryFacilitator = facilitator;
         mSuggest = new Suggest(mDictionaryFacilitator);
+        attachEnglishModelEnvironment(facilitator);
     }
 
     public LastComposedWord mLastComposedWord = LastComposedWord.NOT_A_COMPOSED_WORD;
@@ -123,6 +126,7 @@ public final class InputLogic {
     /* package */ final WordComposer mWordComposer;
     public final RichInputConnection mConnection;
     private final ZhuyinController mZhuyinController;
+    private final EnglishModelEnvironment mEnglishModelEnvironment;
     private final RecapitalizeStatus mRecapitalizeStatus = new RecapitalizeStatus();
 
     private int mDeleteCount;
@@ -167,6 +171,33 @@ public final class InputLogic {
         mInputLogicHandler = new InputLogicHandler(mLatinIME.mHandler, this);
         mSuggest = new Suggest(dictionaryFacilitator);
         mDictionaryFacilitator = dictionaryFacilitator;
+        mEnglishModelEnvironment = new EnglishModelEnvironment() {
+            @Override
+            public CharSequence textBeforeCursor(final int maxChars) {
+                return mConnection.getTextBeforeCursor(maxChars, 0);
+            }
+
+            @Override
+            public boolean isZhuyinActive() {
+                return mZhuyinController.isActive();
+            }
+
+            @Override
+            public void onEnglishModelWordsReady() {
+                mLatinIME.mHandler.post(() -> {
+                    mLatinIME.mHandler.cancelUpdateSuggestionStrip();
+                    mSuggest.clearNextWordSuggestionsCache();
+                    performUpdateSuggestionStripSync(Settings.getValues(), InputStyle.TYPING);
+                });
+            }
+        };
+        attachEnglishModelEnvironment(dictionaryFacilitator);
+    }
+
+    private void attachEnglishModelEnvironment(final DictionaryFacilitator facilitator) {
+        if (facilitator instanceof DictionaryFacilitatorImpl) {
+            ((DictionaryFacilitatorImpl) facilitator).setEnglishModelEnvironment(mEnglishModelEnvironment);
+        }
     }
 
     /**

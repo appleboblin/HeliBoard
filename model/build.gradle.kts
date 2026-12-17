@@ -64,13 +64,19 @@ android {
 
     defaultConfig {
         minSdk = 21
+        consumerProguardFiles("consumer-rules.pro")
         ndk {
+            // Only the 64-bit ABIs ship the English model; the app's dictionary
+            // engine (libjni_latinime) keeps all four.
             abiFilters.clear()
-            abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64"))
+            abiFilters.addAll(listOf("arm64-v8a", "x86_64"))
         }
         externalNativeBuild {
             cmake {
                 arguments += listOf(
+                    // AGP passes CMAKE_BUILD_TYPE=Debug for debug app builds, which leaves
+                    // llama.cpp and ggml at -O0. Build the model optimised in every build type.
+                    "-DCMAKE_BUILD_TYPE=Release",
                     "-DGGML_OPENMP=OFF",
                     "-DGGML_BLAS=OFF",
                     "-DGGML_VULKAN=OFF",

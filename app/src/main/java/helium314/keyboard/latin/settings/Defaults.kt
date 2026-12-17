@@ -116,6 +116,7 @@ object Defaults {
     const val PREF_ALWAYS_INCOGNITO_MODE = false
     const val PREF_TYPING_LOG_ENABLED = false
     const val PREF_BIGRAM_PREDICTIONS = true
+    const val PREF_USE_ENGLISH_MODEL = false
     const val PREF_SUGGEST_PUNCTUATION = false
     const val PREF_SUGGEST_CLIPBOARD_CONTENT = true
     const val PREF_GESTURE_INPUT = true

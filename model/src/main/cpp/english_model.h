@@ -50,6 +50,9 @@ public:
         int beam = 4,
         int max_word_tokens = 12);
 
+    // Asks the search running on another thread to stop at its next step.
+    void cancel_search();
+
     // The text of a sequence of token ids, as word_search decodes it.
     std::string decode_word(const std::vector<int>& word) const;
 
