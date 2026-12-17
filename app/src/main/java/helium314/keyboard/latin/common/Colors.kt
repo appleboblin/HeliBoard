@@ -152,6 +152,10 @@ class DynamicColors(context: Context, override val themeStyle: String, override 
     private val spaceBarStateList: ColorStateList
     private val adjustedBackgroundStateList: ColorStateList
     private val stripBackgroundList: ColorStateList
+    private val clipboardCardBackground: Int
+    private val clipboardCardStateList: ColorStateList
+    private val clipboardPinColor: Int
+    private val clipboardPinColorFilter: ColorFilter
     private val toolbarKeyStateList = activatedStateList(
         keyText,
         if (isBrightColor(keyText)) darken(darken(keyText))
@@ -199,6 +203,10 @@ class DynamicColors(context: Context, override val themeStyle: String, override 
             adjustedBackground = darken(background)
             doubleAdjustedBackground = darken(adjustedBackground)
         }
+        clipboardCardBackground = pickClipboardCardBackground(background, keyBackground, doubleAdjustedBackground, keyText)
+        clipboardCardStateList = pressedStateList(brightenOrDarken(clipboardCardBackground, true), clipboardCardBackground)
+        clipboardPinColor = clipboardPinTint(accent, clipboardCardBackground, keyText)
+        clipboardPinColorFilter = colorFilter(clipboardPinColor)
         adjustedBackgroundStateList =
             if (themeStyle == STYLE_HOLO) {
                 pressedStateList(accent, adjustedBackground)
@@ -277,7 +285,8 @@ class DynamicColors(context: Context, override val themeStyle: String, override 
     }
 
     override fun get(color: ColorType): Int = when (color) {
-        TOOL_BAR_KEY_ENABLED_BACKGROUND, EMOJI_CATEGORY_SELECTED, ACTION_KEY_BACKGROUND, CLIPBOARD_PIN -> accent
+        TOOL_BAR_KEY_ENABLED_BACKGROUND, EMOJI_CATEGORY_SELECTED, ACTION_KEY_BACKGROUND -> accent
+        CLIPBOARD_PIN -> clipboardPinColor
         SHIFT_KEY_ICON -> if (accentShiftedIcon) accent else keyText
         AUTOFILL_BACKGROUND_CHIP, GESTURE_PREVIEW, POPUP_KEYS_BACKGROUND, MORE_SUGGESTIONS_BACKGROUND, KEY_PREVIEW_BACKGROUND -> adjustedBackground
         TOOL_BAR_EXPAND_KEY_BACKGROUND -> if (!isNight) accent else doubleAdjustedBackground
@@ -294,6 +303,7 @@ class DynamicColors(context: Context, override val themeStyle: String, override 
         ACTION_KEY_POPUP_KEYS_BACKGROUND -> if (themeStyle == STYLE_HOLO) adjustedBackground else accent
         STRIP_BACKGROUND -> if (!hasKeyBorders && themeStyle == STYLE_MATERIAL) adjustedBackground else background
         CLIPBOARD_SUGGESTION_BACKGROUND -> keyBackground
+        CLIPBOARD_CARD_BACKGROUND -> clipboardCardBackground
         NAVIGATION_BAR -> navBar
         MORE_SUGGESTIONS_HINT, SUGGESTED_WORD, SUGGESTION_TYPED_WORD, SUGGESTION_VALID_WORD -> adjustedKeyText
         ACTION_KEY_ICON, TOOL_BAR_EXPAND_KEY -> Color.WHITE
@@ -308,6 +318,7 @@ class DynamicColors(context: Context, override val themeStyle: String, override 
             SPACE_BAR_BACKGROUND -> spaceBarStateList
             POPUP_KEYS_BACKGROUND -> adjustedBackgroundStateList
             STRIP_BACKGROUND -> stripBackgroundList
+            CLIPBOARD_CARD_BACKGROUND -> clipboardCardStateList
             ACTION_KEY_POPUP_KEYS_BACKGROUND -> if (themeStyle == STYLE_HOLO) adjustedBackgroundStateList
                 else actionKeyStateList
             TOOL_BAR_KEY -> toolbarKeyStateList
@@ -330,7 +341,8 @@ class DynamicColors(context: Context, override val themeStyle: String, override 
     }
 
     private fun getColorFilter(color: ColorType): ColorFilter? = when (color) {
-        EMOJI_CATEGORY_SELECTED, CLIPBOARD_PIN -> accentColorFilter
+        EMOJI_CATEGORY_SELECTED -> accentColorFilter
+        CLIPBOARD_PIN -> clipboardPinColorFilter
         SHIFT_KEY_ICON -> if (accentShiftedIcon) accentColorFilter else keyTextFilter
         REMOVE_SUGGESTION_ICON, EMOJI_CATEGORY, KEY_TEXT,
             KEY_ICON, ONE_HANDED_MODE_BUTTON, TOOL_BAR_KEY, TOOL_BAR_EXPAND_KEY -> keyTextFilter
@@ -344,7 +356,7 @@ class DynamicColors(context: Context, override val themeStyle: String, override 
             view.setBackgroundColor(Color.WHITE) // set white to make the color filters work
         when (color) {
             KEY_PREVIEW_BACKGROUND -> view.background.colorFilter = adjustedBackgroundFilter
-            FUNCTIONAL_KEY_BACKGROUND, KEY_BACKGROUND, MORE_SUGGESTIONS_WORD_BACKGROUND, SPACE_BAR_BACKGROUND, STRIP_BACKGROUND, CLIPBOARD_SUGGESTION_BACKGROUND -> setColor(view.background, color)
+            FUNCTIONAL_KEY_BACKGROUND, KEY_BACKGROUND, MORE_SUGGESTIONS_WORD_BACKGROUND, SPACE_BAR_BACKGROUND, STRIP_BACKGROUND, CLIPBOARD_SUGGESTION_BACKGROUND, CLIPBOARD_CARD_BACKGROUND -> setColor(view.background, color)
             ONE_HANDED_MODE_BUTTON -> setColor(view.background, if (keyboardBackground == null) MAIN_BACKGROUND else STRIP_BACKGROUND)
             MORE_SUGGESTIONS_BACKGROUND -> view.background.colorFilter = backgroundFilter
             POPUP_KEYS_BACKGROUND ->
@@ -406,6 +418,10 @@ class DefaultColors (
     private val spaceBarStateList: ColorStateList
     private val adjustedBackgroundStateList: ColorStateList
     private val stripBackgroundList: ColorStateList
+    private val clipboardCardBackground: Int
+    private val clipboardCardStateList: ColorStateList
+    private val clipboardPinColor: Int
+    private val clipboardPinColorFilter: ColorFilter
     private val toolbarKeyStateList = activatedStateList(
         suggestionText,
         if (isBrightColor(suggestionText)) darken(darken(suggestionText))
@@ -421,6 +437,10 @@ class DefaultColors (
             adjustedBackground = darken(background)
             doubleAdjustedBackground = darken(adjustedBackground)
         }
+        clipboardCardBackground = pickClipboardCardBackground(background, keyBackground, doubleAdjustedBackground, keyText)
+        clipboardCardStateList = pressedStateList(brightenOrDarken(clipboardCardBackground, true), clipboardCardBackground)
+        clipboardPinColor = clipboardPinTint(accent, clipboardCardBackground, keyText)
+        clipboardPinColorFilter = colorFilter(clipboardPinColor)
         adjustedBackgroundStateList = pressedStateList(doubleAdjustedBackground, adjustedBackground)
 
         val stripBackground: Int
@@ -476,11 +496,13 @@ class DefaultColors (
     }
 
     override fun get(color: ColorType): Int = when (color) {
-        TOOL_BAR_KEY_ENABLED_BACKGROUND, EMOJI_CATEGORY_SELECTED, ACTION_KEY_BACKGROUND, CLIPBOARD_PIN -> accent
+        TOOL_BAR_KEY_ENABLED_BACKGROUND, EMOJI_CATEGORY_SELECTED, ACTION_KEY_BACKGROUND -> accent
+        CLIPBOARD_PIN -> clipboardPinColor
         SHIFT_KEY_ICON -> if (accentShiftedIcon) accent else keyText
         AUTOFILL_BACKGROUND_CHIP -> if (themeStyle == STYLE_MATERIAL && !hasKeyBorders) background else adjustedBackground
         GESTURE_PREVIEW, POPUP_KEYS_BACKGROUND, MORE_SUGGESTIONS_BACKGROUND, KEY_PREVIEW_BACKGROUND -> adjustedBackground
         TOOL_BAR_EXPAND_KEY_BACKGROUND, CLIPBOARD_SUGGESTION_BACKGROUND -> doubleAdjustedBackground
+        CLIPBOARD_CARD_BACKGROUND -> clipboardCardBackground
         GESTURE_TRAIL -> gesture
         KEY_TEXT, REMOVE_SUGGESTION_ICON, FUNCTIONAL_KEY_TEXT, KEY_ICON, EMOJI_KEY_TEXT,
             POPUP_KEY_TEXT, POPUP_KEY_ICON, KEY_PREVIEW_TEXT, EMOJI_SEARCH_TEXT, CLIPBOARD_SUGGESTION_ICON -> keyText
@@ -507,6 +529,7 @@ class DefaultColors (
             SPACE_BAR_BACKGROUND -> spaceBarStateList
             POPUP_KEYS_BACKGROUND -> adjustedBackgroundStateList
             STRIP_BACKGROUND -> stripBackgroundList
+            CLIPBOARD_CARD_BACKGROUND -> clipboardCardStateList
             ACTION_KEY_POPUP_KEYS_BACKGROUND -> if (themeStyle == STYLE_HOLO) adjustedBackgroundStateList
                 else actionKeyStateList
             TOOL_BAR_KEY -> toolbarKeyStateList
@@ -533,7 +556,7 @@ class DefaultColors (
             view.setBackgroundColor(Color.WHITE) // set white to make the color filters work
         when (color) {
             KEY_PREVIEW_BACKGROUND, POPUP_KEYS_BACKGROUND -> view.background.colorFilter = adjustedBackgroundFilter
-            FUNCTIONAL_KEY_BACKGROUND, KEY_BACKGROUND, MORE_SUGGESTIONS_WORD_BACKGROUND, SPACE_BAR_BACKGROUND, STRIP_BACKGROUND, CLIPBOARD_SUGGESTION_BACKGROUND -> setColor(view.background, color)
+            FUNCTIONAL_KEY_BACKGROUND, KEY_BACKGROUND, MORE_SUGGESTIONS_WORD_BACKGROUND, SPACE_BAR_BACKGROUND, STRIP_BACKGROUND, CLIPBOARD_SUGGESTION_BACKGROUND, CLIPBOARD_CARD_BACKGROUND -> setColor(view.background, color)
             ONE_HANDED_MODE_BUTTON -> setColor(view.background, if (keyboardBackground == null) MAIN_BACKGROUND else STRIP_BACKGROUND)
             MORE_SUGGESTIONS_BACKGROUND -> view.background.colorFilter = backgroundFilter
             MAIN_BACKGROUND -> {
@@ -552,7 +575,8 @@ class DefaultColors (
     }
 
     private fun getColorFilter(color: ColorType): ColorFilter? = when (color) {
-        EMOJI_CATEGORY_SELECTED, CLIPBOARD_PIN -> accentColorFilter
+        EMOJI_CATEGORY_SELECTED -> accentColorFilter
+        CLIPBOARD_PIN -> clipboardPinColorFilter
         SHIFT_KEY_ICON -> if (accentShiftedIcon) accentColorFilter else keyTextFilter
         KEY_TEXT, KEY_ICON -> keyTextFilter
         REMOVE_SUGGESTION_ICON, EMOJI_CATEGORY, ONE_HANDED_MODE_BUTTON, TOOL_BAR_KEY, TOOL_BAR_EXPAND_KEY -> suggestionTextFilter
@@ -567,7 +591,15 @@ class AllColors(private val colorMap: EnumMap<ColorType, Int>, override val them
     private val stateListMap = EnumMap<ColorType, ColorStateList>(ColorType::class.java)
     private var backgroundSetupDone = false
     private val colorFilters = hashMapOf<ColorType, ColorFilter>()
-    override fun get(color: ColorType): Int = colorMap[color] ?: color.default()
+    override fun get(color: ColorType): Int = when (color) {
+        CLIPBOARD_CARD_BACKGROUND -> colorMap[CLIPBOARD_CARD_BACKGROUND] ?: colorMap[KEY_BACKGROUND] ?: color.default()
+        CLIPBOARD_PIN -> clipboardPinTint(
+            colorMap[CLIPBOARD_PIN] ?: color.default(),
+            get(CLIPBOARD_CARD_BACKGROUND),
+            get(KEY_TEXT)
+        )
+        else -> colorMap[color] ?: color.default()
+    }
 
     override fun setColor(drawable: Drawable, color: ColorType) {
         val colorStateList = stateListMap.getOrPut(color) { pressedStateList(brightenOrDarken(get(color), true), get(color)) }
@@ -604,6 +636,47 @@ class AllColors(private val colorMap: EnumMap<ColorType, Int>, override val them
     }
 
     private fun getColorFilter(color: ColorType) = colorFilters.getOrPut(color) { colorFilter(get(color)) }
+}
+
+private const val MIN_CLIP_TEXT_CONTRAST = 4.5
+private const val MIN_CLIP_PIN_CONTRAST = 3.0
+private const val MIN_CARD_PANEL_CONTRAST = 1.2
+
+/** Picks the clipboard card colour: the twice-adjusted panel shade when it is readable
+ *  and stands out from the panel, otherwise the key colour, otherwise a shade moved
+ *  away from the text until it is readable. */
+private fun pickClipboardCardBackground(
+    background: Int,
+    keyBackground: Int,
+    doubleAdjustedBackground: Int,
+    keyText: Int
+): Int {
+    if (isClipboardCardReadable(doubleAdjustedBackground, background, keyText)) return doubleAdjustedBackground
+    if (isClipboardCardReadable(keyBackground, background, keyText)) return keyBackground
+    val darken = ColorUtils.calculateContrast(Color.BLACK, keyText) > ColorUtils.calculateContrast(Color.WHITE, keyText)
+    var candidate = doubleAdjustedBackground
+    val hsl = FloatArray(3)
+    repeat(20) {
+        ColorUtils.colorToHSL(candidate, hsl)
+        hsl[2] = (hsl[2] + if (darken) -0.05f else 0.05f).coerceIn(0f, 1f)
+        candidate = ColorUtils.HSLToColor(hsl)
+        if (isClipboardCardReadable(candidate, background, keyText)) return candidate
+    }
+    return if (darken) Color.BLACK else Color.WHITE
+}
+
+private fun isClipboardCardReadable(card: Int, panel: Int, text: Int): Boolean =
+    ColorUtils.calculateContrast(text, card) >= MIN_CLIP_TEXT_CONTRAST
+            && ColorUtils.calculateContrast(card, panel) >= MIN_CARD_PANEL_CONTRAST
+
+/** Blends the pin accent toward the text colour just enough to reach the icon contrast ratio. */
+private fun clipboardPinTint(accent: Int, card: Int, keyText: Int): Int {
+    if (ColorUtils.calculateContrast(accent, card) >= MIN_CLIP_PIN_CONTRAST) return accent
+    for (step in 1..20) {
+        val blended = ColorUtils.blendARGB(accent, keyText, step / 20f)
+        if (ColorUtils.calculateContrast(blended, card) >= MIN_CLIP_PIN_CONTRAST) return blended
+    }
+    return keyText
 }
 
 private fun colorFilter(color: Int, mode: BlendModeCompat = BlendModeCompat.MODULATE): ColorFilter {
@@ -656,6 +729,7 @@ enum class ColorType {
     REMOVE_SUGGESTION_ICON,
     STRIP_BACKGROUND,
     CLIPBOARD_SUGGESTION_BACKGROUND,
+    CLIPBOARD_CARD_BACKGROUND,
     CLIPBOARD_SUGGESTION_ICON,
     SUGGESTED_WORD,
     SUGGESTION_AUTO_CORRECT,
