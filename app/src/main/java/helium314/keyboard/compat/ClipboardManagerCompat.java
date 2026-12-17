@@ -51,6 +51,21 @@ public class ClipboardManagerCompat {
         return extras != null && extras.getBoolean(EXTRA_IS_SENSITIVE, false);
     }
 
+    /**
+     * Marks a clip as sensitive with {@code android.content.extra.IS_SENSITIVE}. Returns false
+     * before API 24, where {@link ClipDescription} has no extras.
+     */
+    public static boolean markClipSensitive(final ClipData clip) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return false;
+        final ClipDescription description = clip.getDescription();
+        final PersistableBundle oldExtras = description.getExtras();
+        final PersistableBundle extras = oldExtras == null
+                ? new PersistableBundle() : new PersistableBundle(oldExtras);
+        extras.putBoolean(EXTRA_IS_SENSITIVE, true);
+        description.setExtras(extras);
+        return true;
+    }
+
     private static PersistableBundle getExtrasCompat(final ClipDescription cd) {
         try {
             final Object extras = ClipDescription.class.getMethod("getExtras").invoke(cd);

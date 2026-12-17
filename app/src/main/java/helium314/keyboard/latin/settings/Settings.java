@@ -218,6 +218,7 @@ public final class Settings implements SharedPreferences.OnSharedPreferenceChang
     private SharedPreferences mPrefs;
     private SettingsValues mSettingsValues;
     private final ReentrantLock mSettingsValuesLock = new ReentrantLock();
+    private volatile boolean mSensitiveClipPasted = false;
 
     // static cache for background images to avoid potentially slow reload on every settings reload
     private final static Drawable[] sCachedBackgroundImages = new Drawable[4];
@@ -301,8 +302,10 @@ public final class Settings implements SharedPreferences.OnSharedPreferenceChang
         try {
             final SharedPreferences prefs = mPrefs;
             Log.i(TAG, "loadSettings");
-            mSettingsValues = RunInLocaleKt.runInLocale(context, locale,
+            final SettingsValues settingsValues = RunInLocaleKt.runInLocale(context, locale,
                     ctx -> new SettingsValues(ctx, prefs, ctx.getResources(), inputAttributes));
+            settingsValues.setSensitiveClipPasted(mSensitiveClipPasted);
+            mSettingsValues = settingsValues;
         } finally {
             mSettingsValuesLock.unlock();
         }
@@ -318,6 +321,29 @@ public final class Settings implements SharedPreferences.OnSharedPreferenceChang
 
     public SettingsValues getCurrent() {
         return mSettingsValues;
+    }
+
+    /** Marks a pasted sensitive clip so the rest of this field session acts incognito. */
+    public void setSensitiveClipPasted() {
+        mSensitiveClipPasted = true;
+        mSettingsValuesLock.lock();
+        try {
+            if (mSettingsValues != null) mSettingsValues.setSensitiveClipPasted(true);
+        } finally {
+            mSettingsValuesLock.unlock();
+        }
+    }
+
+    /** Ends the incognito session started by a sensitive clip paste, at the next onStartInput. */
+    public void clearSensitiveClipPasted() {
+        if (!mSensitiveClipPasted) return;
+        mSensitiveClipPasted = false;
+        mSettingsValuesLock.lock();
+        try {
+            if (mSettingsValues != null) mSettingsValues.setSensitiveClipPasted(false);
+        } finally {
+            mSettingsValuesLock.unlock();
+        }
     }
 
     public static int readScreenMetrics(final Resources res) {

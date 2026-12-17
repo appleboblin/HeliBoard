@@ -623,6 +623,7 @@ public class LatinIME extends InputMethodService implements
     @Override
     public void onDestroy() {
         ZhuyinTestActions.INSTANCE.setClearComposition(null);
+        mSettings.clearSensitiveClipPasted();
         mClipboardHistoryManager.onDestroy();
         mDictionaryFacilitator.closeDictionaries();
         mSettings.onDestroy();
@@ -803,6 +804,7 @@ public class LatinIME extends InputMethodService implements
 
     private void onStartInputInternal(EditorInfo editorInfo, boolean restarting) {
         super.onStartInput(editorInfo, restarting);
+        mSettings.clearSensitiveClipPasted();
 
         RichInputMethodSubtype subtypeForApp = editorInfo == null
             ? null
@@ -1687,6 +1689,22 @@ public class LatinIME extends InputMethodService implements
         if (level > TRIM_MEMORY_BACKGROUND) {
             KeyboardLayoutSet.Companion.onSystemLocaleChanged(); // clears caches, nothing else
             mKeyboardSwitcher.trimMemory();
+        }
+    }
+
+    /**
+     * A sensitive clipboard clip was pasted from the chip: treat the rest of this field
+     * session as incognito, like the toolbar's incognito toggle does.
+     */
+    public void onSensitiveClipPasted() {
+        mSettings.setSensitiveClipPasted();
+        BackgroundGatheringCache.INSTANCE.clear();
+        final EditorInfo editorInfo = getCurrentInputEditorInfo();
+        if (editorInfo != null) {
+            setGestureDataGatheringMode(editorInfo, false);
+        } else {
+            GestureDataGatheringKt.useBackgroundGathering = false;
+            mKeyboardSwitcher.setBackgroundGatheringIndicator(false, false, false);
         }
     }
 

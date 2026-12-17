@@ -88,7 +88,7 @@ class ClipboardImageTestActivity : ComponentActivity() {
     }
 
     private fun putOnClipboard(clip: ClipData) {
-        if (intent.getBooleanExtra(EXTRA_SENSITIVE, false)) {
+        if (intent.getBooleanExtra(EXTRA_SENSITIVE, false) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             clip.description.extras = PersistableBundle().apply {
                 putBoolean("android.content.extra.IS_SENSITIVE", true)
             }

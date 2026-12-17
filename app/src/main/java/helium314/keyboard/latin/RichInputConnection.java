@@ -17,6 +17,7 @@ import android.text.SpannableStringBuilder;
 import android.text.TextUtils;
 import android.text.style.CharacterStyle;
 
+import helium314.keyboard.compat.ClipboardManagerCompat;
 import helium314.keyboard.keyboard.KeyboardSwitcher;
 import helium314.keyboard.latin.common.ConstantsKt;
 import helium314.keyboard.latin.define.DebugFlags;
@@ -828,8 +829,15 @@ public final class RichInputConnection implements PrivateCommandPerformer {
             text = et.text;
         }
         if (text == null || text.length() == 0) return;
+        final ClipData clip = ClipData.newPlainText("copied text", text);
+        if (Settings.getValues().mInputAttributes.mIsPasswordField) {
+            if (!ClipboardManagerCompat.markClipSensitive(clip) && mParent instanceof LatinIME) {
+                // ClipDescription extras need API 24+; skip saving the clip on older versions.
+                ((LatinIME) mParent).getClipboardHistoryManager().skipSavingNextClip();
+            }
+        }
         final ClipboardManager cm = (ClipboardManager) mParent.getSystemService(Context.CLIPBOARD_SERVICE);
-        cm.setPrimaryClip(ClipData.newPlainText("copied text", text));
+        cm.setPrimaryClip(clip);
         if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.S_V2) {
             KeyboardSwitcher.getInstance().showToast(mParent.getString(R.string.toast_msg_clipboard_copy), true);
         }

@@ -157,7 +157,8 @@ public class SettingsValues {
     public final boolean mSuggestionsEnabled;
     public final boolean mOverrideShowingSuggestions;
     public final boolean mSuggestClipboardContent;
-    public final boolean mIncognitoModeEnabled;
+    public volatile boolean mIncognitoModeEnabled;
+    private final boolean mBaseIncognitoModeEnabled;
     public final boolean mTypingLogEnabled;
     public final boolean mLongPressSymbolsForNumpad;
 
@@ -275,6 +276,7 @@ public class SettingsValues {
             && (mInputAttributes.mShouldShowSuggestions || mOverrideShowingSuggestions) && !mSuggestionStripHiddenPerUserSettings;
         mIncognitoModeEnabled = prefs.getBoolean(Settings.PREF_ALWAYS_INCOGNITO_MODE, Defaults.PREF_ALWAYS_INCOGNITO_MODE) || mInputAttributes.mNoLearning
                 || mInputAttributes.mIsPasswordField;
+        mBaseIncognitoModeEnabled = mIncognitoModeEnabled;
         mTypingLogEnabled = prefs.getBoolean(Settings.PREF_TYPING_LOG_ENABLED, Defaults.PREF_TYPING_LOG_ENABLED);
         mBottomRowScale = Settings.readBottomRowScale(prefs, isLandscape, isFolded);
         mSpaceSwipeHorizontal = Settings.readHorizontalSpaceSwipe(prefs);
@@ -343,6 +345,11 @@ public class SettingsValues {
         mFontSizeMultiplierEmoji = prefs.getFloat(Settings.PREF_EMOJI_FONT_SCALE, Defaults.PREF_EMOJI_FONT_SCALE);
         mEmojiKeyFit = prefs.getBoolean(Settings.PREF_EMOJI_KEY_FIT, Defaults.PREF_EMOJI_KEY_FIT);
         mPunctuationSuggestions = Settings.readPunctuationSuggestions(context);
+    }
+
+    /** Treats the current field session as incognito after a sensitive clip was pasted. */
+    public void setSensitiveClipPasted(final boolean sensitiveClipPasted) {
+        mIncognitoModeEnabled = mBaseIncognitoModeEnabled || sensitiveClipPasted;
     }
 
     public boolean needsToLookupSuggestions() {

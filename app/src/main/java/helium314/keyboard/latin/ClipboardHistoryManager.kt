@@ -47,6 +47,7 @@ class ClipboardHistoryManager(
     private var clipboardSuggestionView: View? = null
     private var clipboardDao: ClipboardDao? = null
     private var tempPrimaryClip = false
+    private var skipNextClip = false
 
     fun onCreate() {
         clipboardManager = latinIME.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -61,11 +62,18 @@ class ClipboardHistoryManager(
     }
 
     override fun onPrimaryClipChanged() {
+        val skip = skipNextClip
+        skipNextClip = false
         // Make sure we read clipboard content only if history settings is set
         if (latinIME.mSettings.current.mClipboardHistoryEnabled) {
-            fetchPrimaryClip()
+            if (!skip) fetchPrimaryClip()
             dontShowCurrentSuggestion = false
         }
+    }
+
+    /** Skips saving the next clip; used before API 24, where ClipDescription has no extras. */
+    fun skipSavingNextClip() {
+        skipNextClip = true
     }
 
     // todo for later
@@ -179,7 +187,7 @@ class ClipboardHistoryManager(
 
     private fun isClipSensitive(description: ClipDescription?, inputType: Int): Boolean {
         return ClipboardManagerCompat.isClipSensitive(description) ||
-            InputTypeUtils.isPasswordInputType(inputType)
+            InputTypeUtils.isAnyPasswordInputType(inputType)
     }
 
     fun getClipboardSuggestionView(editorInfo: EditorInfo?, parent: ViewGroup?): View? {
@@ -219,6 +227,7 @@ class ClipboardHistoryManager(
         }
         val onClickListener = View.OnClickListener {
             dontShowCurrentSuggestion = true
+            if (sensitive) latinIME.onSensitiveClipPasted()
             if (hasText) {
                 latinIME.onTextInput(content)
             } else {
