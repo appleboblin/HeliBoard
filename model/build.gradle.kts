@@ -74,6 +74,9 @@ android {
         externalNativeBuild {
             cmake {
                 arguments += listOf(
+                    // AGP passes CMAKE_BUILD_TYPE=Debug for debug app builds, which leaves
+                    // llama.cpp and ggml at -O0. Build the model optimised in every build type.
+                    "-DCMAKE_BUILD_TYPE=Release",
                     "-DGGML_OPENMP=OFF",
                     "-DGGML_BLAS=OFF",
                     "-DGGML_VULKAN=OFF",
