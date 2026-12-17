@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package helium314.keyboard.latin.english
 
+import helium314.keyboard.model.Tap
 import helium314.keyboard.model.WordScore
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -33,7 +34,8 @@ class EnglishModelLoaderTest {
 
     private class FakeEngine : EnglishModelEngine {
         override fun tokenize(text: String): IntArray = IntArray(0)
-        override fun nextWords(contextIds: IntArray): List<WordScore> = emptyList()
+        override fun tap(x: Float, y: Float): Tap = Tap(intArrayOf(1), floatArrayOf(1f))
+        override fun nextWords(contextIds: IntArray, taps: List<Tap>): List<WordScore> = emptyList()
         override fun close() {}
     }
 

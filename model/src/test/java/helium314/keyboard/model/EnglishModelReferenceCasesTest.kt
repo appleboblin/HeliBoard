@@ -91,6 +91,69 @@ class EnglishModelReferenceCasesTest {
     }
 
     @Test
+    fun tapCoordinatesBlendAndSearchMatchReferenceCases() {
+        val goldenFile = assumeReferenceCases()
+        val modelDir = assumeModelDir()
+        val golden = parseGoldenFile(goldenFile.readText())
+        val gguf = File(modelDir, golden.gguf)
+        assertTrue(gguf.isFile, "golden GGUF ${golden.gguf} is missing from ${modelDir.absolutePath}")
+        assertEquals(golden.ggufSha256, sha256(gguf))
+
+        EnglishModel(gguf.absolutePath, modelDir.absolutePath, threads = 1).use { model ->
+            var tapCases = 0
+            var tapsChecked = 0
+            var wordSetDifferences = 0
+            for (case in golden.cases) {
+                if (case.taps.isEmpty()) continue
+                tapCases += 1
+                val blended = case.taps.map { goldenTap ->
+                    val tap = model.tap(goldenTap.x.toFloat(), goldenTap.y.toFloat())
+                    assertContentEquals(
+                        goldenTap.letterIds,
+                        tap.letterIds,
+                        "blended letter ids differ for ${case.label} at (${goldenTap.x}, ${goldenTap.y})",
+                    )
+                    for (index in goldenTap.weights.indices) {
+                        assertEquals(
+                            goldenTap.weights[index],
+                            tap.weights[index],
+                            1e-5f,
+                            "blended weight $index differs for ${case.label} at (${goldenTap.x}, ${goldenTap.y})",
+                        )
+                    }
+                    tapsChecked += 1
+                    tap
+                }
+                val prompt = model.prompt(case.contextIds, blended)
+                assertContentEquals(
+                    case.promptIds,
+                    prompt.inputIds,
+                    "prompt differs for ${case.label}",
+                )
+                val actual = model.words(
+                    prompt,
+                    top = 3,
+                    beam = golden.beam,
+                    maxWordTokens = golden.maxWordTokens,
+                )
+                assertNull(
+                    referenceMismatch(case, actual),
+                    "reference mismatch for ${case.label}",
+                )
+                if (hasDifferentTop3WordSet(case, actual)) {
+                    wordSetDifferences += 1
+                }
+            }
+            assertTrue(tapCases > 0, "reference file has no tap cases")
+            assertTrue(
+                wordSetDifferences <= REFERENCE_WORD_SET_DIFFERENCES_LIMIT,
+                "$wordSetDifferences of $tapCases tap cases have a different top-3 word set " +
+                    "($tapsChecked taps checked); the limit is $REFERENCE_WORD_SET_DIFFERENCES_LIMIT",
+            )
+        }
+    }
+
+    @Test
     fun movedLetterTableFailsReferenceCases() {
         val goldenFile = assumeReferenceCases()
         val modelDir = assumeModelDir()

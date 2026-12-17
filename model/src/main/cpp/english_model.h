@@ -36,6 +36,9 @@ public:
     int typed_end_token() const;
     long long fed_positions() const;
 
+    // The token ids of the 26 letter rows, in a-to-z order.
+    std::vector<int> letter_token_ids() const;
+
     std::vector<int> tokenize(const std::string& text) const;
 
     // The beam word search over the next word after prompt ids.

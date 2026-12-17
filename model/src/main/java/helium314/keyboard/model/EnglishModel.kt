@@ -40,6 +40,7 @@ class EnglishModel @JvmOverloads constructor(
 ) : AutoCloseable {
     @Volatile
     private var handle: Long = 0L
+    private val letterTokenIds: IntArray
 
     val nEmbd: Int
     val nVocab: Int
@@ -73,6 +74,17 @@ class EnglishModel @JvmOverloads constructor(
         eosToken = nativeEosToken(opened)
         typedStartToken = nativeTypedStartToken(opened)
         typedEndToken = nativeTypedEndToken(opened)
+        letterTokenIds = nativeLetterTokenIds(opened)
+        check(letterTokenIds.size == 26) {
+            "letter embeddings have ${letterTokenIds.size} token ids instead of 26"
+        }
+    }
+
+    /** Blends a tap at ([x], [y]) in the model's qwerty units into its 4 nearest letters. */
+    @Synchronized
+    fun tap(x: Float, y: Float): Tap {
+        requireOpen()
+        return QwertyTapBlend.blend(x, y, letterTokenIds)
     }
 
     /** Token ids from llama.cpp's tokenizer, without BOS or EOS. */
@@ -247,6 +259,7 @@ class EnglishModel @JvmOverloads constructor(
     private external fun nativeEosToken(handle: Long): Int
     private external fun nativeTypedStartToken(handle: Long): Int
     private external fun nativeTypedEndToken(handle: Long): Int
+    private external fun nativeLetterTokenIds(handle: Long): IntArray
     private external fun nativeTokenize(handle: Long, text: ByteArray): IntArray
     private external fun nativeWords(
         handle: Long,

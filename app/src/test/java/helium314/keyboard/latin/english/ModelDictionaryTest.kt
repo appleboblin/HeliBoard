@@ -15,6 +15,7 @@ import helium314.keyboard.latin.settings.SettingsValues
 import helium314.keyboard.latin.settings.SettingsValuesForSuggestion
 import helium314.keyboard.latin.suggestions.SuggestedWordInfo
 import helium314.keyboard.latin.utils.prefs
+import helium314.keyboard.model.Tap
 import helium314.keyboard.model.WordScore
 import org.junit.After
 import org.junit.Before
@@ -45,8 +46,11 @@ class ModelDictionaryTest {
     private class FakeEnvironment(
         var contextText: CharSequence? = "I am going to the ",
         var zhuyinActive: Boolean = false,
+        var composingWord: Boolean = false,
+        var tapPoints: List<ModelTapPoint> = emptyList(),
     ) : EnglishModelEnvironment {
         var maxCharsRequested: Int? = null
+        var mappedPointers: InputPointers? = null
         val readyCount = java.util.concurrent.atomic.AtomicInteger(0)
 
         override fun textBeforeCursor(maxChars: Int): CharSequence? {
@@ -55,6 +59,13 @@ class ModelDictionaryTest {
         }
 
         override fun isZhuyinActive(): Boolean = zhuyinActive
+
+        override fun isComposingWord(): Boolean = composingWord
+
+        override fun mapTaps(pointers: InputPointers): List<ModelTapPoint> {
+            mappedPointers = pointers
+            return tapPoints
+        }
 
         override fun onEnglishModelWordsReady() {
             readyCount.incrementAndGet()
@@ -70,7 +81,9 @@ class ModelDictionaryTest {
         ),
     ) : EnglishModelEngine {
         val tokenizeInputs = mutableListOf<String>()
+        val tapInputs = mutableListOf<ModelTapPoint>()
         val nextWordInputs = mutableListOf<List<Int>>()
+        val nextWordTaps = mutableListOf<List<Tap>>()
 
         @Volatile
         var closed = false
@@ -80,8 +93,14 @@ class ModelDictionaryTest {
             return tokenIds
         }
 
-        override fun nextWords(contextIds: IntArray): List<WordScore> {
+        override fun tap(x: Float, y: Float): Tap {
+            tapInputs += ModelTapPoint(x, y)
+            return Tap(intArrayOf(x.toInt(), y.toInt()), floatArrayOf(0.75f, 0.25f))
+        }
+
+        override fun nextWords(contextIds: IntArray, taps: List<Tap>): List<WordScore> {
             nextWordInputs += contextIds.toList()
+            nextWordTaps += taps
             return words
         }
 
@@ -167,6 +186,11 @@ class ModelDictionaryTest {
         floatArrayOf(-1f),
     )
 
+    private fun typedData(
+        word: String,
+        pointers: InputPointers = InputPointers(1),
+    ) = ComposedData(pointers, false, word)
+
     private fun awaitSuggestions(
         dictionary: ModelDictionary,
         composedData: ComposedData = defaultComposedData,
@@ -247,7 +271,7 @@ class ModelDictionaryTest {
         assertEquals(0, opens)
     }
 
-    @Test fun lettersTypedAndBatchModeReturnNothingAndDoNotOpenModel() {
+    @Test fun typedWordWithoutTapsAndBatchModeReturnNothingAndDoNotOpenModel() {
         var opens = 0
         val dictionary = dictionary(openModel = { opens++; FakeEngine() })
 
@@ -452,7 +476,9 @@ class ModelDictionaryTest {
         val engine = object : EnglishModelEngine {
             override fun tokenize(text: String): IntArray = intArrayOf(1, 2, 3)
 
-            override fun nextWords(contextIds: IntArray): List<WordScore> {
+            override fun tap(x: Float, y: Float): Tap = Tap(intArrayOf(1), floatArrayOf(1f))
+
+            override fun nextWords(contextIds: IntArray, taps: List<Tap>): List<WordScore> {
                 searchStarted.countDown()
                 assertTrue(releaseSearch.await(5, TimeUnit.SECONDS), "search was not released")
                 return listOf(WordScore("end", -0.1))
@@ -515,7 +541,9 @@ class ModelDictionaryTest {
         val engine = object : EnglishModelEngine {
             override fun tokenize(text: String): IntArray = intArrayOf(1, 2, 3)
 
-            override fun nextWords(contextIds: IntArray): List<WordScore> {
+            override fun tap(x: Float, y: Float): Tap = Tap(intArrayOf(1), floatArrayOf(1f))
+
+            override fun nextWords(contextIds: IntArray, taps: List<Tap>): List<WordScore> {
                 Thread.sleep(2000)
                 return listOf(WordScore("end", -0.1), WordScore("next", -1.0))
             }
@@ -546,7 +574,9 @@ class ModelDictionaryTest {
         val engine = object : EnglishModelEngine {
             override fun tokenize(text: String): IntArray = intArrayOf(1, 2, 3)
 
-            override fun nextWords(contextIds: IntArray): List<WordScore> {
+            override fun tap(x: Float, y: Float): Tap = Tap(intArrayOf(1), floatArrayOf(1f))
+
+            override fun nextWords(contextIds: IntArray, taps: List<Tap>): List<WordScore> {
                 if (calls.getAndIncrement() == 0) {
                     firstStarted.countDown()
                     assertTrue(releaseFirst.await(5, TimeUnit.SECONDS), "first search was not released")
@@ -605,7 +635,9 @@ class ModelDictionaryTest {
         val engine = object : EnglishModelEngine {
             override fun tokenize(text: String): IntArray = intArrayOf(1, 2, 3)
 
-            override fun nextWords(contextIds: IntArray): List<WordScore> {
+            override fun tap(x: Float, y: Float): Tap = Tap(intArrayOf(1), floatArrayOf(1f))
+
+            override fun nextWords(contextIds: IntArray, taps: List<Tap>): List<WordScore> {
                 searchStarted.countDown()
                 assertTrue(releaseSearch.await(5, TimeUnit.SECONDS), "search was not released")
                 return listOf(WordScore("end", -0.1))
@@ -628,7 +660,7 @@ class ModelDictionaryTest {
                 openModel = { engine },
                 cancelled = { false },
                 canRestart = { true },
-            ) { model -> model.nextWords(intArrayOf(1, 2, 3)) }
+            ) { model -> model.nextWords(intArrayOf(1, 2, 3), emptyList()) }
         }.apply { start() }
         assertTrue(searchStarted.await(5, TimeUnit.SECONDS))
 
@@ -659,7 +691,9 @@ class ModelDictionaryTest {
 
             override fun tokenize(text: String): IntArray = intArrayOf(1, 2, 3)
 
-            override fun nextWords(contextIds: IntArray): List<WordScore> {
+            override fun tap(x: Float, y: Float): Tap = Tap(intArrayOf(1), floatArrayOf(1f))
+
+            override fun nextWords(contextIds: IntArray, taps: List<Tap>): List<WordScore> {
                 searchStarted.countDown()
                 assertTrue(releaseSearch.await(5, TimeUnit.SECONDS), "search was not released")
                 return listOf(WordScore("end", -0.1))
@@ -683,7 +717,9 @@ class ModelDictionaryTest {
 
             override fun tokenize(text: String): IntArray = intArrayOf(4, 5, 6)
 
-            override fun nextWords(contextIds: IntArray): List<WordScore> =
+            override fun tap(x: Float, y: Float): Tap = Tap(intArrayOf(1), floatArrayOf(1f))
+
+            override fun nextWords(contextIds: IntArray, taps: List<Tap>): List<WordScore> =
                 listOf(WordScore("next", -0.1))
 
             override fun cancelSearch() {
@@ -749,7 +785,9 @@ class ModelDictionaryTest {
             object : EnglishModelEngine {
                 override fun tokenize(text: String): IntArray = intArrayOf(1, 2, 3)
 
-                override fun nextWords(contextIds: IntArray): List<WordScore> {
+                override fun tap(x: Float, y: Float): Tap = Tap(intArrayOf(1), floatArrayOf(1f))
+
+                override fun nextWords(contextIds: IntArray, taps: List<Tap>): List<WordScore> {
                     if (index == 0) {
                         firstStarted.countDown()
                         assertTrue(
@@ -816,6 +854,210 @@ class ModelDictionaryTest {
             engine.tokenizeInputs,
             "a newline context was reused from the trailing-space cache entry",
         )
+    }
+
+    @Test fun typedWordSendsMappedTapsAndTextBeforeWord() {
+        val tapPoints = listOf(
+            ModelTapPoint(1.5f, 0.5f),
+            ModelTapPoint(2.5f, 0.5f),
+            ModelTapPoint(3.5f, 0.5f),
+        )
+        val pointers = InputPointers(3).apply {
+            addPointer(10, 20, 0, 0)
+            addPointer(30, 40, 0, 0)
+            addPointer(50, 60, 0, 0)
+        }
+        val engine = FakeEngine()
+        val environment = FakeEnvironment(
+            contextText = "I am going to the teh",
+            tapPoints = tapPoints,
+        )
+        val dictionary = dictionary(environment = environment, engine = engine)
+
+        val suggestions = assertNotNull(
+            awaitSuggestions(dictionary, typedData("teh", pointers))
+        )
+
+        assertEquals(listOf("end", "next", "right"), suggestions.map { it.word })
+        assertEquals(listOf("I am going to the"), engine.tokenizeInputs)
+        assertEquals(listOf(1, 2, 3), engine.nextWordInputs.single())
+        assertEquals(environment.mappedPointers, pointers)
+        assertEquals(tapPoints, engine.tapInputs)
+        val taps = engine.nextWordTaps.single()
+        assertEquals(3, taps.size)
+        assertEquals(listOf(1, 2, 3), taps.map { it.letterIds[0] })
+        assertEquals(listOf(0, 0, 0), taps.map { it.letterIds[1] })
+        assertTrue(taps.all { it.weights[0] == 0.75f && it.weights[1] == 0.25f })
+    }
+
+    @Test fun typedWordWithoutMappedTapsReturnsNothingAndDoesNotOpenModel() {
+        var opens = 0
+        val dictionary = dictionary(
+            environment = FakeEnvironment(
+                contextText = "I am going to the teh",
+                tapPoints = emptyList(),
+            ),
+            openModel = { opens++; FakeEngine() },
+        )
+
+        assertNull(suggestionsFor(dictionary, typedData("teh")))
+
+        assertEquals(0, opens)
+    }
+
+    @Test fun typedSearchKeyIncludesTapPositions() {
+        val engine = FakeEngine(words = listOf(WordScore("first", -0.1)))
+        val environment = FakeEnvironment(
+            contextText = "I am going to the teh",
+            tapPoints = listOf(ModelTapPoint(4f, 1f)),
+        )
+        val dictionary = dictionary(environment = environment, engine = engine)
+
+        val first = assertNotNull(awaitSuggestions(dictionary, typedData("teh")))
+        assertEquals(listOf("first"), first.map { it.word })
+
+        environment.tapPoints = listOf(ModelTapPoint(5f, 1f))
+        engine.words = listOf(WordScore("second", -0.1))
+        val second = assertNotNull(awaitSuggestions(dictionary, typedData("teh")))
+
+        assertEquals(listOf("second"), second.map { it.word })
+        assertEquals(listOf(4f, 5f), engine.tapInputs.map { it.x })
+        assertEquals(2, engine.nextWordTaps.size)
+    }
+
+    @Test fun typedSearchCapsTapsAt24() {
+        val environment = FakeEnvironment(
+            contextText = "I am going to the abcdefghijklmnopqrstuvwxyz",
+            tapPoints = List(30) { ModelTapPoint(it.toFloat(), 1f) },
+        )
+        val engine = FakeEngine()
+        val dictionary = dictionary(environment = environment, engine = engine)
+
+        assertNotNull(awaitSuggestions(dictionary, typedData("abcdefghijklmnopqrstuvwxyz")))
+
+        assertEquals(24, engine.tapInputs.size)
+        assertEquals(24, engine.nextWordTaps.single().size)
+    }
+
+    @Test fun typedKeyCancelsPreviousSearchAndDropsItsAnswer() {
+        val firstStarted = CountDownLatch(1)
+        val releaseFirst = CountDownLatch(1)
+        val calls = AtomicInteger(0)
+        val cancels = AtomicInteger(0)
+        val engine = object : EnglishModelEngine {
+            override fun tokenize(text: String): IntArray = intArrayOf(1, 2, 3)
+
+            override fun tap(x: Float, y: Float): Tap =
+                Tap(intArrayOf(x.toInt()), floatArrayOf(1f))
+
+            override fun nextWords(contextIds: IntArray, taps: List<Tap>): List<WordScore> {
+                if (calls.getAndIncrement() == 0) {
+                    firstStarted.countDown()
+                    assertTrue(releaseFirst.await(5, TimeUnit.SECONDS), "first search was not released")
+                    return listOf(WordScore("stale", -0.1))
+                }
+                return listOf(WordScore("fresh", -0.1))
+            }
+
+            override fun cancelSearch() {
+                cancels.incrementAndGet()
+            }
+
+            override fun close() {}
+        }
+        val environment = FakeEnvironment(
+            contextText = "I am going to the te",
+            tapPoints = listOf(ModelTapPoint(1f, 1f)),
+        )
+        val dictionary = dictionary(environment = environment, openModel = { engine })
+
+        assertNull(suggestionsFor(dictionary, typedData("te")))
+        assertTrue(firstStarted.await(5, TimeUnit.SECONDS))
+
+        environment.contextText = "I am going to the teh"
+        environment.tapPoints = listOf(ModelTapPoint(1f, 1f), ModelTapPoint(2f, 1f))
+        assertNull(suggestionsFor(dictionary, typedData("teh")))
+        assertEquals(1, cancels.get())
+
+        releaseFirst.countDown()
+        assertTrue(
+            awaitCondition(5000) {
+                suggestionsFor(dictionary, typedData("teh"))?.map { it.word } == listOf("fresh")
+            },
+            "the new typed search's words never arrived",
+        )
+        Thread.sleep(100)
+        assertEquals(1, environment.readyCount.get(), "the dropped typed search notified the strip")
+    }
+
+    @Test fun nextWordQueryWhileComposingDoesNotStartOrCancelTypedSearch() {
+        val searchStarted = CountDownLatch(1)
+        val releaseSearch = CountDownLatch(1)
+        val cancels = AtomicInteger(0)
+        val nextWordCalls = AtomicInteger(0)
+        val engine = object : EnglishModelEngine {
+            override fun tokenize(text: String): IntArray = intArrayOf(1, 2, 3)
+
+            override fun tap(x: Float, y: Float): Tap =
+                Tap(intArrayOf(x.toInt()), floatArrayOf(1f))
+
+            override fun nextWords(contextIds: IntArray, taps: List<Tap>): List<WordScore> {
+                nextWordCalls.incrementAndGet()
+                searchStarted.countDown()
+                assertTrue(releaseSearch.await(5, TimeUnit.SECONDS), "search was not released")
+                return listOf(WordScore("the", -0.1))
+            }
+
+            override fun cancelSearch() {
+                cancels.incrementAndGet()
+            }
+
+            override fun close() {}
+        }
+        val environment = FakeEnvironment(
+            contextText = "teh",
+            composingWord = true,
+            tapPoints = listOf(ModelTapPoint(1f, 1f), ModelTapPoint(2f, 1f), ModelTapPoint(3f, 1f)),
+        )
+        val dictionary = dictionary(environment = environment, openModel = { engine })
+
+        assertNull(suggestionsFor(dictionary, typedData("teh")))
+        assertTrue(searchStarted.await(5, TimeUnit.SECONDS))
+
+        // Suggest's auxiliary empty-word next-word query while composing.
+        val start = System.nanoTime()
+        assertNull(suggestionsFor(dictionary))
+        val elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)
+        assertTrue(elapsedMillis < 500, "the auxiliary next-word query blocked for $elapsedMillis ms")
+        assertEquals(0, cancels.get(), "the auxiliary query cancelled the typed search")
+
+        environment.composingWord = false
+        releaseSearch.countDown()
+        assertTrue(
+            awaitCondition(5000) {
+                suggestionsFor(dictionary, typedData("teh"))?.map { it.word } == listOf("the")
+            },
+            "the typed search's words did not arrive",
+        )
+        assertEquals(1, nextWordCalls.get(), "the auxiliary query started another search")
+    }
+
+    @Test fun typedSearchLogsOneTimedLineWithoutTypedText() {
+        val secretText = "secretword"
+        val environment = FakeEnvironment(
+            contextText = secretText,
+            tapPoints = listOf(ModelTapPoint(1f, 2f)),
+        )
+        val dictionary = dictionary(environment = environment, engine = FakeEngine())
+
+        assertNotNull(awaitSuggestions(dictionary, typedData(secretText)))
+        assertTrue(awaitCondition { dictionaryLogs().isNotEmpty() })
+        val logs = dictionaryLogs()
+        assertEquals(1, logs.size, logs.joinToString("\n") { it.msg })
+        assertTrue(logs.single().msg.contains(" ms"), logs.single().msg)
+        val loggedText = logs.joinToString("\n") { "${it.msg}\n${it.throwable?.stackTraceToString().orEmpty()}" }
+        assertFalse(loggedText.contains(secretText), loggedText)
+        assertFalse(loggedText.contains("secret"), loggedText)
     }
 
     @Test fun settingOffReleasesTheEngineAndTurningItOnReloads() {
