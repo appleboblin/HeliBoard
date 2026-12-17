@@ -625,12 +625,18 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         listener.removeSuggestion(word)
         moreSuggestionsView.dismissPopupKeysPanel()
         // show suggestions, but without the removed word
+        val newList = suggestedWords.filter { it.word != word }
+        val autoCorrectionInfo = if (suggestedWords.willAutoCorrect &&
+            suggestedWords.autoCorrectionIndex in 0 until suggestedWords.size
+        ) suggestedWords.getInfo(suggestedWords.autoCorrectionIndex) else null
+        val newAutoCorrectionIndex = autoCorrectionInfo?.let { newList.indexOf(it) }
+            ?.takeIf { it >= 0 } ?: SuggestedWords.INDEX_OF_AUTO_CORRECTION
         val newSuggestedWords = SuggestedWords(
-            suggestedWords.filter { it.word != word },
+            newList,
             suggestedWords.rawSuggestions?.filter { it.word != word },
             suggestedWords.typedWordInfo, suggestedWords.typedWordValid, suggestedWords.willAutoCorrect,
             suggestedWords.isObsoleteSuggestions, suggestedWords.inputStyle, suggestedWords.sequenceNumber,
-            suggestedWords.selectedIndex
+            suggestedWords.selectedIndex, newAutoCorrectionIndex
         )
         setSuggestions(newSuggestedWords, direction != 1, zhuyinList)
         suggestionsStrip.isVisible = true

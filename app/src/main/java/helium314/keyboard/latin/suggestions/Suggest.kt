@@ -23,6 +23,7 @@ import helium314.keyboard.latin.define.DebugFlags
 import helium314.keyboard.latin.define.DecoderSpecificConstants.SHOULD_AUTO_CORRECT_USING_NON_WHITE_LISTED_SUGGESTION
 import helium314.keyboard.latin.define.DecoderSpecificConstants.SHOULD_REMOVE_PREVIOUSLY_REJECTED_SUGGESTION
 import helium314.keyboard.latin.dictionary.Dictionary
+import helium314.keyboard.latin.english.EnglishModelSuggestions
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.settings.SettingsValuesForSuggestion
 import helium314.keyboard.latin.utils.AutoCorrectionUtils
@@ -86,10 +87,15 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
                       isCorrectionEnabled: Boolean, sequenceNumber: Int): SuggestedWords {
         val typedWordString = wordComposer.typedWord
         val resultsArePredictions = !wordComposer.isComposingWord
-        val suggestionResults = if (typedWordString.isEmpty())
+        val rawSuggestionResults = if (typedWordString.isEmpty())
                 getNextWordSuggestions(ngramContext, keyboard, inputStyleIfNotPrediction, settingsValuesForSuggestion)
             else mDictionaryFacilitator.getSuggestionResults(wordComposer.composedDataSnapshot, ngramContext, keyboard,
                 settingsValuesForSuggestion, SESSION_ID_TYPING, inputStyleIfNotPrediction)
+        val suggestionResults = withoutModelSuggestions(rawSuggestionResults)
+        val modelSuggestions = ArrayList<SuggestedWordInfo>()
+        rawSuggestionResults.forEach {
+            if (EnglishModelSuggestions.isModelSuggestion(it)) modelSuggestions.add(it)
+        }
         val trailingSingleQuotesCount = StringUtils.getTrailingSingleQuotesCount(typedWordString)
         val capsMode = getCapsModeForTyping(wordComposer, keyboard)
         val suggestionsContainer = ArrayList(suggestionResults)
@@ -106,13 +112,15 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
             altSuggestions.forEach {
                 if (it.word.startsWith(extendingPart) || (it.kind == SuggestedWordInfo.KIND_SHORTCUT && it.score > 0)) {
                     it.wordToReplace = extendedWord
-                    suggestionsContainer.add(it)
+                    if (EnglishModelSuggestions.isModelSuggestion(it)) modelSuggestions.add(it)
+                    else suggestionsContainer.add(it)
                 }
             }
             suggestionsContainer.sortByDescending { it.score }
         }
 
         capitalizeAndAddTrailingSingleQuotes(suggestionsContainer, capsMode, trailingSingleQuotesCount, mDictionaryFacilitator.mainLocale)
+        capitalizeAndAddTrailingSingleQuotes(modelSuggestions, capsMode, trailingSingleQuotesCount, mDictionaryFacilitator.mainLocale)
         val capitalizedTypedWord = capitalize(typedWordString, capsMode, mDictionaryFacilitator.mainLocale)
 
         // store the original SuggestedWordInfo for typed word, as it will be removed
@@ -127,9 +135,10 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
             capitalizedTypedWord,
             suggestionsContainer.firstOrNull(),
             {
-                val first = suggestionsContainer.firstOrNull() ?: suggestionResults.first()
+                val first = suggestionsContainer.firstOrNull() ?: suggestionResults.firstOrNull()
                 val suggestions = getNextWordSuggestions(ngramContext, keyboard, inputStyleIfNotPrediction, settingsValuesForSuggestion)
-                val suggestionForFirstInContainer = suggestions.firstOrNull { it.word == first.word }
+                    .filterNot { EnglishModelSuggestions.isModelSuggestion(it) }
+                val suggestionForFirstInContainer = if (first != null) suggestions.firstOrNull { it.word == first.word } else null
                 val suggestionForTypedWord = suggestions.firstOrNull { it.word == capitalizedTypedWord }
                 suggestionForFirstInContainer to suggestionForTypedWord
             },
@@ -180,8 +189,58 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
             }
         }
         val isTypedWordValid = firstOccurrenceOfTypedWordInSuggestions > -1 || (!resultsArePredictions && !allowsToBeAutoCorrected)
-        return SuggestedWords(suggestionsList, suggestionResults.rawSuggestions, typedWordInfo,
-            isTypedWordValid, hasAutoCorrection || correctToCapitalizedWord, false, inputStyle, sequenceNumber)
+        val willAutoCorrect = hasAutoCorrection || correctToCapitalizedWord
+        val autoCorrectionInfo = if (willAutoCorrect && suggestionsList.size > SuggestedWords.INDEX_OF_AUTO_CORRECTION)
+            suggestionsList[SuggestedWords.INDEX_OF_AUTO_CORRECTION] else null
+        if (modelSuggestions.isNotEmpty() && typedWordString.isNotEmpty() &&
+            typedWordFirstOccurrenceWordInfo != null &&
+            suggestionsList.none { it === typedWordFirstOccurrenceWordInfo } &&
+            EnglishModelSuggestions.isMatchingUserChoice(typedWordFirstOccurrenceWordInfo, capitalizedTypedWord)
+        ) {
+            addDebugInfo(typedWordFirstOccurrenceWordInfo, capitalizedTypedWord)
+            suggestionsList.add(1, typedWordFirstOccurrenceWordInfo)
+        }
+        val finalSuggestionsList = if (modelSuggestions.isEmpty()) {
+            suggestionsList
+        } else if (typedWordString.isNotEmpty()) {
+            val visible = ArrayList(suggestionsList.subList(1, suggestionsList.size))
+            visible.addAll(modelSuggestions)
+            val merged = EnglishModelSuggestions.merge(visible, capitalizedTypedWord, autoCorrectionInfo)
+            ArrayList<SuggestedWordInfo>(merged.size + 1).apply {
+                add(suggestionsList[0])
+                addAll(merged)
+            }
+        } else {
+            val all = ArrayList(suggestionsList)
+            all.addAll(modelSuggestions)
+            ArrayList(EnglishModelSuggestions.merge(all, ""))
+        }
+        var autoCorrectionIndex = SuggestedWords.INDEX_OF_AUTO_CORRECTION
+        if (willAutoCorrect && autoCorrectionInfo != null) {
+            val found = finalSuggestionsList.indexOfFirst { it === autoCorrectionInfo }
+            if (found >= 0) autoCorrectionIndex = found
+        }
+        return SuggestedWords(
+            finalSuggestionsList,
+            rawSuggestionResults.rawSuggestions,
+            typedWordInfo,
+            isTypedWordValid,
+            willAutoCorrect,
+            false,
+            inputStyle,
+            sequenceNumber,
+            selectedIndex = SuggestedWords.NOT_A_SELECTED_INDEX,
+            autoCorrectionIndex = autoCorrectionIndex,
+        )
+    }
+
+    private fun withoutModelSuggestions(results: SuggestionResults): SuggestionResults {
+        if (results.none { EnglishModelSuggestions.isModelSuggestion(it) }) return results
+        val filtered = SuggestionResults(results.capacity, results.ngramContext, results.firstSuggestionExceedsConfidenceThreshold)
+        for (info in results) {
+            if (!EnglishModelSuggestions.isModelSuggestion(info)) filtered.add(info)
+        }
+        return filtered
     }
 
     // returns [allowsToBeAutoCorrected, hasAutoCorrection]

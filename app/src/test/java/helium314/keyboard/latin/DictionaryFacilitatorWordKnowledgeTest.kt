@@ -52,9 +52,26 @@ class DictionaryFacilitatorWordKnowledgeTest {
         override fun isValidWord(word: String?): Boolean = false
     }
 
-    @Test fun suggestionWordCheckUsesMainDictionaryAndUserHistory() {
-        val main = FakeMainDictionary(setOf("tomorrow"))
-        val history = FakeUserHistoryDictionary(context, setOf("zqxj"))
+    private class FakePersonalDictionary(
+        context: Context,
+        private val words: Set<String>,
+    ) : ExpandableBinaryDictionary(
+        context,
+        "test-personal-dictionary",
+        Locale.ENGLISH,
+        Dictionary.TYPE_USER,
+        null,
+    ) {
+        override fun loadInitialContentsLocked() {}
+
+        override fun isInDictionary(word: String?): Boolean = word in words
+    }
+
+    private fun dictionaryGroup(
+        locale: Locale,
+        main: Dictionary,
+        subDicts: Map<String, ExpandableBinaryDictionary> = emptyMap(),
+    ): Any {
         val groupClass = Class.forName("helium314.keyboard.latin.DictionaryGroup")
         val groupConstructor = groupClass.getDeclaredConstructor(
             Locale::class.java,
@@ -63,12 +80,24 @@ class DictionaryFacilitatorWordKnowledgeTest {
             Context::class.java,
             Dictionary::class.java,
         ).apply { isAccessible = true }
-        val group = groupConstructor.newInstance(
+        return groupConstructor.newInstance(locale, main, subDicts, context, null)
+    }
+
+    @Test fun suggestionWordCheckUsesEnglishGroupMainUserHistoryAndPersonalDictionary() {
+        val main = FakeMainDictionary(setOf("tomorrow"))
+        val history = FakeUserHistoryDictionary(context, setOf("zqxj"))
+        val personal = FakePersonalDictionary(context, setOf("qzx"))
+        val englishGroup = dictionaryGroup(
             Locale.ENGLISH,
             main,
-            mapOf(Dictionary.TYPE_USER_HISTORY to history),
-            context,
-            null,
+            mapOf(
+                Dictionary.TYPE_USER_HISTORY to history,
+                Dictionary.TYPE_USER to personal,
+            ),
+        )
+        val frenchGroup = dictionaryGroup(
+            Locale.FRENCH,
+            FakeMainDictionary(setOf("bonjour")),
         )
         val facilitator = DictionaryFacilitatorImpl(
             openEnglishModel = { throw AssertionError("model must not open") },
@@ -76,10 +105,15 @@ class DictionaryFacilitatorWordKnowledgeTest {
         )
         val groupsField = DictionaryFacilitatorImpl::class.java.getDeclaredField("dictionaryGroups")
         groupsField.isAccessible = true
-        groupsField.set(facilitator, listOf(group))
+        groupsField.set(facilitator, listOf(frenchGroup, englishGroup))
 
         assertTrue(facilitator.isValidSuggestionWord("tomorrow"))
         assertTrue(facilitator.isValidSuggestionWord("zqxj"))
+        assertTrue(facilitator.isValidSuggestionWord("qzx"))
         assertFalse(facilitator.isValidSuggestionWord("tomatories"))
+        assertFalse(
+            facilitator.isValidSuggestionWord("bonjour"),
+            "the check read a non-English dictionary group",
+        )
     }
 }

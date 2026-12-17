@@ -210,7 +210,7 @@ final class SuggestionStripLayoutHelper {
         // TODO: don't use the index to decide whether this is the auto-correction/typed word, as
         // this is brittle
         boolean isAutoCorrection = suggestedWords.getWillAutoCorrect()
-                && indexInSuggestedWords == SuggestedWords.INDEX_OF_AUTO_CORRECTION;
+                && indexInSuggestedWords == suggestedWords.getAutoCorrectionIndex();
         boolean isTypedWordValid = suggestedWords.getTypedWordValid()
                 && indexInSuggestedWords == SuggestedWords.INDEX_OF_TYPED_WORD;
         if (!isAutoCorrection && !isTypedWordValid) {
@@ -247,7 +247,8 @@ final class SuggestionStripLayoutHelper {
         boolean shouldOmitTypedWord = shouldOmitTypedWord(suggestedWords.getInputStyle(),
                 settingsValues.mGestureFloatingPreviewTextEnabled, true);
         return getPositionInSuggestionStrip(indexInSuggestedWords, suggestedWords.getWillAutoCorrect(),
-                shouldOmitTypedWord, mCenterPositionInStrip, mTypedWordPositionWhenAutocorrect);
+                shouldOmitTypedWord, mCenterPositionInStrip, mTypedWordPositionWhenAutocorrect,
+                suggestedWords.getAutoCorrectionIndex());
     }
 
     static boolean shouldOmitTypedWord(InputStyle inputStyle, boolean gestureFloatingPreviewTextEnabled, boolean shouldShowUiToAcceptTypedWord) {
@@ -260,6 +261,14 @@ final class SuggestionStripLayoutHelper {
     static int getPositionInSuggestionStrip(final int indexInSuggestedWords,
             final boolean willAutoCorrect, final boolean omitTypedWord,
             final int centerPositionInStrip, final int typedWordPositionWhenAutoCorrect) {
+        return getPositionInSuggestionStrip(indexInSuggestedWords, willAutoCorrect, omitTypedWord,
+                centerPositionInStrip, typedWordPositionWhenAutoCorrect, SuggestedWords.INDEX_OF_AUTO_CORRECTION);
+    }
+
+    static int getPositionInSuggestionStrip(final int indexInSuggestedWords,
+            final boolean willAutoCorrect, final boolean omitTypedWord,
+            final int centerPositionInStrip, final int typedWordPositionWhenAutoCorrect,
+            final int autoCorrectionIndex) {
         if (omitTypedWord) {
             if (indexInSuggestedWords == SuggestedWords.INDEX_OF_TYPED_WORD) {
                 // Ignore.
@@ -278,11 +287,11 @@ final class SuggestionStripLayoutHelper {
         final int indexToDisplayMostImportantSuggestion;
         final int indexToDisplaySecondMostImportantSuggestion;
         if (willAutoCorrect) {
-            indexToDisplayMostImportantSuggestion = SuggestedWords.INDEX_OF_AUTO_CORRECTION;
+            indexToDisplayMostImportantSuggestion = autoCorrectionIndex;
             indexToDisplaySecondMostImportantSuggestion = SuggestedWords.INDEX_OF_TYPED_WORD;
         } else {
             indexToDisplayMostImportantSuggestion = SuggestedWords.INDEX_OF_TYPED_WORD;
-            indexToDisplaySecondMostImportantSuggestion = SuggestedWords.INDEX_OF_AUTO_CORRECTION;
+            indexToDisplaySecondMostImportantSuggestion = autoCorrectionIndex;
         }
         if (indexInSuggestedWords == indexToDisplayMostImportantSuggestion) {
             // Center in the suggestion strip.
@@ -314,7 +323,7 @@ final class SuggestionStripLayoutHelper {
         boolean isTypedWord = suggestedWords.getInfo(indexInSuggestedWords).isKindOf(SuggestedWordInfo.KIND_TYPED);
 
         int color;
-        if (indexInSuggestedWords == SuggestedWords.INDEX_OF_AUTO_CORRECTION && suggestedWords.getWillAutoCorrect()) {
+        if (indexInSuggestedWords == suggestedWords.getAutoCorrectionIndex() && suggestedWords.getWillAutoCorrect()) {
             color = mColorAutoCorrect;
         } else if (isTypedWord && suggestedWords.getTypedWordValid()) {
             color = mColorValidTypedWord;

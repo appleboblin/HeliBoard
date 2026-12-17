@@ -165,7 +165,7 @@ public final class MoreSuggestions extends Keyboard {
     }
 
     static boolean isIndexSubjectToAutoCorrection(SuggestedWords suggestedWords, int index) {
-        return suggestedWords.getWillAutoCorrect() && index == SuggestedWords.INDEX_OF_AUTO_CORRECTION;
+        return suggestedWords.getWillAutoCorrect() && index == suggestedWords.getAutoCorrectionIndex();
     }
 
     public static final class Builder extends KeyboardBuilder<MoreSuggestionsParam> {
