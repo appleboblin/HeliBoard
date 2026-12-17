@@ -42,7 +42,14 @@ object ClipboardHistoryLimits {
         if (!prefs.contains(key)) return
         val current = prefs.getInt(key, Defaults.PREF_CLIPBOARD_HISTORY_RETENTION_TIME)
         val migrated = normalizeRetentionTime(current)
-        if (migrated != current)
-            prefs.edit { putInt(key, migrated) }
+        if (migrated == current) return
+        val countKey = Settings.PREF_CLIPBOARD_HISTORY_COUNT_LIMIT
+        // The old no-limit value was 121 (or above); the new one is 0. Only the old value means
+        // an existing install that chose to keep clips forever, so it also gets no count limit.
+        val oldForever = migrated == RETENTION_FOREVER && current != RETENTION_FOREVER
+        prefs.edit {
+            putInt(key, migrated)
+            if (oldForever && !prefs.contains(countKey)) putInt(countKey, COUNT_NO_LIMIT)
+        }
     }
 }

@@ -4,6 +4,7 @@ package helium314.keyboard.settings.screens
 import android.content.Context
 import android.media.AudioManager
 import androidx.compose.material3.Surface
+import androidx.core.content.edit
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.platform.LocalContext
@@ -186,7 +187,12 @@ fun createPreferencesSettings(context: Context) = listOf(
             stringResource(R.string.clipboard_history_retention_30_days) to ClipboardHistoryLimits.THIRTY_DAYS,
             stringResource(R.string.clipboard_history_retention_forever) to ClipboardHistoryLimits.RETENTION_FOREVER,
         )
-        ListPreference(setting, items, Defaults.PREF_CLIPBOARD_HISTORY_RETENTION_TIME) {
+        ListPreference(
+            setting,
+            items,
+            Defaults.PREF_CLIPBOARD_HISTORY_RETENTION_TIME,
+            onDefault = { ctx.prefs().edit { remove(setting.key) } }
+        ) {
             ClipboardDao.getInstance(ctx)?.clearOldClips(true)
         }
     },
@@ -199,7 +205,12 @@ fun createPreferencesSettings(context: Context) = listOf(
             stringResource(R.string.clipboard_history_count_100) to ClipboardHistoryLimits.COUNT_100,
             stringResource(R.string.settings_no_limit) to ClipboardHistoryLimits.COUNT_NO_LIMIT,
         )
-        ListPreference(setting, items, Defaults.PREF_CLIPBOARD_HISTORY_COUNT_LIMIT) {
+        ListPreference(
+            setting,
+            items,
+            Defaults.PREF_CLIPBOARD_HISTORY_COUNT_LIMIT,
+            onDefault = { ctx.prefs().edit { remove(setting.key) } }
+        ) {
             ClipboardDao.getInstance(ctx)?.clearExcessClips()
         }
     },

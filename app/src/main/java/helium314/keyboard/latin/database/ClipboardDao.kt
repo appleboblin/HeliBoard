@@ -118,7 +118,10 @@ class ClipboardDao private constructor(private val db: Database, private val pre
     }
 
     /** only public for restoring backups */
-    fun insertNewEntry(timestamp: Long, pinned: Boolean, text: String?, filename: String?, mimeTypes: List<String>?, context: Context?) {
+    fun insertNewEntry(
+        timestamp: Long, pinned: Boolean, text: String?, filename: String?, mimeTypes: List<String>?, context: Context?,
+        enforceCountLimit: Boolean = true,
+    ) {
         val cv = ContentValues(5)
         cv.put(COLUMN_TIMESTAMP, timestamp)
         cv.put(COLUMN_PINNED, pinned)
@@ -133,7 +136,8 @@ class ClipboardDao private constructor(private val db: Database, private val pre
             deleteIfSizeExceeded(context.prefs())
         cache.add(entry)
         cache.sort()
-        clearExcessClips()
+        if (enforceCountLimit)
+            clearExcessClips()
         listener?.onClipInserted(cache.indexOf(entry))
     }
 

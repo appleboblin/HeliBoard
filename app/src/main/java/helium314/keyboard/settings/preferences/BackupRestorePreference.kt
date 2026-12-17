@@ -21,6 +21,7 @@ import helium314.keyboard.keyboard.KeyboardSwitcher
 import helium314.keyboard.keyboard.emoji.SupportedEmojis
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.common.FileUtils
+import helium314.keyboard.latin.database.ClipboardDao
 import helium314.keyboard.latin.database.Database
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.utils.DeviceProtectedUtils
@@ -296,6 +297,9 @@ private fun restoreLauncher(onError: (String) -> Unit): ManagedActivityResultLau
 internal fun upgradeRestoredSettings(context: Context) {
     ZhuyinMigration.migrate(context)
     checkVersionUpgrade(context)
+    // The restore copies clips without enforcing the count limit, because the backup's settings
+    // have not been migrated yet. Apply the limit once, using the restored and migrated settings.
+    ClipboardDao.getInstance(context)?.clearExcessClips()
 }
 
 @Suppress("UNCHECKED_CAST") // it is checked... but whatever (except string set, because can't check for that))

@@ -2,13 +2,16 @@
 package helium314.keyboard.latin
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import androidx.core.content.edit
 import androidx.test.core.app.ApplicationProvider
 import helium314.keyboard.latin.database.ClipboardDao
 import helium314.keyboard.latin.database.Database
 import helium314.keyboard.latin.settings.Defaults
 import helium314.keyboard.latin.settings.Settings
+import helium314.keyboard.latin.utils.GestureDataDao
 import helium314.keyboard.latin.utils.prefs
+import helium314.keyboard.settings.preferences.upgradeRestoredSettings
 import org.junit.After
 import org.junit.Before
 import org.junit.runner.RunWith
@@ -42,6 +45,7 @@ class ClipboardHistoryLimitsTest {
         ClipboardDao.resetForTesting()
         Database.resetForTesting()
         context.deleteDatabase(Database.NAME)
+        context.deleteDatabase(Database.NAME + BACKUP_SUFFIX)
         File(context.filesDir, "clipboard").deleteRecursively()
     }
 
@@ -57,6 +61,31 @@ class ClipboardHistoryLimitsTest {
 
     private fun imageClip(name: String) =
         File(ClipboardDao.clipFilesDir, name).apply { writeBytes(byteArrayOf(1, 2, 3, 4)) }
+
+    private fun createBackupDb(clipCount: Int, imageFiles: List<File> = emptyList()): File {
+        val name = Database.NAME + BACKUP_SUFFIX
+        val file = context.getDatabasePath(name)
+        context.deleteDatabase(name)
+        val db = SQLiteDatabase.openOrCreateDatabase(file, null)
+        try {
+            db.execSQL(ClipboardDao.CREATE_TABLE)
+            db.execSQL(ClipboardDao.ADD_FILE_COLUMN)
+            db.execSQL(ClipboardDao.ADD_MIME_TYPE_COLUMN)
+            db.execSQL(GestureDataDao.CREATE_TABLE)
+            val base = System.currentTimeMillis() - 1_000_000L
+            for (i in 0 until clipCount) {
+                val image = imageFiles.getOrNull(i)
+                db.execSQL(
+                    "INSERT INTO CLIPBOARD (TIMESTAMP, PINNED, TEXT, FILE, MIME_TYPE) VALUES (?, ?, ?, ?, ?)",
+                    arrayOf<Any?>(base + i, 0, if (image == null) "clip $i" else null, image?.name, image?.let { "image/png" })
+                )
+            }
+            db.version = 3 // keep in sync with Database.VERSION
+        } finally {
+            db.close()
+        }
+        return file
+    }
 
     @Test
     fun defaultsAreOneHourAndFiftyClips() {
@@ -204,5 +233,67 @@ class ClipboardHistoryLimitsTest {
         assertTrue(dao.getAll().any { it.text == "clip 0" })
         assertTrue(dao.getAll().any { it.text == "clip 59" })
         assertTrue(dao.getAll().any { it.text == "pinned clip" && it.isPinned })
+    }
+
+    @Test
+    fun upgradeFromForeverRetentionSetsCountLimitToNoLimit() {
+        prefs.edit {
+            putInt(Settings.PREF_VERSION_CODE, BuildConfig.VERSION_CODE)
+            putInt(Settings.PREF_CLIPBOARD_HISTORY_RETENTION_TIME, 121)
+        }
+
+        checkVersionUpgrade(context)
+
+        assertEquals(
+            ClipboardHistoryLimits.RETENTION_FOREVER,
+            prefs.getInt(Settings.PREF_CLIPBOARD_HISTORY_RETENTION_TIME, -1)
+        )
+        assertEquals(
+            ClipboardHistoryLimits.COUNT_NO_LIMIT,
+            prefs.getInt(Settings.PREF_CLIPBOARD_HISTORY_COUNT_LIMIT, -1)
+        )
+    }
+
+    @Test
+    fun restoreOldForeverBackupKeepsAllClips() {
+        val dao = dao()
+        val imageFiles = (0 until 10).map { imageClip("restore$it.png") }
+        val backup = createBackupDb(60, imageFiles)
+        prefs.edit {
+            clear()
+            putInt(Settings.PREF_VERSION_CODE, BuildConfig.VERSION_CODE)
+            putInt(Settings.PREF_CLIPBOARD_HISTORY_RETENTION_TIME, 121)
+        }
+
+        Database.copyFromDb(backup, context)
+        assertEquals(60, dao.count(), "the restore must not trim clips before settings are migrated")
+
+        upgradeRestoredSettings(context)
+        assertEquals(60, dao.count(), "the restored settings say no limit")
+        assertTrue(dao.getAll().any { it.text == "clip 59" })
+        for (file in imageFiles)
+            assertTrue(file.exists(), "${file.name} should survive the restore")
+    }
+
+    @Test
+    fun restoreAppliesRestoredCountLimitOnlyAfterSettingsAreInPlace() {
+        val dao = dao()
+        val backup = createBackupDb(60)
+        prefs.edit {
+            clear()
+            putInt(Settings.PREF_VERSION_CODE, BuildConfig.VERSION_CODE)
+            putInt(Settings.PREF_CLIPBOARD_HISTORY_RETENTION_TIME, ClipboardHistoryLimits.ONE_HOUR)
+            putInt(Settings.PREF_CLIPBOARD_HISTORY_COUNT_LIMIT, ClipboardHistoryLimits.COUNT_25)
+        }
+
+        Database.copyFromDb(backup, context)
+        assertEquals(60, dao.count(), "the restore must not trim clips before settings are applied")
+
+        upgradeRestoredSettings(context)
+        assertEquals(25, dao.count(), "the restored count limit is applied once after the restore")
+    }
+
+    companion object {
+        private const val BACKUP_SUFFIX = "_test_backup"
     }
 }
