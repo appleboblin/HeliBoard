@@ -22,6 +22,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLooper
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -145,6 +146,7 @@ class EnglishModelInputTest {
             System.nanoTime() < modelDeadline &&
             inputLogic.mSuggestedWords.none { it.word == "end" }
         ) {
+            ShadowLooper.idleMainLooper(150, TimeUnit.MILLISECONDS)
             idle()
             Thread.sleep(10)
         }

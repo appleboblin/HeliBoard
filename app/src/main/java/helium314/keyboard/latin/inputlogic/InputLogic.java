@@ -206,9 +206,8 @@ public final class InputLogic {
             @Override
             public void onEnglishModelWordsReady() {
                 mLatinIME.mHandler.post(() -> {
-                    mLatinIME.mHandler.cancelUpdateSuggestionStrip();
                     mSuggest.clearNextWordSuggestionsCache();
-                    performUpdateSuggestionStripAsync(Settings.getValues(), InputStyle.TYPING);
+                    mLatinIME.mHandler.postUpdateSuggestionStrip(InputStyle.TYPING);
                 });
             }
         };
@@ -800,7 +799,7 @@ public final class InputLogic {
         if (!suggestedWords.isEmpty()) {
             final SuggestedWordInfo suggestedWordInfo;
             if (suggestedWords.getWillAutoCorrect()) {
-                suggestedWordInfo = suggestedWords.getInfo(suggestedWords.getAutoCorrectionIndex());
+                suggestedWordInfo = suggestedWords.getInfo(SuggestedWords.INDEX_OF_AUTO_CORRECTION);
             } else {
                 // We can't use suggestedWords.getWord(SuggestedWords.INDEX_OF_TYPED_WORD)
                 // because it may differ from mWordComposer.mTypedWord.
@@ -1909,51 +1908,6 @@ public final class InputLogic {
             (int) TimeUnit.MILLISECONDS.toSeconds(System.currentTimeMillis()),
             settingsValues.mBlockPotentiallyOffensive
         );
-    }
-
-    /**
-     * Recomputes the strip off the main thread and posts the result when it is
-     * ready. Used when the English model's words arrive so the main thread
-     * never waits on the dictionary lookup after a space.
-     */
-    private void performUpdateSuggestionStripAsync(final SettingsValues settingsValues, final InputStyle inputStyle) {
-        if (mZhuyinController.isActive()) return;
-        if (!settingsValues.needsToLookupSuggestions()) {
-            mSuggestionStripViewAccessor.setSuggestions(SuggestedWords.getEmptyInstance());
-            return;
-        }
-        if (!mWordComposer.isComposingWord() && !settingsValues.mBigramPredictionEnabled) {
-            mSuggestionStripViewAccessor.setNeutralSuggestionStrip();
-            return;
-        }
-        final TextAtCursor textAtCursor = mConnection.getTextAtCursor();
-        final String typedWordString = mWordComposer.getTypedWord();
-        final boolean wasComposing = mWordComposer.isComposingWord();
-        mInputLogicHandler.getSuggestedWords(() -> getSuggestedWords(
-            inputStyle, textAtCursor, SuggestedWords.NOT_A_SEQUENCE_NUMBER,
-            suggestedWords -> mLatinIME.mHandler.post(() -> {
-                if (mZhuyinController.isActive()) return;
-                if (mWordComposer.isComposingWord() != wasComposing
-                        || !mWordComposer.getTypedWord().equals(typedWordString)) {
-                    return;
-                }
-                SuggestedWordInfo typedWordInfo = new SuggestedWordInfo(
-                    typedWordString, "", SuggestedWordInfo.MAX_SCORE, SuggestedWordInfo.KIND_TYPED,
-                    Dictionary.DICTIONARY_USER_TYPED, SuggestedWordInfo.NOT_AN_INDEX,
-                    SuggestedWordInfo.NOT_A_CONFIDENCE, null
-                );
-                final SuggestedWords toShow = (suggestedWords.size() > 1 || typedWordString.length() <= 1)
-                        ? suggestedWords
-                        : retrieveOlderSuggestions(typedWordInfo, mSuggestedWords);
-                if (!(toShow.getInputStyle() == InputStyle.BEGINNING_OF_SENTENCE_PREDICTION
-                        && mLatinIME.tryShowClipboardSuggestion())) {
-                    mSuggestionStripViewAccessor.setSuggestions(toShow);
-                }
-                if (!toShow.isEmpty() && settingsValues.mSuggestionsEnabled && isInlineEmojiSearchAction()) {
-                    mSuggestionStripViewAccessor.showSuggestionStrip();
-                }
-            })
-        ));
     }
 
     public void performUpdateSuggestionStripSync(SettingsValues settingsValues, InputStyle inputStyle) {

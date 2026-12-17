@@ -98,7 +98,7 @@ class AccessibilityUtils private constructor() {
      */
     fun setAutoCorrection(suggestedWords: SuggestedWords) {
         if (suggestedWords.willAutoCorrect) {
-            mAutoCorrectionWord = suggestedWords.getWord(suggestedWords.autoCorrectionIndex)
+            mAutoCorrectionWord = suggestedWords.getWord(SuggestedWords.INDEX_OF_AUTO_CORRECTION)
             val typedWordInfo = suggestedWords.typedWordInfo
             mTypedWord = typedWordInfo?.word
         } else {

@@ -2,6 +2,7 @@
 package helium314.keyboard.latin
 
 import android.content.Context
+import android.os.Looper
 import android.view.inputmethod.EditorInfo
 import androidx.core.content.edit
 import helium314.keyboard.ShadowBinaryDictionaryUtils
@@ -18,6 +19,8 @@ import helium314.keyboard.latin.common.InputPointers
 import helium314.keyboard.latin.common.StringUtils
 import helium314.keyboard.latin.dictionary.Dictionary
 import helium314.keyboard.latin.dictionary.DictionaryStats
+import helium314.keyboard.latin.english.EnglishModelEnvironment
+import helium314.keyboard.latin.english.EnglishModelSuggestions
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.settings.SettingsValuesForSuggestion
 import helium314.keyboard.latin.suggestions.Suggest
@@ -30,11 +33,13 @@ import org.junit.Before
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
@@ -213,7 +218,7 @@ class EnglishModelMergeTest {
         )
     }
 
-    @Test fun matchingHistoryAndPersonalWordsStayFirstAndNonMatchingGiveWayToModel() {
+    @Test fun matchingHistoryStaysAheadOfModelAndNonMatchingGivesWay() {
         facilitator.typedResults = results(
             suggestion("stroke", 650000, Dictionary.TYPE_MAIN),
             suggestion("strew", 500000, Dictionary.TYPE_USER_HISTORY),
@@ -225,10 +230,10 @@ class EnglishModelMergeTest {
 
         val result = getSuggestedWords("stroe")
         val visible = result.suggestedWordInfoList.drop(1).map { it.word }
-        assertEquals(listOf("Stroe", "STROE", "store", "stork"), visible.take(4), visible.toString())
+        assertEquals("stroke", visible.first(), "HeliBoard's first suggestion stays first: $visible")
         assertTrue(
-            visible.indexOf("stroke") > visible.indexOf("store"),
-            "the main-dictionary word should come after the model: $visible",
+            visible.indexOf("Stroe") < visible.indexOf("store"),
+            "the matching history word should come before the model: $visible",
         )
         assertTrue(
             visible.indexOf("strew") > visible.indexOf("store"),
@@ -239,6 +244,7 @@ class EnglishModelMergeTest {
     @Test fun exactHistoryMatchStaysFirstAheadOfModel() {
         facilitator.typedResults = results(
             suggestion("stroke", 650000, Dictionary.TYPE_MAIN),
+            suggestion("stroe", 650000, Dictionary.TYPE_MAIN),
             suggestion("stroe", 1000, Dictionary.TYPE_USER_HISTORY),
             modelSuggestion("store", 199),
         )
@@ -249,31 +255,102 @@ class EnglishModelMergeTest {
         assertEquals(Dictionary.TYPE_USER_HISTORY, result.getInfo(1).sourceDict.mDictType)
     }
 
-    @Test fun modelWordIsNotTheAutocorrectCandidateAndSpaceStillCommitsHeliBoardsChoice() {
+    @Test fun heliBoardsFirstChoiceStaysAtIndexOneAndStripCentreCommitsIt() {
         enableAutocorrect(0.24f)
         facilitator.typedResults = results(
             suggestion("stroke", 650000, Dictionary.TYPE_MAIN),
             modelSuggestion("store", 199),
+            modelSuggestion("stork", 198),
+            modelSuggestion("strong", 197),
         )
 
         val result = getSuggestedWords("stroe")
-        assertEquals("store", result.suggestedWordInfoList.drop(1).first().word)
         assertTrue(result.willAutoCorrect, result.toString())
+        assertEquals("stroke", result.getWord(SuggestedWords.INDEX_OF_AUTO_CORRECTION))
+        assertFalse(EnglishModelSuggestions.isModelSuggestion(result.getInfo(1)))
         assertEquals(
-            SuggestedWordInfo.KIND_PREDICTION,
-            result.getInfo(1).kind,
-            "the first visible word should be the model prediction",
+            listOf("store", "stork", "strong"),
+            result.suggestedWordInfoList.drop(2).take(3).map { it.word },
         )
 
+        val layoutHelper = Class.forName("helium314.keyboard.latin.suggestions.SuggestionStripLayoutHelper")
+        val positionMethod = layoutHelper.getDeclaredMethod(
+            "getPositionInSuggestionStrip",
+            Int::class.javaPrimitiveType,
+            Boolean::class.javaPrimitiveType,
+            Boolean::class.javaPrimitiveType,
+            Int::class.javaPrimitiveType,
+            Int::class.javaPrimitiveType,
+        ).apply { isAccessible = true }
+        val centerPosition = 1
+        val centerIndex = (0 until result.size).single { index ->
+            positionMethod.invoke(null, index, true, true, centerPosition, 0) as Int == centerPosition
+        }
         latinIME.mInputLogic.setSuggestedWords(result)
         val composerField = latinIME.mInputLogic.javaClass.getDeclaredField("mWordComposer")
             .apply { isAccessible = true }
         val composer = composerField.get(latinIME.mInputLogic) as WordComposer
         assertEquals(
-            "stroke",
             composer.getAutoCorrectionOrNull()?.word,
-            "space would not commit HeliBoard's own autocorrection",
+            result.getWord(centerIndex),
+            "the strip centre should show what space commits",
         )
+        assertEquals("stroke", result.getWord(centerIndex))
+    }
+
+    @Test fun modelWordsReadyQueuesPendingStripUpdate() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_SHOW_SUGGESTIONS, false) }
+        val editorInfo = EditorInfo().apply { inputType = android.text.InputType.TYPE_CLASS_TEXT }
+        Settings.getInstance().loadSettings(
+            latinIME,
+            Locale.ENGLISH,
+            InputAttributes(editorInfo, false, latinIME.packageName),
+        )
+        val environmentField = latinIME.mInputLogic.javaClass.getDeclaredField("mEnglishModelEnvironment")
+            .apply { isAccessible = true }
+        val environment = environmentField.get(latinIME.mInputLogic) as EnglishModelEnvironment
+        environment.onEnglishModelWordsReady()
+        shadowOf(Looper.getMainLooper()).idle()
+        try {
+            assertTrue(
+                latinIME.mHandler.hasPendingUpdateSuggestions(),
+                "model-ready refresh must be a queued strip update so space waits for it",
+            )
+        } finally {
+            latinIME.mHandler.cancelUpdateSuggestionStrip()
+        }
+    }
+
+    @Test fun shiftedTypedWordIsNotDuplicatedByModelWord() {
+        facilitator.typedResults = results(
+            suggestion("The", 650000, Dictionary.TYPE_MAIN),
+            modelSuggestion("the", 199),
+        )
+
+        val result = getSuggestedWords("The")
+        val theEntries = result.suggestedWordInfoList.filter { it.word.equals("The", ignoreCase = true) }
+        assertEquals(1, theEntries.size, result.suggestedWordInfoList.map { it.word }.toString())
+    }
+
+    @Test fun modelWordCaseVariantOfExistingSuggestionIsDropped() {
+        facilitator.typedResults = results(
+            suggestion("store", 650000, Dictionary.TYPE_MAIN),
+            modelSuggestion("Store", 199),
+        )
+
+        val result = getSuggestedWords("stroe")
+        val stores = result.suggestedWordInfoList.filter { it.word.equals("store", ignoreCase = true) }
+        assertEquals(1, stores.size, result.suggestedWordInfoList.map { it.word }.toString())
+    }
+
+    @Test fun nextWordMergeRemovesCaseInsensitiveDuplicates() {
+        facilitator.nextResults = results(
+            modelSuggestion("Next", 199),
+            suggestion("next", 250, Dictionary.TYPE_USER_HISTORY),
+        )
+
+        val result = getSuggestedWords("")
+        assertEquals(listOf("Next"), result.suggestedWordInfoList.map { it.word })
     }
 
     @Test fun duplicateModelWordKeepsHeliBoardsAutocorrectionCandidate() {

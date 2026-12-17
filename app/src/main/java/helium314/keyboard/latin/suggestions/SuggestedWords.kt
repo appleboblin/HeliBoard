@@ -27,13 +27,7 @@ open class SuggestedWords @JvmOverloads constructor(
      * The entry the strip shows as selected, or [NOT_A_SELECTED_INDEX]. Zhuyin sets it
      * to the engine's highlighted candidate; every other list leaves it unset.
      */
-    val selectedIndex: Int = NOT_A_SELECTED_INDEX,
-    /**
-     * Index of the word that space commits when [willAutoCorrect] is true.
-     * Normally [INDEX_OF_AUTO_CORRECTION], but the English model's words can
-     * sit ahead of the HeliBoard autocorrection candidate in the strip.
-     */
-    val autoCorrectionIndex: Int = INDEX_OF_AUTO_CORRECTION
+    val selectedIndex: Int = NOT_A_SELECTED_INDEX
 ) : Collection<SuggestedWordInfo> {
     override fun isEmpty() = suggestedWordInfoList.isEmpty()
 

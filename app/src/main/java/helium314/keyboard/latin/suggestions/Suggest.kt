@@ -122,11 +122,18 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
         capitalizeAndAddTrailingSingleQuotes(suggestionsContainer, capsMode, trailingSingleQuotesCount, mDictionaryFacilitator.mainLocale)
         capitalizeAndAddTrailingSingleQuotes(modelSuggestions, capsMode, trailingSingleQuotesCount, mDictionaryFacilitator.mainLocale)
         val capitalizedTypedWord = capitalize(typedWordString, capsMode, mDictionaryFacilitator.mainLocale)
+        if (typedWordString.isNotEmpty()) {
+            modelSuggestions.removeAll { it.word.equals(capitalizedTypedWord, ignoreCase = true) }
+        }
 
         // store the original SuggestedWordInfo for typed word, as it will be removed
         // we may want to re-add it in case auto-correction happens, so that the original word can at least be selected
         // we check against the capitalizedTypedWord because getTransformedSuggestedWordInfoList adjusts for capsMode
-        val typedWordFirstOccurrenceWordInfo = suggestionsContainer.firstOrNull { it.word == capitalizedTypedWord }
+        val typedWordFirstOccurrenceWordInfo =
+            suggestionsContainer.firstOrNull {
+                it.word == capitalizedTypedWord &&
+                    EnglishModelSuggestions.isMatchingUserChoice(it, capitalizedTypedWord)
+            } ?: suggestionsContainer.firstOrNull { it.word == capitalizedTypedWord }
         val firstOccurrenceOfTypedWordInSuggestions = SuggestedWordInfo.removeDupsAndTypedWord(capitalizedTypedWord, suggestionsContainer)
         makeFirstTwoSuggestionsNonEmoji(suggestionsContainer)
 
@@ -190,8 +197,6 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
         }
         val isTypedWordValid = firstOccurrenceOfTypedWordInSuggestions > -1 || (!resultsArePredictions && !allowsToBeAutoCorrected)
         val willAutoCorrect = hasAutoCorrection || correctToCapitalizedWord
-        val autoCorrectionInfo = if (willAutoCorrect && suggestionsList.size > SuggestedWords.INDEX_OF_AUTO_CORRECTION)
-            suggestionsList[SuggestedWords.INDEX_OF_AUTO_CORRECTION] else null
         if (modelSuggestions.isNotEmpty() && typedWordString.isNotEmpty() &&
             typedWordFirstOccurrenceWordInfo != null &&
             suggestionsList.none { it === typedWordFirstOccurrenceWordInfo } &&
@@ -203,22 +208,20 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
         val finalSuggestionsList = if (modelSuggestions.isEmpty()) {
             suggestionsList
         } else if (typedWordString.isNotEmpty()) {
-            val visible = ArrayList(suggestionsList.subList(1, suggestionsList.size))
-            visible.addAll(modelSuggestions)
-            val merged = EnglishModelSuggestions.merge(visible, capitalizedTypedWord, autoCorrectionInfo)
-            ArrayList<SuggestedWordInfo>(merged.size + 1).apply {
-                add(suggestionsList[0])
+            // Keep the typed word and HeliBoard's own first suggestion (the
+            // autocorrection when there is one) at the front. With nothing
+            // typed there is no autocorrection, so next words can come first.
+            val headSize = min(2, suggestionsList.size)
+            val head = suggestionsList.subList(0, headSize)
+            val fixedWords = if (headSize > 1) listOf(head[1].word) else emptyList()
+            val rest = ArrayList(suggestionsList.subList(headSize, suggestionsList.size))
+            val merged = EnglishModelSuggestions.merge(rest, modelSuggestions, capitalizedTypedWord, fixedWords)
+            ArrayList<SuggestedWordInfo>(headSize + merged.size).apply {
+                addAll(head)
                 addAll(merged)
             }
         } else {
-            val all = ArrayList(suggestionsList)
-            all.addAll(modelSuggestions)
-            ArrayList(EnglishModelSuggestions.merge(all, ""))
-        }
-        var autoCorrectionIndex = SuggestedWords.INDEX_OF_AUTO_CORRECTION
-        if (willAutoCorrect && autoCorrectionInfo != null) {
-            val found = finalSuggestionsList.indexOfFirst { it === autoCorrectionInfo }
-            if (found >= 0) autoCorrectionIndex = found
+            ArrayList(EnglishModelSuggestions.merge(suggestionsList, modelSuggestions, ""))
         }
         return SuggestedWords(
             finalSuggestionsList,
@@ -229,8 +232,6 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
             false,
             inputStyle,
             sequenceNumber,
-            selectedIndex = SuggestedWords.NOT_A_SELECTED_INDEX,
-            autoCorrectionIndex = autoCorrectionIndex,
         )
     }
 

@@ -3,15 +3,18 @@ package helium314.keyboard.latin.english
 
 import helium314.keyboard.latin.dictionary.Dictionary
 import helium314.keyboard.latin.suggestions.SuggestedWordInfo
+import java.util.Locale
 
 /**
  * Orders suggestions when the English model has produced words.
  *
- * With a word being typed, a user-history or personal-dictionary word that
- * matches the typed word stays ahead of the model; the model's words follow
- * in model-score order, then the remaining suggestions in their existing
- * order. With nothing typed, the model's next words come first, followed by
- * the remaining suggestions except words the model already suggested.
+ * The caller keeps the typed word and HeliBoard's own first choice (the
+ * autocorrection when there is one) before the merged part. After them,
+ * matching user-history or personal-dictionary words stay ahead of the model,
+ * the model's words follow in model-score order, then the remaining
+ * suggestions in their existing order. With nothing typed, the model's next
+ * words come first, followed by the remaining suggestions. Duplicates are
+ * compared case-insensitively against the words already in the list.
  */
 object EnglishModelSuggestions {
     @JvmStatic
@@ -22,35 +25,30 @@ object EnglishModelSuggestions {
     @JvmOverloads
     fun merge(
         suggestions: List<SuggestedWordInfo>,
+        modelSuggestions: List<SuggestedWordInfo>,
         typedWord: String,
-        preferred: SuggestedWordInfo? = null,
+        fixedWords: Collection<String> = emptyList(),
     ): List<SuggestedWordInfo> {
-        if (suggestions.none(::isModelSuggestion)) return suggestions
-        val model = ArrayList<SuggestedWordInfo>()
+        if (modelSuggestions.isEmpty()) return suggestions
+        val model = ArrayList(modelSuggestions)
+        model.sortByDescending { it.score }
         val matchingChoices = ArrayList<SuggestedWordInfo>()
         val remaining = ArrayList<SuggestedWordInfo>()
         for (info in suggestions) {
             when {
-                isModelSuggestion(info) -> model.add(info)
                 typedWord.isNotEmpty() && isMatchingUserChoice(info, typedWord) ->
                     matchingChoices.add(info)
                 else -> remaining.add(info)
             }
         }
-        model.sortByDescending { it.score }
         val ordered = if (typedWord.isEmpty()) model + remaining else matchingChoices + model + remaining
-        val seen = HashMap<String, Int>()
+        val seen = HashSet<String>()
+        fixedWords.forEach { seen.add(it.lowercase(Locale.ROOT)) }
         val merged = ArrayList<SuggestedWordInfo>(ordered.size)
         for (info in ordered) {
-            val key = info.word
-            val existing = seen[key]
-            if (existing == null) {
-                seen[key] = merged.size
+            val key = info.word.lowercase(Locale.ROOT)
+            if (seen.add(key)) {
                 merged.add(info)
-            } else if (info === preferred) {
-                // Keep HeliBoard's own autocorrection candidate object if the
-                // model or another dictionary suggested the same word.
-                merged[existing] = info
             }
         }
         return merged
