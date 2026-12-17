@@ -727,7 +727,7 @@ class ModelDictionaryTest {
         canceller.join(5000)
         assertFalse(canceller.isAlive)
         assertFalse(first.cancelSawClosed, "cancelSearch ran after the engine closed")
-        assertTrue(first.closed)
+        assertTrue(awaitCondition { first.closed }, "the engine was never closed")
 
         runEnvironment.contextText = "The weather is really "
         val nextWords = assertNotNull(awaitSuggestions(running))
