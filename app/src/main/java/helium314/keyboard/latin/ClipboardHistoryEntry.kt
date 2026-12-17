@@ -5,7 +5,9 @@ package helium314.keyboard.latin
 import android.annotation.SuppressLint
 import android.content.ClipDescription
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.os.Build
 import android.widget.ImageView
 import android.widget.TextView
@@ -51,9 +53,11 @@ class ClipboardHistoryEntry(
             val opt = BitmapFactory.Options()
             opt.inJustDecodeBounds = true
             BitmapFactory.decodeFile(path, opt)
-            // reduce size of images larger than the screen, only needs to fit half screen width
-            val scale = opt.outWidth / (imageView.resources.displayMetrics.widthPixels * 2)
-            opt.inSampleSize = scale
+            val res = imageView.resources
+            val columns = res.getInteger(R.integer.config_clipboard_keyboard_col_count).coerceAtLeast(1)
+            val maxWidth = res.displayMetrics.widthPixels / columns
+            val maxHeight = res.getDimensionPixelSize(R.dimen.config_clipboard_image_max_height)
+            opt.inSampleSize = calculateSampleSize(opt.outWidth, opt.outHeight, maxWidth, maxHeight)
             opt.inJustDecodeBounds = false
             val bitmap = BitmapFactory.decodeFile(path, opt)
             if (bitmap != null) {
@@ -76,5 +80,42 @@ class ClipboardHistoryEntry(
         imageView.setImageResource(R.drawable.ic_dictionary)
         Settings.getValues().mColors.setColor(imageView, ColorType.EMOJI_CATEGORY)
         textView.text = textView.context.getString(R.string.item_type, mimeTypes.first()) + description
+    }
+
+    companion object {
+        /**
+         * Decode the image behind [uri] with the same sampling as the clipboard cards, bounded to
+         * [maxWidth] x [maxHeight], so a full-size image is never allocated for a small view.
+         */
+        internal fun decodeSampledBitmap(
+            context: Context,
+            uri: Uri,
+            maxWidth: Int,
+            maxHeight: Int
+        ): Bitmap? {
+            val resolver = context.contentResolver
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            val options = BitmapFactory.Options().apply {
+                inSampleSize = calculateSampleSize(bounds.outWidth, bounds.outHeight, maxWidth, maxHeight)
+            }
+            return resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+        }
+
+        /**
+         * Smallest power-of-two sample that keeps a decoded image at least at the size it will
+         * be shown at inside [maxWidth] x [maxHeight], but below twice that size.
+         */
+        internal fun calculateSampleSize(width: Int, height: Int, maxWidth: Int, maxHeight: Int): Int {
+            if (width <= 0 || height <= 0 || maxWidth <= 0 || maxHeight <= 0) return 1
+            val scale = minOf(maxWidth.toDouble() / width, maxHeight.toDouble() / height, 1.0)
+            val shownWidth = maxOf(1, (width * scale).toInt())
+            val shownHeight = maxOf(1, (height * scale).toInt())
+            var sample = 1
+            while (width / (sample * 2) >= shownWidth || height / (sample * 2) >= shownHeight) {
+                sample *= 2
+            }
+            return sample
+        }
     }
 }

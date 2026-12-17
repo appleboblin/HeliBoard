@@ -208,6 +208,19 @@ android {
         }
     }
 
+    sourceSets {
+        // The debug-only clipboard test screen is also compiled into the runTests build type,
+        // so its unit tests run with the normal test task.
+        getByName("debug") {
+            java.srcDir("src/clipboardTest/java")
+            kotlin.srcDir("src/clipboardTest/java")
+        }
+        getByName("runTests") {
+            java.srcDir("src/clipboardTest/java")
+            kotlin.srcDir("src/clipboardTest/java")
+        }
+    }
+
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
