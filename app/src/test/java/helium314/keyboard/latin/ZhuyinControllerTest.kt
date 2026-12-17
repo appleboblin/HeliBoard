@@ -117,7 +117,7 @@ class ZhuyinControllerTest {
     }
 
     @After fun reset() {
-        // A new onStartInput ends the session incognito in the code under test.
+        Settings.getInstance().clearSensitiveClipPasted()
         latinIME.mHandler.onStartInput(
             EditorInfo().apply { inputType = InputType.TYPE_CLASS_TEXT }, false
         )

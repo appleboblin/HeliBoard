@@ -82,10 +82,7 @@ class ClipboardSensitiveClipTest {
 
     @After
     fun tearDown() {
-        // A new onStartInput ends the session incognito in the code under test.
-        service?.mHandler?.onStartInput(
-            EditorInfo().apply { inputType = InputType.TYPE_CLASS_TEXT }, false
-        )
+        Settings.getInstance().clearSensitiveClipPasted()
         service = null
         reset()
         ShadowFacilitator2.lastAddedWord = ""
@@ -157,17 +154,35 @@ class ClipboardSensitiveClipTest {
 
     private fun idle() = shadowOf(Looper.getMainLooper()).idle()
 
+    private fun editorInfo(
+        inputType: Int = InputType.TYPE_CLASS_TEXT,
+        fieldPackage: String? = null,
+        fieldId: Int = 0
+    ) = EditorInfo().apply {
+        this.inputType = inputType
+        this.packageName = fieldPackage
+        this.fieldId = fieldId
+    }
+
     private fun startField(
         latinIME: LatinIME,
         inputType: Int = InputType.TYPE_CLASS_TEXT,
-        typingLogEnabled: Boolean = false
+        typingLogEnabled: Boolean = false,
+        fieldPackage: String? = null,
+        fieldId: Int = 0
     ) {
         context.prefs().edit { putBoolean(Settings.PREF_TYPING_LOG_ENABLED, typingLogEnabled) }
         ShadowInputMethodService.reset()
         ShadowInputMethodService.currentInputType = inputType
-        val editorInfo = EditorInfo().apply { this.inputType = inputType }
+        val editorInfo = editorInfo(inputType, fieldPackage, fieldId)
         latinIME.mHandler.onStartInput(editorInfo, false)
         latinIME.mHandler.onStartInputView(editorInfo, false)
+        idle()
+    }
+
+    private fun restartField(latinIME: LatinIME, editorInfo: EditorInfo) {
+        latinIME.mHandler.onStartInput(editorInfo, true)
+        latinIME.mHandler.onStartInputView(editorInfo, true)
         idle()
     }
 
@@ -336,11 +351,103 @@ class ClipboardSensitiveClipTest {
         assertTrue(typingLog.isEmpty,
             "typing after a sensitive chip paste must not be recorded in the typing log")
 
-        // The next onStartInput ends the incognito field session.
-        startField(latinIME, InputType.TYPE_CLASS_TEXT, typingLogEnabled = true)
+        // Starting input in a different field ends the incognito field session.
+        startField(latinIME, InputType.TYPE_CLASS_TEXT, typingLogEnabled = true,
+            fieldPackage = "com.example.other", fieldId = 1)
         input(latinIME, "ok ")
         assertFalse(typingLog.isEmpty,
             "a new field session must be recorded in the typing log again")
+    }
+
+    @Test
+    fun sensitiveChipPasteStaysIncognitoWhenSameFieldRestarts() {
+        val secret = "sensitive-restart-clip-105"
+        val typingLog = RecordingTypingLog()
+        TypingLogs.instanceForTesting = typingLog
+        val latinIME = startServiceWithInputView()
+        startField(latinIME, InputType.TYPE_CLASS_TEXT, typingLogEnabled = true,
+            fieldPackage = "com.example.app", fieldId = 7)
+        copyClip(latinIME, textClip(secret, sensitive = true))
+
+        clickTextChip(latinIME)
+        assertEquals(secret, ShadowInputMethodService.text)
+        // The app restarts input in the same field, for example after reformatting text.
+        restartField(latinIME, editorInfo(InputType.TYPE_CLASS_TEXT, "com.example.app", 7))
+        input(latinIME, "hi ")
+        assertTrue(typingLog.isEmpty,
+            "restarting input in the same field must keep a sensitive paste session incognito")
+    }
+
+    @Test
+    fun sensitiveChipPasteStaysIncognitoWhenReturningToTheSameField() {
+        val secret = "sensitive-return-clip-105"
+        val typingLog = RecordingTypingLog()
+        TypingLogs.instanceForTesting = typingLog
+        val latinIME = startServiceWithInputView()
+        startField(latinIME, InputType.TYPE_CLASS_TEXT, typingLogEnabled = true,
+            fieldPackage = "com.example.app", fieldId = 7)
+        copyClip(latinIME, textClip(secret, sensitive = true))
+
+        clickTextChip(latinIME)
+        assertEquals(secret, ShadowInputMethodService.text)
+        // The keyboard was hidden and the owner came back to the same field.
+        val sameField = editorInfo(InputType.TYPE_CLASS_TEXT, "com.example.app", 7)
+        latinIME.mHandler.onStartInput(sameField, false)
+        latinIME.mHandler.onStartInputView(sameField, false)
+        idle()
+        input(latinIME, "hi ")
+        assertTrue(typingLog.isEmpty,
+            "returning to the same field must keep a sensitive paste session incognito")
+    }
+
+    @Test
+    fun sensitiveChipPasteEndsIncognitoWhenInputStartsInADifferentField() {
+        val typingLog = RecordingTypingLog()
+        TypingLogs.instanceForTesting = typingLog
+        val latinIME = startServiceWithInputView()
+        startField(latinIME, InputType.TYPE_CLASS_TEXT, typingLogEnabled = true,
+            fieldPackage = "com.example.app", fieldId = 7)
+        copyClip(latinIME, textClip("sensitive-field-change-clip-105", sensitive = true))
+
+        clickTextChip(latinIME)
+        restartField(latinIME, editorInfo(InputType.TYPE_CLASS_TEXT, "com.example.app", 7))
+        input(latinIME, "hi ")
+        assertTrue(typingLog.isEmpty,
+            "a same-field restart must keep a sensitive paste session incognito")
+
+        startField(latinIME, InputType.TYPE_CLASS_TEXT, typingLogEnabled = true,
+            fieldPackage = "com.example.other", fieldId = 7)
+        input(latinIME, "ok ")
+        assertFalse(typingLog.isEmpty,
+            "starting a different field must record in the typing log again")
+    }
+
+    @Test
+    fun sensitiveChipPasteEndsIncognitoWhenFieldIdOrInputTypeChanges() {
+        val variations = listOf(
+            editorInfo(InputType.TYPE_CLASS_TEXT, "com.example.app", 8),
+            editorInfo(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE, "com.example.app", 7)
+        )
+        val latinIME = startServiceWithInputView()
+        variations.forEach { differentField ->
+            val typingLog = RecordingTypingLog()
+            TypingLogs.instanceForTesting = typingLog
+            startField(latinIME, InputType.TYPE_CLASS_TEXT, typingLogEnabled = true,
+                fieldPackage = "com.example.app", fieldId = 7)
+            copyClip(latinIME, textClip("sensitive-identity-clip-105", sensitive = true))
+            clickTextChip(latinIME)
+            restartField(latinIME, editorInfo(InputType.TYPE_CLASS_TEXT, "com.example.app", 7))
+            input(latinIME, "hi ")
+            assertTrue(typingLog.isEmpty,
+                "a same-field restart must keep a sensitive paste session incognito")
+            typingLog.clear()
+
+            startField(latinIME, differentField.inputType, typingLogEnabled = true,
+                fieldPackage = differentField.packageName, fieldId = differentField.fieldId)
+            input(latinIME, "ok ")
+            assertFalse(typingLog.isEmpty,
+                "a different fieldId or inputType must end the sensitive paste session")
+        }
     }
 
     @Test
@@ -354,7 +461,8 @@ class ClipboardSensitiveClipTest {
         assertEquals("", ShadowFacilitator2.lastAddedWord,
             "a sensitive chip paste must stop learning for the rest of the field session")
 
-        startField(latinIME, InputType.TYPE_CLASS_TEXT)
+        startField(latinIME, InputType.TYPE_CLASS_TEXT,
+            fieldPackage = "com.example.other", fieldId = 1)
         input(latinIME, "again ")
         assertTrue(ShadowFacilitator2.lastAddedWord.equals("again", ignoreCase = true),
             "a new field session must learn again")

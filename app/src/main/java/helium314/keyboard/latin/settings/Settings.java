@@ -48,6 +48,7 @@ import helium314.keyboard.latin.utils.ToolbarMode;
 import java.io.File;
 import java.util.Arrays;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.concurrent.locks.ReentrantLock;
 
 public final class Settings implements SharedPreferences.OnSharedPreferenceChangeListener {
@@ -219,6 +220,9 @@ public final class Settings implements SharedPreferences.OnSharedPreferenceChang
     private SettingsValues mSettingsValues;
     private final ReentrantLock mSettingsValuesLock = new ReentrantLock();
     private volatile boolean mSensitiveClipPasted = false;
+    private String mSensitiveClipPastedPackage;
+    private int mSensitiveClipPastedFieldId;
+    private int mSensitiveClipPastedInputType;
 
     // static cache for background images to avoid potentially slow reload on every settings reload
     private final static Drawable[] sCachedBackgroundImages = new Drawable[4];
@@ -324,7 +328,10 @@ public final class Settings implements SharedPreferences.OnSharedPreferenceChang
     }
 
     /** Marks a pasted sensitive clip so the rest of this field session acts incognito. */
-    public void setSensitiveClipPasted() {
+    public void setSensitiveClipPasted(final String packageName, final int fieldId, final int inputType) {
+        mSensitiveClipPastedPackage = packageName;
+        mSensitiveClipPastedFieldId = fieldId;
+        mSensitiveClipPastedInputType = inputType;
         mSensitiveClipPasted = true;
         mSettingsValuesLock.lock();
         try {
@@ -334,7 +341,21 @@ public final class Settings implements SharedPreferences.OnSharedPreferenceChang
         }
     }
 
-    /** Ends the incognito session started by a sensitive clip paste, at the next onStartInput. */
+    /**
+     * Ends the incognito session started by a sensitive clip paste when input starts in a
+     * different field. Restarting input and returning to the same field keep the session
+     * incognito until a different field starts.
+     */
+    public void clearSensitiveClipPastedOnStartInput(@Nullable final EditorInfo editorInfo,
+                                                     final boolean restarting) {
+        if (!mSensitiveClipPasted || restarting || editorInfo == null) return;
+        final boolean sameField = editorInfo.inputType == mSensitiveClipPastedInputType
+                && editorInfo.fieldId == mSensitiveClipPastedFieldId
+                && Objects.equals(editorInfo.packageName, mSensitiveClipPastedPackage);
+        if (!sameField) clearSensitiveClipPasted();
+    }
+
+    /** Ends the incognito session started by a sensitive clip paste. */
     public void clearSensitiveClipPasted() {
         if (!mSensitiveClipPasted) return;
         mSensitiveClipPasted = false;

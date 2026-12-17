@@ -141,6 +141,10 @@ public class LatinIME extends InputMethodService implements
     private GestureConsumer mGestureConsumer = GestureConsumer.NULL_GESTURE_CONSUMER;
 
     private final ClipboardHistoryManager mClipboardHistoryManager = new ClipboardHistoryManager(this);
+    // The field that started input, so a sensitive paste can keep that field's session incognito.
+    private String mStartedFieldPackage;
+    private int mStartedFieldId;
+    private int mStartedFieldInputType;
 
     public static final class UIHandler extends LeakGuardHandlerWrapper<LatinIME> {
         private static final int MSG_UPDATE_SHIFT_STATE = 0;
@@ -804,7 +808,12 @@ public class LatinIME extends InputMethodService implements
 
     private void onStartInputInternal(EditorInfo editorInfo, boolean restarting) {
         super.onStartInput(editorInfo, restarting);
-        mSettings.clearSensitiveClipPasted();
+        mSettings.clearSensitiveClipPastedOnStartInput(editorInfo, restarting);
+        if (editorInfo != null) {
+            mStartedFieldPackage = editorInfo.packageName;
+            mStartedFieldId = editorInfo.fieldId;
+            mStartedFieldInputType = editorInfo.inputType;
+        }
 
         RichInputMethodSubtype subtypeForApp = editorInfo == null
             ? null
@@ -1697,7 +1706,7 @@ public class LatinIME extends InputMethodService implements
      * session as incognito, like the toolbar's incognito toggle does.
      */
     public void onSensitiveClipPasted() {
-        mSettings.setSensitiveClipPasted();
+        mSettings.setSensitiveClipPasted(mStartedFieldPackage, mStartedFieldId, mStartedFieldInputType);
         BackgroundGatheringCache.INSTANCE.clear();
         final EditorInfo editorInfo = getCurrentInputEditorInfo();
         if (editorInfo != null) {
