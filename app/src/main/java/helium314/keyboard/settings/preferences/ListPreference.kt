@@ -44,10 +44,10 @@ fun <T: Any> ListPreference(
             title = { Text(setting.title) },
             getItemName = { it.first },
             description = description,
-            onDefault = {
-                onDefault?.let {
+            onDefault = onDefault?.let { reset ->
+                {
+                    reset()
                     onChanged(default)
-                    it()
                 }
             }
         )

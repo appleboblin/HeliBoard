@@ -4,6 +4,7 @@ package helium314.keyboard.settings.screens
 import android.content.Context
 import android.media.AudioManager
 import androidx.compose.material3.Surface
+import androidx.core.content.edit
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.platform.LocalContext
@@ -12,6 +13,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import helium314.keyboard.keyboard.KeyboardLayoutSet
 import helium314.keyboard.keyboard.KeyboardSwitcher
 import helium314.keyboard.latin.AudioAndHapticFeedbackManager
+import helium314.keyboard.latin.ClipboardHistoryLimits
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.database.ClipboardDao
 import helium314.keyboard.latin.settings.Defaults
@@ -79,6 +81,7 @@ fun PreferencesScreen(
         R.string.settings_category_clipboard_history,
         Settings.PREF_ENABLE_CLIPBOARD_HISTORY,
         if (clipboardHistoryEnabled) Settings.PREF_CLIPBOARD_HISTORY_RETENTION_TIME else null,
+        if (clipboardHistoryEnabled) Settings.PREF_CLIPBOARD_HISTORY_COUNT_LIMIT else null,
         if (clipboardHistoryEnabled) Settings.PREF_CLIPBOARD_HISTORY_PINNED_FIRST else null,
         if (clipboardHistoryEnabled) Settings.PREF_CLIPBOARD_USE_FILES else null,
         if (clipboardHistoryEnabled && prefs.getBoolean(Settings.PREF_CLIPBOARD_USE_FILES, Defaults.PREF_CLIPBOARD_USE_FILES))
@@ -176,16 +179,40 @@ fun createPreferencesSettings(context: Context) = listOf(
     },
     Setting(context, Settings.PREF_CLIPBOARD_HISTORY_RETENTION_TIME, R.string.clipboard_history_retention_time) { setting ->
         val ctx = LocalContext.current
-        SliderPreference(
-            name = setting.title,
-            key = setting.key,
-            default = Defaults.PREF_CLIPBOARD_HISTORY_RETENTION_TIME,
-            description = {
-                if (it > 120) stringResource(R.string.settings_no_limit)
-                else stringResource(R.string.abbreviation_unit_minutes, it.toString())
-            },
-            range = 1f..121f,
-        ) { ClipboardDao.getInstance(ctx)?.clearOldClips(true) }
+        val items = listOf(
+            stringResource(R.string.clipboard_history_retention_10_minutes) to ClipboardHistoryLimits.TEN_MINUTES,
+            stringResource(R.string.clipboard_history_retention_1_hour) to ClipboardHistoryLimits.ONE_HOUR,
+            stringResource(R.string.clipboard_history_retention_1_day) to ClipboardHistoryLimits.ONE_DAY,
+            stringResource(R.string.clipboard_history_retention_1_week) to ClipboardHistoryLimits.ONE_WEEK,
+            stringResource(R.string.clipboard_history_retention_30_days) to ClipboardHistoryLimits.THIRTY_DAYS,
+            stringResource(R.string.clipboard_history_retention_forever) to ClipboardHistoryLimits.RETENTION_FOREVER,
+        )
+        ListPreference(
+            setting,
+            items,
+            Defaults.PREF_CLIPBOARD_HISTORY_RETENTION_TIME,
+            onDefault = { ctx.prefs().edit { remove(setting.key) } }
+        ) {
+            ClipboardDao.getInstance(ctx)?.clearOldClips(true)
+        }
+    },
+    Setting(context, Settings.PREF_CLIPBOARD_HISTORY_COUNT_LIMIT, R.string.clipboard_history_count_limit) { setting ->
+        val ctx = LocalContext.current
+        val items = listOf(
+            stringResource(R.string.clipboard_history_count_10) to ClipboardHistoryLimits.COUNT_10,
+            stringResource(R.string.clipboard_history_count_25) to ClipboardHistoryLimits.COUNT_25,
+            stringResource(R.string.clipboard_history_count_50) to ClipboardHistoryLimits.COUNT_50,
+            stringResource(R.string.clipboard_history_count_100) to ClipboardHistoryLimits.COUNT_100,
+            stringResource(R.string.settings_no_limit) to ClipboardHistoryLimits.COUNT_NO_LIMIT,
+        )
+        ListPreference(
+            setting,
+            items,
+            Defaults.PREF_CLIPBOARD_HISTORY_COUNT_LIMIT,
+            onDefault = { ctx.prefs().edit { remove(setting.key) } }
+        ) {
+            ClipboardDao.getInstance(ctx)?.clearExcessClips()
+        }
     },
     Setting(context, Settings.PREF_CLIPBOARD_HISTORY_PINNED_FIRST, R.string.clipboard_history_pinned_first) {
         SwitchPreference(it, Defaults.PREF_CLIPBOARD_HISTORY_PINNED_FIRST)

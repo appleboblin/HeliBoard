@@ -37,6 +37,11 @@ class Database private constructor(context: Context, name: String = NAME) : SQLi
             return instance!!
         }
 
+        internal fun resetForTesting() {
+            instance?.close()
+            instance = null
+        }
+
         // needs to be in sync with db version
         fun copyFromDb(file: File, context: Context) {
             if (!file.exists())
@@ -60,7 +65,8 @@ class Database private constructor(context: Context, name: String = NAME) : SQLi
                                         it.getStringOrNull(2),
                                         it.getStringOrNull(3),
                                         it.getStringOrNull(4)?.split("§"),
-                                        null
+                                        null,
+                                        enforceCountLimit = false
                                     )
                                 }
                             }
