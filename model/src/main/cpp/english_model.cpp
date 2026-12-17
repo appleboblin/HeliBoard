@@ -710,6 +710,11 @@ int EnglishModel::typed_start_token() const { return impl_->typed_start_id; }
 int EnglishModel::typed_end_token() const { return impl_->typed_end_id; }
 long long EnglishModel::fed_positions() const { return impl_->fed_positions; }
 
+std::vector<int> EnglishModel::letter_token_ids() const {
+    return std::vector<int>(
+        impl_->letters.token_ids.begin(), impl_->letters.token_ids.end());
+}
+
 std::vector<int> EnglishModel::tokenize(const std::string& text) const {
     const Impl& impl = *impl_;
     int capacity = std::max(1, static_cast<int>(text.size()) + 16);

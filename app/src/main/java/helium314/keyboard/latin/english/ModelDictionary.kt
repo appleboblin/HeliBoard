@@ -22,11 +22,18 @@ import java.util.concurrent.atomic.AtomicLong
  *
  * With nothing typed it asks the model for the words after the text before
  * the cursor (trailing space dropped, at most [MAX_CONTEXT_TOKENS] tokens) and
- * returns them as predictions once a background search finishes. With letters
- * typed it returns nothing for now. Until the merging ticket, model words get
- * scores just below the 200+ scores of user-history next-word predictions, so
- * user-history words stay ahead of them (while the main dictionary's next
- * words, below 190, stay behind).
+ * returns them as predictions once a background search finishes. While letters
+ * are typed it asks the model for typo fixes and completions from the taps
+ * mapped into the model's qwerty layout, with the text before the word as
+ * context. For a typed word with no capitals, a model word whose only capital
+ * is its first letter is lowercased, then the typed word and duplicates are
+ * dropped. A typed-word result is kept only when HeliBoard's main dictionary
+ * or user history already knows it (or knows its lowercase form for a
+ * sentence-case word); next-word predictions keep the model's casing and are
+ * not filtered. Until the merging ticket, model words get scores just below the 200+
+ * scores of user-history next-word predictions, so user-history words stay
+ * ahead of them (while the main dictionary's next words, below 190, stay
+ * behind).
  *
  * Every other case falls back to no suggestions: setting off, model files
  * missing or failing their checksum or load, non-English locale, Zhuyin active,
@@ -57,11 +64,17 @@ class ModelDictionary internal constructor(
     private val stateLock = Any()
     private var closed = false
     private var activeTask: SearchTask? = null
-    private var activeKey: String? = null
-    private var completedKey: String? = null
+    private var activeRequest: SearchRequest? = null
+    private var completedRequest: SearchRequest? = null
     private var completedWords: List<WordScore> = emptyList()
 
-    private class SearchTask(val id: Long, val key: String) {
+    private data class SearchRequest(
+        val context: String,
+        val taps: List<ModelTapPoint>,
+        val typedWord: String,
+    )
+
+    private class SearchTask(val id: Long, val request: SearchRequest) {
         val cancelled = AtomicBoolean(false)
     }
 
@@ -89,7 +102,7 @@ class ModelDictionary internal constructor(
         weightForLocale: Float,
         inOutWeightOfLangModelVsSpatialModel: FloatArray?,
     ): ArrayList<SuggestedWordInfo>? {
-        if (composedData == null || composedData.mTypedWord.isNotEmpty() || composedData.mIsBatchMode) {
+        if (composedData == null || composedData.mIsBatchMode) {
             invalidateAll()
             return null
         }
@@ -121,12 +134,34 @@ class ModelDictionary internal constructor(
             invalidateAll()
             return null
         }
+        // Suggest asks for next words with an empty typed word while also
+        // comparing a typed word's suggestions. Leave the typed-word search
+        // alone instead of cancelling it or starting a competing next-word search.
+        if (composedData.mTypedWord.isEmpty() && environment.isComposingWord()) {
+            return null
+        }
         val context = environment.textBeforeCursor(MAX_CONTEXT_CHARS)
         if (context == null) {
             invalidateAll()
             return null
         }
-        val key = context.toString()
+        val typedWord = composedData.mTypedWord
+        val contextText = context.toString()
+        val request = if (typedWord.isEmpty()) {
+            SearchRequest(contextText, emptyList(), "")
+        } else {
+            val beforeWord = if (contextText.endsWith(typedWord)) {
+                contextText.substring(0, contextText.length - typedWord.length)
+            } else {
+                contextText
+            }
+            val taps = environment.mapTaps(composedData.mInputPointers).take(MAX_TAPS)
+            if (taps.isEmpty()) {
+                invalidateAll()
+                return null
+            }
+            SearchRequest(beforeWord, taps, typedWord)
+        }
         holder.start(openModel)
 
         var taskToCancel: SearchTask? = null
@@ -134,21 +169,21 @@ class ModelDictionary internal constructor(
         val words: List<WordScore>? = synchronized(stateLock) {
             if (closed) {
                 null
-            } else if (completedKey == key) {
+            } else if (completedRequest == request) {
                 completedWords
             } else {
-                completedKey = null
+                completedRequest = null
                 completedWords = emptyList()
                 val current = activeTask
-                if (current != null && activeKey == key) {
+                if (current != null && activeRequest == request) {
                     null
                 } else {
                     if (current != null) {
                         taskToCancel = current
                     }
-                    val task = SearchTask(searchIds.incrementAndGet(), key)
+                    val task = SearchTask(searchIds.incrementAndGet(), request)
                     activeTask = task
-                    activeKey = key
+                    activeRequest = request
                     taskToStart = task
                     null
                 }
@@ -167,7 +202,7 @@ class ModelDictionary internal constructor(
             clearTaskIfCurrent(task)
             return
         }
-        val key = task.key
+        val request = task.request
         val words: List<WordScore>? = try {
             val outcome = holder.runSearch(
                 searchId = task.id,
@@ -178,20 +213,28 @@ class ModelDictionary internal constructor(
                 if (task.cancelled.get()) return@runSearch null
                 val searchStart = System.nanoTime()
                 try {
-                    val tokens = model.tokenize(key.trimEnd(' '))
+                    val tokens = model.tokenize(request.context.trimEnd(' '))
                     val contextIds = if (tokens.size > MAX_CONTEXT_TOKENS) {
                         tokens.copyOfRange(tokens.size - MAX_CONTEXT_TOKENS, tokens.size)
                     } else {
                         tokens
                     }
-                    model.nextWords(contextIds)
+                    val taps = request.taps.map { model.tap(it.x, it.y) }
+                    model.nextWords(contextIds, taps)
                 } finally {
                     val elapsedMs = (System.nanoTime() - searchStart) / 1_000_000
                     Log.i(TAG, "English model search took $elapsedMs ms")
                 }
             }
             when (outcome) {
-                is EnglishModelHolder.SearchOutcome.Done -> outcome.value
+                is EnglishModelHolder.SearchOutcome.Done ->
+                    outcome.value?.let { words ->
+                        normalizeTypedWords(
+                            words,
+                            request.typedWord,
+                            if (request.typedWord.isEmpty()) null else environmentProvider(),
+                        )
+                    }
                 EnglishModelHolder.SearchOutcome.Cancelled,
                 EnglishModelHolder.SearchOutcome.Unavailable -> {
                     clearTaskIfCurrent(task)
@@ -211,10 +254,10 @@ class ModelDictionary internal constructor(
         var notify = false
         synchronized(stateLock) {
             if (!closed && !task.cancelled.get() &&
-                activeTask === task && activeKey == key) {
+                activeTask === task && activeRequest == request) {
                 activeTask = null
-                activeKey = null
-                completedKey = key
+                activeRequest = null
+                completedRequest = request
                 completedWords = words
                 notify = words.isNotEmpty()
             }
@@ -223,6 +266,41 @@ class ModelDictionary internal constructor(
             environmentProvider()?.onEnglishModelWordsReady()
         }
     }
+
+    private fun normalizeTypedWords(
+        words: List<WordScore>,
+        typedWord: String,
+        environment: EnglishModelEnvironment?,
+    ): List<WordScore> {
+        if (typedWord.isEmpty()) return words
+        val lowerInitialCaps = typedWord.none { it.isUpperCase() }
+        val seen = HashSet<String>(words.size)
+        val normalized = ArrayList<WordScore>(words.size)
+        for (wordScore in words) {
+            var word = wordScore.word
+            if (lowerInitialCaps && hasOnlyInitialCapital(word)) {
+                word = word.lowercase(Locale.ROOT)
+            }
+            if (word == typedWord) continue
+            if (!seen.add(word)) continue
+            if (!isKnownTypedWord(word, environment)) continue
+            normalized.add(
+                if (word == wordScore.word) wordScore else wordScore.copy(word = word)
+            )
+        }
+        return normalized
+    }
+
+    private fun isKnownTypedWord(word: String, environment: EnglishModelEnvironment?): Boolean {
+        if (environment == null) return false
+        if (environment.isValidSuggestionWord(word)) return true
+        return hasOnlyInitialCapital(word) &&
+            environment.isValidSuggestionWord(word.lowercase(Locale.ROOT))
+    }
+
+    private fun hasOnlyInitialCapital(word: String): Boolean =
+        word.isNotEmpty() && word[0].isUpperCase() &&
+            word.substring(1).none { it.isUpperCase() }
 
     private fun cancelTask(task: SearchTask) {
         if (task.cancelled.compareAndSet(false, true)) {
@@ -234,7 +312,7 @@ class ModelDictionary internal constructor(
         synchronized(stateLock) {
             if (activeTask === task) {
                 activeTask = null
-                activeKey = null
+                activeRequest = null
             }
         }
     }
@@ -243,8 +321,8 @@ class ModelDictionary internal constructor(
         val task = synchronized(stateLock) {
             val previous = activeTask
             activeTask = null
-            activeKey = null
-            completedKey = null
+            activeRequest = null
+            completedRequest = null
             completedWords = emptyList()
             previous
         }
@@ -287,8 +365,8 @@ class ModelDictionary internal constructor(
             closed = true
             val previous = activeTask
             activeTask = null
-            activeKey = null
-            completedKey = null
+            activeRequest = null
+            completedRequest = null
             completedWords = emptyList()
             previous
         }
@@ -314,6 +392,7 @@ class ModelDictionary internal constructor(
         const val TAG = "ModelDictionary"
         const val MAX_CONTEXT_CHARS = 256
         const val MAX_CONTEXT_TOKENS = 32
+        const val MAX_TAPS = EnglishTapMapper.MAX_TAPS
         private const val MODEL_SCORE_BASE = 199
         internal val sharedHolder = EnglishModelHolder()
         private val searchIds = AtomicLong(0)

@@ -618,9 +618,13 @@ class DictionaryFacilitatorImpl internal constructor(
     override fun isValidSpellingWord(word: String): Boolean =
         dictionaryGroups.any { isValidWord(word, DictionaryFacilitator.ALL_DICTIONARY_TYPES, it) }
 
-    // this is unused, so leave it for now (redirecting to isValidWord seems to defeat the purpose...)
+    // Used by the English model to drop typed-word results HeliBoard does not know.
+    // User history is checked with isInDictionary because its isValidWord is false.
     override fun isValidSuggestionWord(word: String): Boolean {
-        return isValidWord(word, DictionaryFacilitator.ALL_DICTIONARY_TYPES, dictionaryGroups[0])
+        val dictionaryGroup = dictionaryGroups.firstOrNull() ?: return false
+        if (isValidWord(word, arrayOf(Dictionary.TYPE_MAIN), dictionaryGroup)) return true
+        if (word.isEmpty() || dictionaryGroup.isBlacklisted(word)) return false
+        return dictionaryGroup.getSubDict(Dictionary.TYPE_USER_HISTORY)?.isInDictionary(word) == true
     }
 
     // todo: move into dictionaryGroup?

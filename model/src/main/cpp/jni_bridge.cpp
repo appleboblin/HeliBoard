@@ -173,6 +173,27 @@ Java_helium314_keyboard_model_EnglishModel_nativeTypedEndToken(
 }
 
 JNIEXPORT jintArray JNICALL
+Java_helium314_keyboard_model_EnglishModel_nativeLetterTokenIds(
+    JNIEnv* env, jobject, jlong handle) {
+    try {
+        const std::vector<int> tokens = from_handle(handle)->letter_token_ids();
+        jintArray result = env->NewIntArray(static_cast<jsize>(tokens.size()));
+        if (result == nullptr) {
+            return nullptr;
+        }
+        if (!tokens.empty()) {
+            env->SetIntArrayRegion(
+                result, 0, static_cast<jsize>(tokens.size()),
+                reinterpret_cast<const jint*>(tokens.data()));
+        }
+        return result;
+    } catch (const std::exception& error) {
+        throw_java(env, error.what());
+        return nullptr;
+    }
+}
+
+JNIEXPORT jintArray JNICALL
 Java_helium314_keyboard_model_EnglishModel_nativeTokenize(
     JNIEnv* env,
     jobject,

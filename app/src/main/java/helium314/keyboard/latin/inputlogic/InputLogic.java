@@ -60,6 +60,8 @@ import helium314.keyboard.latin.common.StringUtilsKt;
 import helium314.keyboard.latin.common.SuggestionSpanUtilsKt;
 import helium314.keyboard.latin.define.DebugFlags;
 import helium314.keyboard.latin.english.EnglishModelEnvironment;
+import helium314.keyboard.latin.english.EnglishTapMapper;
+import helium314.keyboard.latin.english.ModelTapPoint;
 import helium314.keyboard.latin.settings.Settings;
 import helium314.keyboard.latin.settings.SettingsValues;
 import helium314.keyboard.latin.settings.SpacingAndPunctuations;
@@ -87,6 +89,8 @@ import helium314.keyboard.latin.utils.TextPlacement;
 import helium314.keyboard.latin.utils.TimestampKt;
 
 import java.util.ArrayList;
+import java.util.List;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.TreeSet;
@@ -180,6 +184,23 @@ public final class InputLogic {
             @Override
             public boolean isZhuyinActive() {
                 return mZhuyinController.isActive();
+            }
+
+            @Override
+            public boolean isComposingWord() {
+                return mWordComposer.isComposingWord();
+            }
+
+            @Override
+            public List<ModelTapPoint> mapTaps(final InputPointers pointers) {
+                final Keyboard keyboard = KeyboardSwitcher.getInstance().getKeyboard();
+                if (keyboard == null) return Collections.emptyList();
+                return EnglishTapMapper.map(pointers, keyboard);
+            }
+
+            @Override
+            public boolean isValidSuggestionWord(final String word) {
+                return mDictionaryFacilitator.isValidSuggestionWord(word);
             }
 
             @Override

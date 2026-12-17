@@ -13,6 +13,7 @@ import helium314.keyboard.latin.english.EnglishModelEngine
 import helium314.keyboard.latin.english.EnglishModelHolder
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.utils.prefs
+import helium314.keyboard.model.Tap
 import helium314.keyboard.model.WordScore
 import org.junit.After
 import org.junit.Before
@@ -51,7 +52,9 @@ class EnglishModelInputTest {
             return intArrayOf(1, 2, 3)
         }
 
-        override fun nextWords(contextIds: IntArray): List<WordScore> {
+        override fun tap(x: Float, y: Float): Tap = Tap(intArrayOf(1), floatArrayOf(1f))
+
+        override fun nextWords(contextIds: IntArray, taps: List<Tap>): List<WordScore> {
             nextWordsCalls.incrementAndGet()
             if (sleeps) Thread.sleep(2000)
             return listOf(WordScore("end", -0.1), WordScore("next", -1.0))
