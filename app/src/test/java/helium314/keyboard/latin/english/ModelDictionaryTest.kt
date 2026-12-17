@@ -890,6 +890,75 @@ class ModelDictionaryTest {
         assertTrue(taps.all { it.weights[0] == 0.75f && it.weights[1] == 0.25f })
     }
 
+    @Test fun typedWordLowercasesSentenceCaseWordsAndDropsTypedWordAndDuplicates() {
+        val engine = FakeEngine(
+            words = listOf(
+                WordScore("Tommorow", -0.1),
+                WordScore("Because", -0.2),
+                WordScore("because", -0.3),
+                WordScore("Tomorrow", -0.4),
+                WordScore("to morrow", -0.5),
+                WordScore("MultiCaps", -0.6),
+                WordScore("iPhone", -0.7),
+                WordScore("USA", -0.8),
+                WordScore("Tomorrow", -0.9),
+            ),
+        )
+        val environment = FakeEnvironment(
+            contextText = "I am going to the tommorow",
+            tapPoints = List(8) { ModelTapPoint(it.toFloat(), 1f) },
+        )
+        val dictionary = dictionary(environment = environment, engine = engine)
+
+        val suggestions = assertNotNull(
+            awaitSuggestions(dictionary, typedData("tommorow"))
+        )
+
+        assertEquals(
+            listOf("because", "tomorrow", "to morrow", "MultiCaps", "iPhone", "USA"),
+            suggestions.map { it.word },
+        )
+    }
+
+    @Test fun typedWordWithCapitalKeepsModelCasingButDropsTypedWordAndDuplicates() {
+        val engine = FakeEngine(
+            words = listOf(
+                WordScore("Teh", -0.1),
+                WordScore("The", -0.2),
+                WordScore("the", -0.3),
+                WordScore("The", -0.4),
+            ),
+        )
+        val environment = FakeEnvironment(
+            contextText = "I am going to the Teh",
+            tapPoints = listOf(ModelTapPoint(1f, 1f)),
+        )
+        val dictionary = dictionary(environment = environment, engine = engine)
+
+        val suggestions = assertNotNull(
+            awaitSuggestions(dictionary, typedData("Teh"))
+        )
+
+        assertEquals(listOf("The", "the"), suggestions.map { it.word })
+    }
+
+    @Test fun nextWordPredictionsKeepModelCasing() {
+        val engine = FakeEngine(
+            words = listOf(
+                WordScore("Because", -0.1),
+                WordScore("Tomorrow", -0.2),
+            ),
+        )
+        val dictionary = dictionary(
+            environment = FakeEnvironment(contextText = "I am going to the "),
+            engine = engine,
+        )
+
+        val suggestions = assertNotNull(awaitSuggestions(dictionary))
+
+        assertEquals(listOf("Because", "Tomorrow"), suggestions.map { it.word })
+    }
+
     @Test fun typedWordWithoutMappedTapsReturnsNothingAndDoesNotOpenModel() {
         var opens = 0
         val dictionary = dictionary(

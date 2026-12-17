@@ -25,7 +25,10 @@ import java.util.concurrent.atomic.AtomicLong
  * returns them as predictions once a background search finishes. While letters
  * are typed it asks the model for typo fixes and completions from the taps
  * mapped into the model's qwerty layout, with the text before the word as
- * context. Until the merging ticket, model words get scores just below the 200+
+ * context. For a typed word with no capitals, a model word whose only capital
+ * is its first letter is lowercased, then the typed word and duplicates are
+ * dropped; next-word predictions keep the model's casing. Until the merging
+ * ticket, model words get scores just below the 200+
  * scores of user-history next-word predictions, so user-history words stay
  * ahead of them (while the main dictionary's next words, below 190, stay
  * behind).
@@ -63,7 +66,11 @@ class ModelDictionary internal constructor(
     private var completedRequest: SearchRequest? = null
     private var completedWords: List<WordScore> = emptyList()
 
-    private data class SearchRequest(val context: String, val taps: List<ModelTapPoint>)
+    private data class SearchRequest(
+        val context: String,
+        val taps: List<ModelTapPoint>,
+        val typedWord: String,
+    )
 
     private class SearchTask(val id: Long, val request: SearchRequest) {
         val cancelled = AtomicBoolean(false)
@@ -139,7 +146,7 @@ class ModelDictionary internal constructor(
         val typedWord = composedData.mTypedWord
         val contextText = context.toString()
         val request = if (typedWord.isEmpty()) {
-            SearchRequest(contextText, emptyList())
+            SearchRequest(contextText, emptyList(), "")
         } else {
             val beforeWord = if (contextText.endsWith(typedWord)) {
                 contextText.substring(0, contextText.length - typedWord.length)
@@ -151,7 +158,7 @@ class ModelDictionary internal constructor(
                 invalidateAll()
                 return null
             }
-            SearchRequest(beforeWord, taps)
+            SearchRequest(beforeWord, taps, typedWord)
         }
         holder.start(openModel)
 
@@ -218,7 +225,8 @@ class ModelDictionary internal constructor(
                 }
             }
             when (outcome) {
-                is EnglishModelHolder.SearchOutcome.Done -> outcome.value
+                is EnglishModelHolder.SearchOutcome.Done ->
+                    outcome.value?.let { normalizeTypedWords(it, request.typedWord) }
                 EnglishModelHolder.SearchOutcome.Cancelled,
                 EnglishModelHolder.SearchOutcome.Unavailable -> {
                     clearTaskIfCurrent(task)
@@ -250,6 +258,29 @@ class ModelDictionary internal constructor(
             environmentProvider()?.onEnglishModelWordsReady()
         }
     }
+
+    private fun normalizeTypedWords(words: List<WordScore>, typedWord: String): List<WordScore> {
+        if (typedWord.isEmpty()) return words
+        val lowerInitialCaps = typedWord.none { it.isUpperCase() }
+        val seen = HashSet<String>(words.size)
+        val normalized = ArrayList<WordScore>(words.size)
+        for (wordScore in words) {
+            var word = wordScore.word
+            if (lowerInitialCaps && hasOnlyInitialCapital(word)) {
+                word = word.lowercase(Locale.ROOT)
+            }
+            if (word == typedWord) continue
+            if (!seen.add(word)) continue
+            normalized.add(
+                if (word == wordScore.word) wordScore else wordScore.copy(word = word)
+            )
+        }
+        return normalized
+    }
+
+    private fun hasOnlyInitialCapital(word: String): Boolean =
+        word.isNotEmpty() && word[0].isUpperCase() &&
+            word.substring(1).none { it.isUpperCase() }
 
     private fun cancelTask(task: SearchTask) {
         if (task.cancelled.compareAndSet(false, true)) {
