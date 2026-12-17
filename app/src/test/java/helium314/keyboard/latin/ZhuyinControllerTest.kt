@@ -1,12 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package helium314.keyboard.latin
 
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
 import android.os.Looper
+import android.os.PersistableBundle
 import android.text.InputType
 import android.text.Spannable
 import android.text.style.StyleSpan
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.core.view.isVisible
 import androidx.core.content.edit
@@ -112,6 +117,10 @@ class ZhuyinControllerTest {
     }
 
     @After fun reset() {
+        Settings.getInstance().clearSensitiveClipPasted()
+        latinIME.mHandler.onStartInput(
+            EditorInfo().apply { inputType = InputType.TYPE_CLASS_TEXT }, false
+        )
         ShadowInputMethodService.reset()
         latinIME.prefs().edit { clear() }
         SubtypeSettings.reloadEnabledSubtypes(latinIME)
@@ -1530,6 +1539,39 @@ class ZhuyinControllerTest {
         pick(0)
         assertTrue(log.picks.isEmpty())
         assertTrue(log.commits.isEmpty())
+    }
+
+    @Test fun sensitiveChipPasteStopsZhuyinLoggingAndLearningForTheField() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_TYPING_LOG_ENABLED, true) }
+        val log = RecordingTypingLog()
+        TypingLogs.instanceForTesting = log
+        createInputView()
+        startZhuyin()
+
+        val clipboard = latinIME.getSystemService(ClipboardManager::class.java)
+        val clip = ClipData.newPlainText("clip", "sensitive-zhuyin-clip-105").apply {
+            description.extras = PersistableBundle().apply {
+                putBoolean("android.content.extra.IS_SENSITIVE", true)
+            }
+        }
+        clipboard.setPrimaryClip(clip)
+        ClipDescription::class.java.getMethod("setTimestamp", Long::class.javaPrimitiveType)
+            .invoke(clip.description, System.currentTimeMillis())
+        latinIME.clipboardHistoryManager.onPrimaryClipChanged()
+        val chip = latinIME.clipboardHistoryManager.getClipboardSuggestionView(
+            EditorInfo().apply { inputType = InputType.TYPE_CLASS_TEXT },
+            FrameLayout(latinIME)
+        )
+        assertNotNull(chip)
+        chip.findViewById<TextView>(R.id.clipboard_suggestion_text).performClick()
+
+        type("ㄋㄧˇ")
+        pick(0)
+
+        assertTrue(log.isEmpty, "Zhuyin picks after a sensitive chip paste must not be logged")
+        assertEquals(0, store.learningEntryCount(),
+            "Zhuyin picks after a sensitive chip paste must not be learned")
+        clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
     }
 
     @Test fun typingLogWritesNothingInEmailOrUrlFields() {

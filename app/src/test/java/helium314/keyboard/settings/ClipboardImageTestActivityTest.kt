@@ -13,7 +13,10 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import java.io.File
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 class ClipboardImageTestActivityTest {
@@ -52,5 +55,28 @@ class ClipboardImageTestActivityTest {
         val before = clipboard.primaryClip
         launchWithCopyFile("..")
         assertSame(before, clipboard.primaryClip)
+    }
+
+    @Test
+    fun copyTextExtraCanMarkTheClipAsSensitive() {
+        val intent = Intent(context, ClipboardImageTestActivity::class.java)
+            .putExtra(ClipboardImageTestActivity.EXTRA_COPY_TEXT, "test clip")
+            .putExtra(ClipboardImageTestActivity.EXTRA_SENSITIVE, true)
+        Robolectric.buildActivity(ClipboardImageTestActivity::class.java, intent).setup()
+
+        val clip = clipboard.primaryClip
+        assertEquals("test clip", clip?.getItemAt(0)?.coerceToText(context)?.toString())
+        assertTrue(clip?.description?.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true)
+    }
+
+    @Test
+    fun copyTextExtraWithoutSensitiveFlagLeavesTheClipUnmarked() {
+        val intent = Intent(context, ClipboardImageTestActivity::class.java)
+            .putExtra(ClipboardImageTestActivity.EXTRA_COPY_TEXT, "test clip")
+        Robolectric.buildActivity(ClipboardImageTestActivity::class.java, intent).setup()
+
+        val clip = clipboard.primaryClip
+        assertEquals("test clip", clip?.getItemAt(0)?.coerceToText(context)?.toString())
+        assertFalse(clip?.description?.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true)
     }
 }

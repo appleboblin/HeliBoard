@@ -8,6 +8,7 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.Bundle
+import android.os.PersistableBundle
 import android.util.Log
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
@@ -33,6 +34,9 @@ class ClipboardImageTestActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        intent.getStringExtra(EXTRA_COPY_TEXT)?.let { text ->
+            putOnClipboard(ClipData.newPlainText("text", text))
+        }
         intent.getStringExtra(EXTRA_COPY_FILE)?.let { name ->
             val file = resolveCopyFile(cacheDir, name)
             if (file != null && file.isFile) {
@@ -40,8 +44,7 @@ class ClipboardImageTestActivity : ComponentActivity() {
                     val uri = FileProvider.getUriForFile(
                         this, getString(R.string.clipboard_provider_authority), file
                     )
-                    val clip = ClipData.newUri(contentResolver, "image", uri)
-                    getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+                    putOnClipboard(ClipData.newUri(contentResolver, "image", uri))
                 } catch (e: Exception) {
                     Log.w(TAG, "could not put test clip on clipboard", e)
                 }
@@ -84,12 +87,27 @@ class ClipboardImageTestActivity : ComponentActivity() {
         imageField.requestFocus()
     }
 
+    private fun putOnClipboard(clip: ClipData) {
+        if (intent.getBooleanExtra(EXTRA_SENSITIVE, false) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            clip.description.extras = PersistableBundle().apply {
+                putBoolean("android.content.extra.IS_SENSITIVE", true)
+            }
+        }
+        getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+    }
+
     companion object {
         private const val TAG = "ClipboardImageTest"
         private const val TEST_IMAGE_DIR = "clipboard_test"
 
         /** Copies cacheDir/clipboard_test/<name> to the clipboard for manual checks. */
         const val EXTRA_COPY_FILE = "copyFile"
+
+        /** Copies plain text to the clipboard for manual checks. */
+        const val EXTRA_COPY_TEXT = "copyText"
+
+        /** Marks the copied clip with the sensitive flag. */
+        const val EXTRA_SENSITIVE = "sensitive"
 
         /** Accepts only a plain file name inside cacheDir/clipboard_test/. */
         private fun resolveCopyFile(cacheDir: File, name: String?): File? {

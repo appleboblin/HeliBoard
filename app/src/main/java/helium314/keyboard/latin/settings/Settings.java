@@ -48,6 +48,7 @@ import helium314.keyboard.latin.utils.ToolbarMode;
 import java.io.File;
 import java.util.Arrays;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.concurrent.locks.ReentrantLock;
 
 public final class Settings implements SharedPreferences.OnSharedPreferenceChangeListener {
@@ -218,6 +219,10 @@ public final class Settings implements SharedPreferences.OnSharedPreferenceChang
     private SharedPreferences mPrefs;
     private SettingsValues mSettingsValues;
     private final ReentrantLock mSettingsValuesLock = new ReentrantLock();
+    private volatile boolean mSensitiveClipPasted = false;
+    private String mSensitiveClipPastedPackage;
+    private int mSensitiveClipPastedFieldId;
+    private int mSensitiveClipPastedInputType;
 
     // static cache for background images to avoid potentially slow reload on every settings reload
     private final static Drawable[] sCachedBackgroundImages = new Drawable[4];
@@ -301,8 +306,10 @@ public final class Settings implements SharedPreferences.OnSharedPreferenceChang
         try {
             final SharedPreferences prefs = mPrefs;
             Log.i(TAG, "loadSettings");
-            mSettingsValues = RunInLocaleKt.runInLocale(context, locale,
+            final SettingsValues settingsValues = RunInLocaleKt.runInLocale(context, locale,
                     ctx -> new SettingsValues(ctx, prefs, ctx.getResources(), inputAttributes));
+            settingsValues.setSensitiveClipPasted(mSensitiveClipPasted);
+            mSettingsValues = settingsValues;
         } finally {
             mSettingsValuesLock.unlock();
         }
@@ -318,6 +325,46 @@ public final class Settings implements SharedPreferences.OnSharedPreferenceChang
 
     public SettingsValues getCurrent() {
         return mSettingsValues;
+    }
+
+    /** Marks a pasted sensitive clip so the rest of this field session acts incognito. */
+    public void setSensitiveClipPasted(final String packageName, final int fieldId, final int inputType) {
+        mSensitiveClipPastedPackage = packageName;
+        mSensitiveClipPastedFieldId = fieldId;
+        mSensitiveClipPastedInputType = inputType;
+        mSensitiveClipPasted = true;
+        mSettingsValuesLock.lock();
+        try {
+            if (mSettingsValues != null) mSettingsValues.setSensitiveClipPasted(true);
+        } finally {
+            mSettingsValuesLock.unlock();
+        }
+    }
+
+    /**
+     * Ends the incognito session started by a sensitive clip paste when input starts in a
+     * different field. Restarting input and returning to the same field keep the session
+     * incognito until a different field starts.
+     */
+    public void clearSensitiveClipPastedOnStartInput(@Nullable final EditorInfo editorInfo,
+                                                     final boolean restarting) {
+        if (!mSensitiveClipPasted || restarting || editorInfo == null) return;
+        final boolean sameField = editorInfo.inputType == mSensitiveClipPastedInputType
+                && editorInfo.fieldId == mSensitiveClipPastedFieldId
+                && Objects.equals(editorInfo.packageName, mSensitiveClipPastedPackage);
+        if (!sameField) clearSensitiveClipPasted();
+    }
+
+    /** Ends the incognito session started by a sensitive clip paste. */
+    public void clearSensitiveClipPasted() {
+        if (!mSensitiveClipPasted) return;
+        mSensitiveClipPasted = false;
+        mSettingsValuesLock.lock();
+        try {
+            if (mSettingsValues != null) mSettingsValues.setSensitiveClipPasted(false);
+        } finally {
+            mSettingsValuesLock.unlock();
+        }
     }
 
     public static int readScreenMetrics(final Resources res) {
