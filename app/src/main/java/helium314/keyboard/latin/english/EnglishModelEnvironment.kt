@@ -22,6 +22,9 @@ interface EnglishModelEnvironment {
     /** Maps the current word's tap pointers into the model's layout. */
     fun mapTaps(pointers: InputPointers): List<ModelTapPoint>
 
+    /** Whether HeliBoard's main dictionary or user history knows [word]. Called on the search worker. */
+    fun isValidSuggestionWord(word: String): Boolean
+
     /** Called on a worker thread when model words for the current request are ready. */
     fun onEnglishModelWordsReady()
 }

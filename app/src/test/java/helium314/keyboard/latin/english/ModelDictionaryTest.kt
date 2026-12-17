@@ -48,10 +48,17 @@ class ModelDictionaryTest {
         var zhuyinActive: Boolean = false,
         var composingWord: Boolean = false,
         var tapPoints: List<ModelTapPoint> = emptyList(),
-    ) : EnglishModelEnvironment {
+        mainWords: Set<String> = emptySet(),
+        userHistoryWords: Set<String> = emptySet(),
+    ) : TestEnglishModelEnvironment() {
         var maxCharsRequested: Int? = null
         var mappedPointers: InputPointers? = null
         val readyCount = java.util.concurrent.atomic.AtomicInteger(0)
+
+        init {
+            setMainWords(*mainWords.toTypedArray())
+            setUserHistoryWords(*userHistoryWords.toTypedArray())
+        }
 
         override fun textBeforeCursor(maxChars: Int): CharSequence? {
             maxCharsRequested = maxChars
@@ -871,6 +878,7 @@ class ModelDictionaryTest {
         val environment = FakeEnvironment(
             contextText = "I am going to the teh",
             tapPoints = tapPoints,
+            mainWords = setOf("end", "next", "right"),
         )
         val dictionary = dictionary(environment = environment, engine = engine)
 
@@ -907,6 +915,7 @@ class ModelDictionaryTest {
         val environment = FakeEnvironment(
             contextText = "I am going to the tommorow",
             tapPoints = List(8) { ModelTapPoint(it.toFloat(), 1f) },
+            mainWords = setOf("because", "tomorrow", "to morrow", "MultiCaps", "iPhone", "USA"),
         )
         val dictionary = dictionary(environment = environment, engine = engine)
 
@@ -932,6 +941,7 @@ class ModelDictionaryTest {
         val environment = FakeEnvironment(
             contextText = "I am going to the Teh",
             tapPoints = listOf(ModelTapPoint(1f, 1f)),
+            mainWords = setOf("the"),
         )
         val dictionary = dictionary(environment = environment, engine = engine)
 
@@ -959,6 +969,120 @@ class ModelDictionaryTest {
         assertEquals(listOf("Because", "Tomorrow"), suggestions.map { it.word })
     }
 
+    @Test fun typedWordDropsUnknownModelWords() {
+        val engine = FakeEngine(
+            words = listOf(
+                WordScore("tomatories", -0.1),
+                WordScore("tomorrow", -0.2),
+            ),
+        )
+        val environment = FakeEnvironment(
+            contextText = "I am going to the tommorow",
+            tapPoints = listOf(ModelTapPoint(1f, 1f)),
+            mainWords = setOf("tomorrow"),
+        )
+        val dictionary = dictionary(environment = environment, engine = engine)
+
+        val suggestions = assertNotNull(
+            awaitSuggestions(dictionary, typedData("tommorow"))
+        )
+
+        assertEquals(listOf("tomorrow"), suggestions.map { it.word })
+        assertEquals(listOf("tomatories", "tomorrow"), environment.getWordQueries())
+        assertTrue(
+            environment.getWordQueryThreads().none { it == Thread.currentThread().name },
+            "dictionary check ran on the calling thread: ${environment.getWordQueryThreads()}",
+        )
+    }
+
+    @Test fun typedWordKeepsKnownWords() {
+        val engine = FakeEngine(
+            words = listOf(
+                WordScore("Tomorrow", -0.1),
+                WordScore("tomatories", -0.2),
+                WordScore("today", -0.3),
+            ),
+        )
+        val environment = FakeEnvironment(
+            contextText = "I am going to the tommorow",
+            tapPoints = listOf(ModelTapPoint(1f, 1f)),
+            mainWords = setOf("tomorrow", "today"),
+        )
+        val dictionary = dictionary(environment = environment, engine = engine)
+
+        val suggestions = assertNotNull(
+            awaitSuggestions(dictionary, typedData("tommorow"))
+        )
+
+        assertEquals(listOf("tomorrow", "today"), suggestions.map { it.word })
+    }
+
+    @Test fun typedWordKeepsSentenceCaseWordWhenLowercaseIsKnown() {
+        val engine = FakeEngine(
+            words = listOf(
+                WordScore("The", -0.1),
+                WordScore("Tomatories", -0.2),
+            ),
+        )
+        val environment = FakeEnvironment(
+            contextText = "I am going to the Teh",
+            tapPoints = listOf(ModelTapPoint(1f, 1f)),
+            mainWords = setOf("the"),
+        )
+        val dictionary = dictionary(environment = environment, engine = engine)
+
+        val suggestions = assertNotNull(
+            awaitSuggestions(dictionary, typedData("Teh"))
+        )
+
+        assertEquals(listOf("The"), suggestions.map { it.word })
+    }
+
+    @Test fun typedWordKeepsWordKnownOnlyToUserHistory() {
+        val engine = FakeEngine(
+            words = listOf(
+                WordScore("zqxj", -0.1),
+                WordScore("tomatories", -0.2),
+            ),
+        )
+        val environment = FakeEnvironment(
+            contextText = "I am going to the teh",
+            tapPoints = listOf(ModelTapPoint(1f, 1f)),
+            userHistoryWords = setOf("zqxj"),
+        )
+        val dictionary = dictionary(environment = environment, engine = engine)
+
+        val suggestions = assertNotNull(
+            awaitSuggestions(dictionary, typedData("teh"))
+        )
+
+        assertEquals(listOf("zqxj"), suggestions.map { it.word })
+    }
+
+    @Test fun nextWordPredictionsAreNotFilteredByDictionaries() {
+        val engine = FakeEngine(
+            words = listOf(
+                WordScore("Tomatories", -0.1),
+                WordScore("tomorrow", -0.2),
+            ),
+        )
+        val environment = FakeEnvironment(
+            contextText = "I am going to the teh",
+            tapPoints = listOf(ModelTapPoint(1f, 1f)),
+            mainWords = setOf("tomorrow"),
+        )
+        val dictionary = dictionary(environment = environment, engine = engine)
+
+        val typed = assertNotNull(awaitSuggestions(dictionary, typedData("teh")))
+        assertEquals(listOf("tomorrow"), typed.map { it.word })
+        val queriesAfterTyped = environment.getWordQueries().size
+
+        environment.contextText = "I am going to the "
+        val nextWords = assertNotNull(awaitSuggestions(dictionary))
+        assertEquals(listOf("Tomatories", "tomorrow"), nextWords.map { it.word })
+        assertEquals(queriesAfterTyped, environment.getWordQueries().size)
+    }
+
     @Test fun typedWordWithoutMappedTapsReturnsNothingAndDoesNotOpenModel() {
         var opens = 0
         val dictionary = dictionary(
@@ -979,6 +1103,7 @@ class ModelDictionaryTest {
         val environment = FakeEnvironment(
             contextText = "I am going to the teh",
             tapPoints = listOf(ModelTapPoint(4f, 1f)),
+            mainWords = setOf("first", "second"),
         )
         val dictionary = dictionary(environment = environment, engine = engine)
 
@@ -998,6 +1123,7 @@ class ModelDictionaryTest {
         val environment = FakeEnvironment(
             contextText = "I am going to the abcdefghijklmnopqrstuvwxyz",
             tapPoints = List(30) { ModelTapPoint(it.toFloat(), 1f) },
+            mainWords = setOf("end", "next", "right"),
         )
         val engine = FakeEngine()
         val dictionary = dictionary(environment = environment, engine = engine)
@@ -1037,6 +1163,7 @@ class ModelDictionaryTest {
         val environment = FakeEnvironment(
             contextText = "I am going to the te",
             tapPoints = listOf(ModelTapPoint(1f, 1f)),
+            mainWords = setOf("stale", "fresh"),
         )
         val dictionary = dictionary(environment = environment, openModel = { engine })
 
@@ -1087,6 +1214,7 @@ class ModelDictionaryTest {
             contextText = "teh",
             composingWord = true,
             tapPoints = listOf(ModelTapPoint(1f, 1f), ModelTapPoint(2f, 1f), ModelTapPoint(3f, 1f)),
+            mainWords = setOf("the"),
         )
         val dictionary = dictionary(environment = environment, openModel = { engine })
 
@@ -1116,6 +1244,7 @@ class ModelDictionaryTest {
         val environment = FakeEnvironment(
             contextText = secretText,
             tapPoints = listOf(ModelTapPoint(1f, 2f)),
+            mainWords = setOf("end", "next", "right"),
         )
         val dictionary = dictionary(environment = environment, engine = FakeEngine())
 

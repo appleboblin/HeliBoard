@@ -199,6 +199,11 @@ public final class InputLogic {
             }
 
             @Override
+            public boolean isValidSuggestionWord(final String word) {
+                return mDictionaryFacilitator.isValidSuggestionWord(word);
+            }
+
+            @Override
             public void onEnglishModelWordsReady() {
                 mLatinIME.mHandler.post(() -> {
                     mLatinIME.mHandler.cancelUpdateSuggestionStrip();

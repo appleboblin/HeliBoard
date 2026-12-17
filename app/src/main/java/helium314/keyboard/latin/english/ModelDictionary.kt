@@ -27,8 +27,10 @@ import java.util.concurrent.atomic.AtomicLong
  * mapped into the model's qwerty layout, with the text before the word as
  * context. For a typed word with no capitals, a model word whose only capital
  * is its first letter is lowercased, then the typed word and duplicates are
- * dropped; next-word predictions keep the model's casing. Until the merging
- * ticket, model words get scores just below the 200+
+ * dropped. A typed-word result is kept only when HeliBoard's main dictionary
+ * or user history already knows it (or knows its lowercase form for a
+ * sentence-case word); next-word predictions keep the model's casing and are
+ * not filtered. Until the merging ticket, model words get scores just below the 200+
  * scores of user-history next-word predictions, so user-history words stay
  * ahead of them (while the main dictionary's next words, below 190, stay
  * behind).
@@ -226,7 +228,13 @@ class ModelDictionary internal constructor(
             }
             when (outcome) {
                 is EnglishModelHolder.SearchOutcome.Done ->
-                    outcome.value?.let { normalizeTypedWords(it, request.typedWord) }
+                    outcome.value?.let { words ->
+                        normalizeTypedWords(
+                            words,
+                            request.typedWord,
+                            if (request.typedWord.isEmpty()) null else environmentProvider(),
+                        )
+                    }
                 EnglishModelHolder.SearchOutcome.Cancelled,
                 EnglishModelHolder.SearchOutcome.Unavailable -> {
                     clearTaskIfCurrent(task)
@@ -259,7 +267,11 @@ class ModelDictionary internal constructor(
         }
     }
 
-    private fun normalizeTypedWords(words: List<WordScore>, typedWord: String): List<WordScore> {
+    private fun normalizeTypedWords(
+        words: List<WordScore>,
+        typedWord: String,
+        environment: EnglishModelEnvironment?,
+    ): List<WordScore> {
         if (typedWord.isEmpty()) return words
         val lowerInitialCaps = typedWord.none { it.isUpperCase() }
         val seen = HashSet<String>(words.size)
@@ -271,11 +283,19 @@ class ModelDictionary internal constructor(
             }
             if (word == typedWord) continue
             if (!seen.add(word)) continue
+            if (!isKnownTypedWord(word, environment)) continue
             normalized.add(
                 if (word == wordScore.word) wordScore else wordScore.copy(word = word)
             )
         }
         return normalized
+    }
+
+    private fun isKnownTypedWord(word: String, environment: EnglishModelEnvironment?): Boolean {
+        if (environment == null) return false
+        if (environment.isValidSuggestionWord(word)) return true
+        return hasOnlyInitialCapital(word) &&
+            environment.isValidSuggestionWord(word.lowercase(Locale.ROOT))
     }
 
     private fun hasOnlyInitialCapital(word: String): Boolean =
