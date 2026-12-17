@@ -14,6 +14,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import androidx.core.view.inputmethod.EditorInfoCompat
 import androidx.core.view.inputmethod.InputContentInfoCompat
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
@@ -220,7 +221,13 @@ class ClipboardHistoryManager(
                 latinIME.onTextInput(content)
             } else {
                 val uri = clipItem.uri
-                if (uri != null && uri.scheme == "content") {
+                val editorMimeTypes = if (editorInfo != null) {
+                    EditorInfoCompat.getContentMimeTypes(editorInfo)
+                } else {
+                    emptyArray<String>()
+                }
+                if (uri != null && uri.scheme == "content" &&
+                    editorMimeTypes.any { clipData.description.hasMimeType(it) }) {
                     latinIME.mKeyboardActionListener.onContent(
                         InputContentInfoCompat(uri, clipData.description, null)
                     )
@@ -239,7 +246,16 @@ class ClipboardHistoryManager(
             val imageView = binding.clipboardSuggestionImage
             imageView.isVisible = true
             try {
-                imageView.setImageURI(clipItem.uri)
+                val uri = clipItem.uri ?: return null
+                val chipSize = imageView.resources.getDimensionPixelSize(R.dimen.config_suggestions_strip_height)
+                val bitmap = ClipboardHistoryEntry.decodeSampledBitmap(
+                    latinIME, uri, chipSize, chipSize
+                )
+                if (bitmap == null) {
+                    Log.w(TAG, "could not decode clipboard image")
+                    return null
+                }
+                imageView.setImageBitmap(bitmap)
             } catch (e: Exception) {
                 Log.w(TAG, "error setting clipboard image", e) // happens with SecurityException: Permission Denial
                 return null

@@ -8,6 +8,7 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
@@ -32,14 +33,18 @@ class ClipboardImageTestActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        intent.getStringExtra(EXTRA_COPY_FILE)?.let { relativePath ->
-            val file = File(cacheDir, relativePath)
-            if (file.exists()) {
-                val uri = FileProvider.getUriForFile(
-                    this, getString(R.string.clipboard_provider_authority), file
-                )
-                val clip = ClipData.newUri(contentResolver, "image", uri)
-                getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+        intent.getStringExtra(EXTRA_COPY_FILE)?.let { name ->
+            val file = resolveCopyFile(cacheDir, name)
+            if (file != null && file.isFile) {
+                try {
+                    val uri = FileProvider.getUriForFile(
+                        this, getString(R.string.clipboard_provider_authority), file
+                    )
+                    val clip = ClipData.newUri(contentResolver, "image", uri)
+                    getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+                } catch (e: Exception) {
+                    Log.w(TAG, "could not put test clip on clipboard", e)
+                }
             }
         }
         val density = resources.displayMetrics.density
@@ -80,8 +85,25 @@ class ClipboardImageTestActivity : ComponentActivity() {
     }
 
     companion object {
-        /** Copies cacheDir/clipboard_test/<relativePath> to the clipboard for manual checks. */
+        private const val TAG = "ClipboardImageTest"
+        private const val TEST_IMAGE_DIR = "clipboard_test"
+
+        /** Copies cacheDir/clipboard_test/<name> to the clipboard for manual checks. */
         const val EXTRA_COPY_FILE = "copyFile"
+
+        /** Accepts only a plain file name inside cacheDir/clipboard_test/. */
+        private fun resolveCopyFile(cacheDir: File, name: String?): File? {
+            if (name.isNullOrBlank() || name == "." || name.contains("..") ||
+                name.contains('/') || name.contains('\\') || name.contains('\u0000')) return null
+            val directory = File(cacheDir, TEST_IMAGE_DIR)
+            return try {
+                val canonicalDirectory = directory.canonicalFile
+                val file = File(directory, name).canonicalFile
+                if (file.parentFile == canonicalDirectory) file else null
+            } catch (e: Exception) {
+                null
+            }
+        }
     }
 
     @SuppressLint("ViewConstructor")

@@ -5,7 +5,9 @@ package helium314.keyboard.latin
 import android.annotation.SuppressLint
 import android.content.ClipDescription
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.os.Build
 import android.widget.ImageView
 import android.widget.TextView
@@ -81,6 +83,25 @@ class ClipboardHistoryEntry(
     }
 
     companion object {
+        /**
+         * Decode the image behind [uri] with the same sampling as the clipboard cards, bounded to
+         * [maxWidth] x [maxHeight], so a full-size image is never allocated for a small view.
+         */
+        internal fun decodeSampledBitmap(
+            context: Context,
+            uri: Uri,
+            maxWidth: Int,
+            maxHeight: Int
+        ): Bitmap? {
+            val resolver = context.contentResolver
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            val options = BitmapFactory.Options().apply {
+                inSampleSize = calculateSampleSize(bounds.outWidth, bounds.outHeight, maxWidth, maxHeight)
+            }
+            return resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+        }
+
         /**
          * Smallest power-of-two sample that keeps a decoded image at least at the size it will
          * be shown at inside [maxWidth] x [maxHeight], but below twice that size.

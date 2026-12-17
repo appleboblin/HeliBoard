@@ -6,6 +6,7 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
 import android.text.InputType
 import android.view.LayoutInflater
@@ -30,6 +31,8 @@ import java.io.ByteArrayOutputStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
@@ -40,6 +43,37 @@ class ClipboardImageCardTest {
     @After
     fun reset() {
         ShadowInputMethodService.reset()
+        context.prefs().edit { clear() }
+    }
+
+    private fun setImageClip(latinIME: LatinIME, uri: Uri, width: Int, height: Int): ClipData {
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val png = ByteArrayOutputStream().also {
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+        }.toByteArray()
+        shadowOf(latinIME.contentResolver).registerInputStreamSupplier(uri) {
+            ByteArrayInputStream(png)
+        }
+        val clip = ClipData(ClipDescription("image", arrayOf("image/png")), ClipData.Item(uri))
+        val clipboard = latinIME.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(clip)
+        // Robolectric's clipboard gives the clip an uptime timestamp; make it wall-clock time
+        // as Android does on a device.
+        ClipDescription::class.java.getMethod("setTimestamp", Long::class.javaPrimitiveType)
+            .invoke(clip.description, System.currentTimeMillis())
+        return clip
+    }
+
+    private fun chipFor(latinIME: LatinIME, contentMimeTypes: Array<String>?): View? {
+        ShadowInputMethodService.reset()
+        ShadowInputMethodService.contentMimeTypes = contentMimeTypes
+        return latinIME.clipboardHistoryManager.getClipboardSuggestionView(
+            EditorInfo().apply {
+                inputType = InputType.TYPE_CLASS_TEXT
+                this.contentMimeTypes = contentMimeTypes
+            },
+            FrameLayout(latinIME)
+        )
     }
 
     @Test
@@ -75,28 +109,10 @@ class ClipboardImageCardTest {
     @Test
     fun tappingAnImageChipCommitsTheImageToAnImageField() {
         val latinIME = Robolectric.setupService(LatinIME::class.java)
-        val bitmap = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
-        val png = ByteArrayOutputStream().also {
-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
-        }.toByteArray()
         val uri = Uri.parse("content://test/clipboard-chip.png")
-        shadowOf(latinIME.contentResolver).registerInputStream(uri, ByteArrayInputStream(png))
+        setImageClip(latinIME, uri, 4, 4)
 
-        val description = ClipDescription("image", arrayOf("image/png"))
-        val clip = ClipData(description, ClipData.Item(uri))
-        val clipboard = latinIME.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(clip)
-        // Robolectric's clipboard gives the clip an uptime timestamp; make it wall-clock time
-        // as Android does on a device.
-        ClipDescription::class.java.getMethod("setTimestamp", Long::class.javaPrimitiveType)
-            .invoke(clip.description, System.currentTimeMillis())
-        ShadowInputMethodService.reset()
-        ShadowInputMethodService.contentMimeTypes = arrayOf("image/*")
-
-        val chip = latinIME.clipboardHistoryManager.getClipboardSuggestionView(
-            EditorInfo().apply { inputType = InputType.TYPE_CLASS_TEXT },
-            FrameLayout(latinIME)
-        )
+        val chip = chipFor(latinIME, arrayOf("image/*"))
         assertNotNull(chip)
         val image = chip.findViewById<ImageView>(R.id.clipboard_suggestion_image)
         assertEquals(View.VISIBLE, image.visibility)
@@ -104,6 +120,43 @@ class ClipboardImageCardTest {
 
         assertEquals(uri, ShadowInputMethodService.lastCommittedContentUri)
         assertEquals("image/png", ShadowInputMethodService.lastCommittedContentMimeType)
-        latinIME.prefs().edit { clear() }
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test
+    fun imageChipDecodeIsBoundedByTheStripHeight() {
+        val latinIME = Robolectric.setupService(LatinIME::class.java)
+        val uri = Uri.parse("content://test/clipboard-chip-large.png")
+        setImageClip(latinIME, uri, 1200, 1800)
+
+        val chip = chipFor(latinIME, null)
+        assertNotNull(chip)
+        val image = chip.findViewById<ImageView>(R.id.clipboard_suggestion_image)
+        assertEquals(View.VISIBLE, image.visibility)
+        val bitmap = (image.drawable as? BitmapDrawable)?.bitmap
+        assertNotNull(bitmap)
+        val chipSize = latinIME.resources.getDimensionPixelSize(R.dimen.config_suggestions_strip_height)
+        assertTrue(bitmap.width <= chipSize * 2,
+            "chip bitmap width ${bitmap.width} should be bounded by chip size $chipSize")
+        assertTrue(bitmap.height <= chipSize * 2,
+            "chip bitmap height ${bitmap.height} should be bounded by chip size $chipSize")
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test
+    fun tappingAnImageChipInAPlainTextFieldUsesPasteWithoutReplacingTheClipboard() {
+        val latinIME = Robolectric.setupService(LatinIME::class.java)
+        val uri = Uri.parse("content://test/clipboard-chip-plain.png")
+        val clip = setImageClip(latinIME, uri, 4, 4)
+        val clipboard = latinIME.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+
+        val chip = chipFor(latinIME, null)
+        assertNotNull(chip)
+        val image = chip.findViewById<ImageView>(R.id.clipboard_suggestion_image)
+        assertEquals(View.VISIBLE, image.visibility)
+        image.performClick()
+
+        assertNull(ShadowInputMethodService.lastCommittedContentUri)
+        assertSame(clip, clipboard.primaryClip)
     }
 }
