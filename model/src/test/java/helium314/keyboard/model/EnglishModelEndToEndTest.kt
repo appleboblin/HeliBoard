@@ -235,6 +235,36 @@ class EnglishModelEndToEndTest {
     }
 
     @Test
+    fun addingATapReusesTheCachedContextAndEarlierTaps() {
+        val directory = assumeModelDir()
+        val modelFile = File(directory, "model-q6_k.gguf")
+        assertTrue(modelFile.isFile, "model-q6_k.gguf is missing from ${directory.absolutePath}")
+        val letterIds = readLetterTokenIds(directory)
+        fun tap(letter: Char) = Tap(
+            intArrayOf(letterIds[letter - 'a']),
+            floatArrayOf(1.0f),
+        )
+        val contextIds = intArrayOf(314, 803, 267) // "I think the"
+        EnglishModel(modelFile.absolutePath, directory.absolutePath, threads = 1).use { model ->
+            val oneTap = listOf(tap('h'))
+            val firstPrompt = model.prompt(contextIds, oneTap)
+            model.words(firstPrompt)
+            val fedAfterFirst = model.fedPositions
+
+            val twoTaps = oneTap + tap('e')
+            val secondPrompt = model.prompt(contextIds, twoTaps)
+            model.words(secondPrompt)
+            val fedBySecondSearch = model.fedPositions - fedAfterFirst
+            assertEquals(
+                2L,
+                fedBySecondSearch,
+                "a new tap re-decoded $fedBySecondSearch positions instead of the new tap and <typed_end> " +
+                    "(prompt sizes ${firstPrompt.inputIds.size} and ${secondPrompt.inputIds.size})",
+            )
+        }
+    }
+
+    @Test
     fun changedTapWeightsOnWarmModelGiveTheColdAnswer() {
         val directory = assumeModelDir()
         val modelFile = File(directory, "model-q6_k.gguf")

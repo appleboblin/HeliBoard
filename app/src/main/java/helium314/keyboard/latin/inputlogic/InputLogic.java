@@ -206,9 +206,8 @@ public final class InputLogic {
             @Override
             public void onEnglishModelWordsReady() {
                 mLatinIME.mHandler.post(() -> {
-                    mLatinIME.mHandler.cancelUpdateSuggestionStrip();
                     mSuggest.clearNextWordSuggestionsCache();
-                    performUpdateSuggestionStripSync(Settings.getValues(), InputStyle.TYPING);
+                    mLatinIME.mHandler.postUpdateSuggestionStrip(InputStyle.TYPING);
                 });
             }
         };

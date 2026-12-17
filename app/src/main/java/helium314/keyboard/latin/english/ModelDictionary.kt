@@ -30,10 +30,12 @@ import java.util.concurrent.atomic.AtomicLong
  * dropped. A typed-word result is kept only when HeliBoard's main dictionary
  * or user history already knows it (or knows its lowercase form for a
  * sentence-case word); next-word predictions keep the model's casing and are
- * not filtered. Until the merging ticket, model words get scores just below the 200+
- * scores of user-history next-word predictions, so user-history words stay
- * ahead of them (while the main dictionary's next words, below 190, stay
- * behind).
+ * not filtered. Model words get scores 199, 198 and 197 in model-score order.
+ * Suggest merges them into the strip after HeliBoard's own first suggestion
+ * (which stays in the autocorrection slot): a matching user-history or
+ * personal-dictionary word stays ahead of the model, then the model's words in
+ * model-score order, then the rest. With nothing typed, next words come first.
+ * A model word is never the autocorrection candidate.
  *
  * Every other case falls back to no suggestions: setting off, model files
  * missing or failing their checksum or load, non-English locale, Zhuyin active,
