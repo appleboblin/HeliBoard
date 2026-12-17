@@ -275,20 +275,15 @@ internal class NativeWord(val bytes: ByteArray, val score: Double) {
 }
 
 internal object NativeLibrary {
-    private var loaded = false
+    private fun createLoader() = ModelLibraryLoader(
+        hasRequiredCpuFeatures = CpuFeatures::hasRequiredFeatures,
+        loadNamedLibrary = { System.loadLibrary(it) },
+        loadHostLibrary = { System.load(it) },
+    )
 
-    @Synchronized
-    fun load() {
-        if (loaded) {
-            return
-        }
-        val explicit = System.getProperty("englishModel.hostLibrary")
-            ?: System.getenv("ENGLISH_MODEL_HOST_LIBRARY")
-        if (explicit.isNullOrBlank()) {
-            System.loadLibrary("latinime_model")
-        } else {
-            System.load(explicit)
-        }
-        loaded = true
-    }
+    /** Replaced only by tests to fake the CPU check or record library loads. */
+    @Volatile
+    internal var loader: ModelLibraryLoader = createLoader()
+
+    fun load() = loader.load()
 }

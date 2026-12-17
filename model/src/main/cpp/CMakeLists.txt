@@ -39,6 +39,14 @@ set(GGML_LLAMAFILE OFF CACHE BOOL "" FORCE)
 set(GGML_BACKEND_DL OFF CACHE BOOL "" FORCE)
 set(GGML_RPC OFF CACHE BOOL "" FORCE)
 
+if(ANDROID AND ANDROID_ABI STREQUAL "arm64-v8a")
+    # The arm64 model library is built for ARMv8.2-A with dot product and FP16.
+    # The app checks HWCAP at runtime in latinime_cpu_features, built at the
+    # baseline, and never loads liblatinime_model.so without them. x86_64 stays
+    # as it is.
+    set(GGML_CPU_ARM_ARCH "armv8.2-a+dotprod+fp16" CACHE STRING "ggml: CPU architecture for ARM" FORCE)
+endif()
+
 add_subdirectory("${LLAMA_CPP_DIR}" "${CMAKE_BINARY_DIR}/llama.cpp" EXCLUDE_FROM_ALL)
 
 if(ANDROID)
@@ -55,6 +63,12 @@ add_library(latinime_model SHARED
     sha256.cpp
     jni_bridge.cpp
 )
+if(ANDROID)
+    # Small baseline library for the runtime CPU check, loaded before
+    # liblatinime_model.so. It is deliberately not built with GGML_CPU_ARM_ARCH.
+    add_library(latinime_cpu_features SHARED cpu_features.cpp)
+    target_link_options(latinime_cpu_features PRIVATE "-Wl,--strip-all")
+endif()
 target_include_directories(latinime_model PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(latinime_model PRIVATE llama)
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
