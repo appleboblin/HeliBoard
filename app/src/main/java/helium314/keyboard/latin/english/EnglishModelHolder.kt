@@ -15,14 +15,30 @@ import helium314.keyboard.latin.utils.Log
 internal class EnglishModelHolder {
     private val lock = Any()
     private val engineLock = Any()
+    // Guards the engine lifetime against cancelSearch and close. It is never
+    // held while a native search runs, so cancelling from the main thread does
+    // not wait on the model.
+    private val cancelLock = Any()
     private var owners = 0
     private var state = State.IDLE
     private var engine: EnglishModelEngine? = null
     private var activeSearches = 0
     private var closingSearches = false
     private var discardLoad = false
+    private var activeSearchId = 0L
 
     private enum class State { IDLE, LOADING, READY, FAILED }
+
+    internal sealed class SearchOutcome<out T> {
+        data class Done<T>(val value: T) : SearchOutcome<T>()
+        object Cancelled : SearchOutcome<Nothing>()
+        object Unavailable : SearchOutcome<Nothing>()
+    }
+
+    private sealed class EngineAttempt<out T> {
+        data class Done<T>(val value: T) : EngineAttempt<T>()
+        object Retry : EngineAttempt<Nothing>()
+    }
 
     fun retain() {
         synchronized(lock) { owners++ }
@@ -54,9 +70,11 @@ internal class EnglishModelHolder {
                 else -> false
             }
         }
-        if (shouldStart) {
-            Thread({ load(openModel) }, "EnglishModelLoader").apply { isDaemon = true }.start()
-        }
+        if (shouldStart) spawnLoad(openModel)
+    }
+
+    private fun spawnLoad(openModel: () -> EnglishModelEngine) {
+        Thread({ load(openModel) }, "EnglishModelLoader").apply { isDaemon = true }.start()
     }
 
     private fun load(openModel: () -> EnglishModelEngine) {
@@ -115,18 +133,104 @@ internal class EnglishModelHolder {
 
     /**
      * Waits on a worker thread until a load finishes, or until [cancelled]
-     * becomes true. Returns whether the engine is ready to use.
+     * becomes true, then runs [block] on the ready engine. When the engine was
+     * released while this search was queued, starts the load again if an owner
+     * remains and [canRestart] allows it. Returns without waiting when no
+     * engine can be used.
      */
-    fun awaitReady(cancelled: () -> Boolean): Boolean {
-        synchronized(lock) {
-            while (true) {
-                if (cancelled()) return false
+    fun <T> runSearch(
+        searchId: Long,
+        openModel: () -> EnglishModelEngine,
+        cancelled: () -> Boolean,
+        canRestart: () -> Boolean,
+        block: (EnglishModelEngine) -> T,
+    ): SearchOutcome<T> {
+        while (true) {
+            if (cancelled()) return SearchOutcome.Cancelled
+            var startLoad = false
+            var ready = false
+            var waitForChange = false
+            synchronized(lock) {
                 when (state) {
-                    State.LOADING -> (lock as java.lang.Object).wait(50)
-                    State.READY -> return true
-                    State.IDLE, State.FAILED -> return false
+                    State.LOADING -> waitForChange = true
+                    State.READY -> {
+                        if (closingSearches) waitForChange = true else ready = true
+                    }
+                    State.IDLE -> {
+                        if (owners == 0 || !canRestart()) return SearchOutcome.Unavailable
+                        state = State.LOADING
+                        discardLoad = false
+                        notifyWaiters()
+                        startLoad = true
+                        waitForChange = true
+                    }
+                    State.FAILED -> return SearchOutcome.Unavailable
                 }
             }
+            if (startLoad) spawnLoad(openModel)
+            if (ready) {
+                when (val attempt = runEngine(searchId, block)) {
+                    is EngineAttempt.Done -> return SearchOutcome.Done(attempt.value)
+                    EngineAttempt.Retry -> continue
+                }
+            }
+            if (waitForChange) {
+                synchronized(lock) {
+                    if (cancelled()) return SearchOutcome.Cancelled
+                    val stillWaiting =
+                        state == State.LOADING || (state == State.READY && closingSearches)
+                    if (stillWaiting) {
+                        (lock as java.lang.Object).wait(50)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun <T> runEngine(searchId: Long, block: (EnglishModelEngine) -> T): EngineAttempt<T> {
+        synchronized(engineLock) {
+            val current = synchronized(lock) {
+                if (state != State.READY || closingSearches) return EngineAttempt.Retry
+                val loadedEngine = engine ?: return EngineAttempt.Retry
+                activeSearches++
+                loadedEngine
+            }
+            synchronized(cancelLock) { activeSearchId = searchId }
+            var attempt: EngineAttempt<T> = EngineAttempt.Retry
+            try {
+                attempt = EngineAttempt.Done(block(current))
+            } finally {
+                val toClose = synchronized(lock) {
+                    activeSearches--
+                    if (activeSearches == 0 && closingSearches) {
+                        closingSearches = false
+                        engine = null
+                        state = State.IDLE
+                        notifyWaiters()
+                        current
+                    } else {
+                        null
+                    }
+                }
+                synchronized(cancelLock) {
+                    if (activeSearchId == searchId) activeSearchId = 0
+                    if (toClose != null) runCatching { toClose.close() }
+                }
+            }
+            return attempt
+        }
+    }
+
+    /**
+     * Cancels the running search only if it has [searchId]. The engine cannot
+     * be closed while the cancel call is in progress.
+     */
+    fun cancelSearch(searchId: Long) {
+        if (searchId <= 0L) return
+        synchronized(cancelLock) {
+            if (activeSearchId != searchId) return
+            val current = synchronized(lock) { engine } ?: return
+            runCatching { current.cancelSearch() }
         }
     }
 
@@ -136,33 +240,15 @@ internal class EnglishModelHolder {
 
     /** Runs [block] on the ready engine, or returns null without waiting. */
     fun <T> withEngine(block: (EnglishModelEngine) -> T): T? {
-        synchronized(engineLock) {
-            val current = synchronized(lock) {
-                if (state != State.READY || closingSearches) return null
-                val loadedEngine = engine ?: return null
-                activeSearches++
-                loadedEngine
-            }
-            try {
-                return block(current)
-            } finally {
-                val toClose = synchronized(lock) {
-                    activeSearches--
-                    if (activeSearches == 0 && closingSearches) {
-                        closingSearches = false
-                        engine = null
-                        state = State.IDLE
-                        current
-                    } else {
-                        null
-                    }
-                }
-                if (toClose != null) closeQuietly(toClose)
-            }
+        return when (val attempt = runEngine(0L, block)) {
+            is EngineAttempt.Done -> attempt.value
+            EngineAttempt.Retry -> null
         }
     }
 
     private fun closeQuietly(model: EnglishModelEngine) {
-        runCatching { model.close() }
+        synchronized(cancelLock) {
+            runCatching { model.close() }
+        }
     }
 }

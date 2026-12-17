@@ -14,6 +14,7 @@ import java.util.Locale
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * The `model` dictionary: English next-word suggestions from the bundled
@@ -60,11 +61,8 @@ class ModelDictionary internal constructor(
     private var completedKey: String? = null
     private var completedWords: List<WordScore> = emptyList()
 
-    private class SearchTask(val key: String) {
+    private class SearchTask(val id: Long, val key: String) {
         val cancelled = AtomicBoolean(false)
-
-        @Volatile
-        var runningEngine: EnglishModelEngine? = null
     }
 
     init {
@@ -128,7 +126,7 @@ class ModelDictionary internal constructor(
             invalidateAll()
             return null
         }
-        val key = context.toString().trimEnd()
+        val key = context.toString()
         holder.start(openModel)
 
         var taskToCancel: SearchTask? = null
@@ -148,7 +146,7 @@ class ModelDictionary internal constructor(
                     if (current != null) {
                         taskToCancel = current
                     }
-                    val task = SearchTask(key)
+                    val task = SearchTask(searchIds.incrementAndGet(), key)
                     activeTask = task
                     activeKey = key
                     taskToStart = task
@@ -170,31 +168,34 @@ class ModelDictionary internal constructor(
             return
         }
         val key = task.key
-        if (!holder.awaitReady { task.cancelled.get() }) {
-            clearTaskIfCurrent(task)
-            return
-        }
         val words: List<WordScore>? = try {
-            holder.withEngine { model ->
-                if (task.cancelled.get()) return@withEngine null
-                task.runningEngine = model
+            val outcome = holder.runSearch(
+                searchId = task.id,
+                openModel = openModel,
+                cancelled = task.cancelled::get,
+                canRestart = { settingsProvider()?.mUseEnglishModel == true },
+            ) { model ->
+                if (task.cancelled.get()) return@runSearch null
+                val searchStart = System.nanoTime()
                 try {
-                    if (task.cancelled.get()) return@withEngine null
-                    val searchStart = System.nanoTime()
-                    try {
-                        val tokens = model.tokenize(key)
-                        val contextIds = if (tokens.size > MAX_CONTEXT_TOKENS) {
-                            tokens.copyOfRange(tokens.size - MAX_CONTEXT_TOKENS, tokens.size)
-                        } else {
-                            tokens
-                        }
-                        model.nextWords(contextIds)
-                    } finally {
-                        val elapsedMs = (System.nanoTime() - searchStart) / 1_000_000
-                        Log.i(TAG, "English model search took $elapsedMs ms")
+                    val tokens = model.tokenize(key.trimEnd(' '))
+                    val contextIds = if (tokens.size > MAX_CONTEXT_TOKENS) {
+                        tokens.copyOfRange(tokens.size - MAX_CONTEXT_TOKENS, tokens.size)
+                    } else {
+                        tokens
                     }
+                    model.nextWords(contextIds)
                 } finally {
-                    task.runningEngine = null
+                    val elapsedMs = (System.nanoTime() - searchStart) / 1_000_000
+                    Log.i(TAG, "English model search took $elapsedMs ms")
+                }
+            }
+            when (outcome) {
+                is EnglishModelHolder.SearchOutcome.Done -> outcome.value
+                EnglishModelHolder.SearchOutcome.Cancelled,
+                EnglishModelHolder.SearchOutcome.Unavailable -> {
+                    clearTaskIfCurrent(task)
+                    return
                 }
             }
         } catch (error: Throwable) {
@@ -203,7 +204,6 @@ class ModelDictionary internal constructor(
             return
         }
         if (words == null) {
-            // The engine is still loading or closing; a later update may retry.
             clearTaskIfCurrent(task)
             return
         }
@@ -226,9 +226,7 @@ class ModelDictionary internal constructor(
 
     private fun cancelTask(task: SearchTask) {
         if (task.cancelled.compareAndSet(false, true)) {
-            task.runningEngine?.let { engine ->
-                runCatching { engine.cancelSearch() }
-            }
+            holder.cancelSearch(task.id)
         }
     }
 
@@ -318,6 +316,7 @@ class ModelDictionary internal constructor(
         const val MAX_CONTEXT_TOKENS = 32
         private const val MODEL_SCORE_BASE = 199
         internal val sharedHolder = EnglishModelHolder()
+        private val searchIds = AtomicLong(0)
         private val sharedSearchExecutor: Executor = SharedSearchExecutor
     }
 }

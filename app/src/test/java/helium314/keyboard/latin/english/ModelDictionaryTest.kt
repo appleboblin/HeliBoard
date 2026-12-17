@@ -25,7 +25,10 @@ import java.io.FileNotFoundException
 import java.util.Collections
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -126,13 +129,28 @@ class ModelDictionaryTest {
         openModel: () -> EnglishModelEngine = { engine },
         modelHolder: EnglishModelHolder = holder,
         settingsProvider: (() -> SettingsValues?)? = null,
-    ) = ModelDictionary(
-        locale = locale,
-        environmentProvider = { environment },
-        openModel = openModel,
-        settingsProvider = settingsProvider ?: { settings },
-        holder = modelHolder,
-    )
+        searchExecutor: Executor? = null,
+    ): ModelDictionary {
+        val provider = settingsProvider ?: { settings }
+        return if (searchExecutor == null) {
+            ModelDictionary(
+                locale = locale,
+                environmentProvider = { environment },
+                openModel = openModel,
+                settingsProvider = provider,
+                holder = modelHolder,
+            )
+        } else {
+            ModelDictionary(
+                locale = locale,
+                environmentProvider = { environment },
+                openModel = openModel,
+                settingsProvider = provider,
+                holder = modelHolder,
+                searchExecutor = searchExecutor,
+            )
+        }
+    }
 
     private val defaultComposedData = ComposedData(InputPointers(1), false, "")
 
@@ -578,6 +596,226 @@ class ModelDictionaryTest {
         val loggedText = logs.joinToString("\n") { "${it.msg}\n${it.throwable?.stackTraceToString().orEmpty()}" }
         assertFalse(loggedText.contains(secretText), loggedText)
         assertFalse(loggedText.contains("secret"), loggedText)
+    }
+
+    @Test fun cancelSearchOnlyCancelsMatchingSearchId() {
+        val searchStarted = CountDownLatch(1)
+        val releaseSearch = CountDownLatch(1)
+        val cancelCalls = AtomicInteger(0)
+        val engine = object : EnglishModelEngine {
+            override fun tokenize(text: String): IntArray = intArrayOf(1, 2, 3)
+
+            override fun nextWords(contextIds: IntArray): List<WordScore> {
+                searchStarted.countDown()
+                assertTrue(releaseSearch.await(5, TimeUnit.SECONDS), "search was not released")
+                return listOf(WordScore("end", -0.1))
+            }
+
+            override fun cancelSearch() {
+                cancelCalls.incrementAndGet()
+            }
+
+            override fun close() {}
+        }
+        holder.retain()
+        holder.start { engine }
+        assertTrue(awaitCondition { holder.withEngine { true } == true }, "the engine never loaded")
+
+        val outcome = arrayOfNulls<EnglishModelHolder.SearchOutcome<List<WordScore>>>(1)
+        val search = Thread {
+            outcome[0] = holder.runSearch(
+                searchId = 11L,
+                openModel = { engine },
+                cancelled = { false },
+                canRestart = { true },
+            ) { model -> model.nextWords(intArrayOf(1, 2, 3)) }
+        }.apply { start() }
+        assertTrue(searchStarted.await(5, TimeUnit.SECONDS))
+
+        holder.cancelSearch(12L)
+        assertEquals(0, cancelCalls.get(), "a stale search id cancelled the current search")
+        holder.cancelSearch(11L)
+        assertEquals(1, cancelCalls.get())
+
+        releaseSearch.countDown()
+        search.join(5000)
+        assertFalse(search.isAlive)
+        assertTrue(outcome[0] is EnglishModelHolder.SearchOutcome.Done)
+        holder.releaseOwner()
+    }
+
+    @Test fun releaseDuringRunningSearchThenCancelDoesNotRaceCloseOrCancelNextSearch() {
+        val first = object : EnglishModelEngine {
+            val searchStarted = CountDownLatch(1)
+            val releaseSearch = CountDownLatch(1)
+            val cancelStarted = CountDownLatch(1)
+            val releaseCancel = CountDownLatch(1)
+
+            @Volatile
+            var closed = false
+
+            @Volatile
+            var cancelSawClosed = false
+
+            override fun tokenize(text: String): IntArray = intArrayOf(1, 2, 3)
+
+            override fun nextWords(contextIds: IntArray): List<WordScore> {
+                searchStarted.countDown()
+                assertTrue(releaseSearch.await(5, TimeUnit.SECONDS), "search was not released")
+                return listOf(WordScore("end", -0.1))
+            }
+
+            override fun cancelSearch() {
+                cancelStarted.countDown()
+                assertTrue(releaseCancel.await(5, TimeUnit.SECONDS), "cancel was not released")
+                if (closed) cancelSawClosed = true
+            }
+
+            override fun close() {
+                closed = true
+            }
+        }
+        val second = object : EnglishModelEngine {
+            val cancelCalls = AtomicInteger(0)
+
+            @Volatile
+            var closed = false
+
+            override fun tokenize(text: String): IntArray = intArrayOf(4, 5, 6)
+
+            override fun nextWords(contextIds: IntArray): List<WordScore> =
+                listOf(WordScore("next", -0.1))
+
+            override fun cancelSearch() {
+                cancelCalls.incrementAndGet()
+            }
+
+            override fun close() {
+                closed = true
+            }
+        }
+        val opens = AtomicInteger(0)
+        val openModel = {
+            if (opens.getAndIncrement() == 0) first as EnglishModelEngine else second
+        }
+        val runEnvironment = FakeEnvironment(contextText = "I am going to the ")
+        val running = dictionary(
+            settings = settings(useModel = true),
+            environment = runEnvironment,
+            openModel = openModel,
+        )
+        val off = dictionary(
+            settings = settings(useModel = false),
+            environment = FakeEnvironment(),
+            openModel = { error("setting off must not open the model") },
+        )
+        assertNull(suggestionsFor(running))
+        assertTrue(first.searchStarted.await(5, TimeUnit.SECONDS))
+
+        // Setting off on another English group releases the shared holder.
+        assertNull(suggestionsFor(off))
+
+        val canceller = Thread {
+            suggestionsFor(running, ComposedData(InputPointers(1), false, "t"))
+        }.apply { start() }
+        assertTrue(first.cancelStarted.await(5, TimeUnit.SECONDS))
+        first.releaseSearch.countDown()
+        // Let the search finish; with the old code it closes the engine while
+        // cancelSearch is still blocked.
+        awaitCondition(500) { first.closed }
+        first.releaseCancel.countDown()
+        canceller.join(5000)
+        assertFalse(canceller.isAlive)
+        assertFalse(first.cancelSawClosed, "cancelSearch ran after the engine closed")
+        assertTrue(first.closed)
+
+        runEnvironment.contextText = "The weather is really "
+        val nextWords = assertNotNull(awaitSuggestions(running))
+        assertEquals(listOf("next"), nextWords.map { it.word })
+        assertEquals(0, second.cancelCalls.get(), "the stale cancel hit the next search")
+        assertEquals(2, opens.get())
+        assertFalse(second.closed)
+        running.close()
+        off.close()
+        assertTrue(second.closed)
+    }
+
+    @Test fun queuedSearchAfterReleaseRestartsTheLoad() {
+        val firstStarted = CountDownLatch(1)
+        val releaseFirst = CountDownLatch(1)
+        val opens = AtomicInteger(0)
+        val openModel: () -> EnglishModelEngine = {
+            val index = opens.getAndIncrement()
+            object : EnglishModelEngine {
+                override fun tokenize(text: String): IntArray = intArrayOf(1, 2, 3)
+
+                override fun nextWords(contextIds: IntArray): List<WordScore> {
+                    if (index == 0) {
+                        firstStarted.countDown()
+                        assertTrue(
+                            releaseFirst.await(5, TimeUnit.SECONDS),
+                            "the first search was not released",
+                        )
+                    }
+                    return listOf(WordScore("end", -0.1))
+                }
+
+                override fun close() {}
+            }
+        }
+        val executor = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "queued-search-test").apply { isDaemon = true }
+        }
+        val firstEnvironment = FakeEnvironment(contextText = "I am going to the ")
+        val secondEnvironment = FakeEnvironment(contextText = "The weather is really ")
+        val first = dictionary(
+            environment = firstEnvironment,
+            openModel = openModel,
+            searchExecutor = executor,
+        )
+        val second = dictionary(
+            environment = secondEnvironment,
+            openModel = openModel,
+            searchExecutor = executor,
+        )
+        try {
+            assertNull(suggestionsFor(first))
+            assertTrue(firstStarted.await(5, TimeUnit.SECONDS))
+            // The second search queues behind the first on the one worker.
+            assertNull(suggestionsFor(second))
+            holder.releaseEngine()
+            releaseFirst.countDown()
+
+            assertTrue(
+                awaitCondition { secondEnvironment.readyCount.get() == 1 },
+                "the queued search did not restart the load and notify the strip",
+            )
+            val suggestions = assertNotNull(suggestionsFor(second))
+            assertEquals(listOf("end"), suggestions.map { it.word })
+            assertEquals(2, opens.get())
+        } finally {
+            releaseFirst.countDown()
+            executor.shutdownNow()
+            first.close()
+            second.close()
+        }
+    }
+
+    @Test fun contextKeyKeepsNewlineAndTrailingSpacesOnlyAreDropped() {
+        val engine = FakeEngine()
+        val environment = FakeEnvironment(contextText = "I am going to the\n")
+        val dictionary = dictionary(environment = environment, engine = engine)
+
+        assertNotNull(awaitSuggestions(dictionary))
+        assertEquals(listOf("I am going to the\n"), engine.tokenizeInputs)
+
+        environment.contextText = "I am going to the "
+        assertNotNull(awaitSuggestions(dictionary))
+        assertEquals(
+            listOf("I am going to the\n", "I am going to the"),
+            engine.tokenizeInputs,
+            "a newline context was reused from the trailing-space cache entry",
+        )
     }
 
     @Test fun settingOffReleasesTheEngineAndTurningItOnReloads() {
