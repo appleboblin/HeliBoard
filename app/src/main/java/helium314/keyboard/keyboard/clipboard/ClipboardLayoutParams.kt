@@ -14,20 +14,18 @@ import helium314.keyboard.latin.utils.ResourceUtils
 class ClipboardLayoutParams(ctx: Context) {
 
     private val keyVerticalGap: Int
-    private val keyHorizontalGap: Int
     private val listHeight: Int
+    private val cardMargin: Int
     val bottomRowKeyboardHeight: Int
 
     init {
         val res = ctx.resources
         val sv = Settings.getValues()
         val defaultKeyboardHeight = ResourceUtils.getSecondaryKeyboardHeight(res, sv)
-        val defaultKeyboardWidth = ResourceUtils.getKeyboardWidth(ctx, sv)
 
         keyVerticalGap = (res.getFraction(R.fraction.config_key_vertical_gap_holo,
             defaultKeyboardHeight, defaultKeyboardHeight) * sv.mKeyGapScale).toInt()
-        keyHorizontalGap = (res.getFraction(R.fraction.config_key_horizontal_gap_holo,
-            defaultKeyboardWidth, defaultKeyboardWidth) * sv.mKeyGapScale).toInt()
+        cardMargin = res.getDimensionPixelSize(R.dimen.config_clipboard_card_gap) / 2
         val bottomPadding = (res.getFraction(R.fraction.config_keyboard_bottom_padding_holo,
                 defaultKeyboardHeight, defaultKeyboardHeight) * sv.mBottomPaddingScale).toInt()
         val topPadding = res.getFraction(R.fraction.config_keyboard_top_padding_holo,
@@ -45,14 +43,16 @@ class ClipboardLayoutParams(ctx: Context) {
             height = listHeight
             recycler.layoutParams = this
         }
+        // half the gap on the list and half on each item gives the same gap around the grid edge
+        recycler.setPadding(cardMargin, cardMargin, cardMargin, cardMargin)
     }
 
     fun setItemProperties(view: View) {
         (view.layoutParams as RecyclerView.LayoutParams).apply {
-            topMargin = keyHorizontalGap / 2
-            bottomMargin = keyVerticalGap / 2
-            marginStart = keyHorizontalGap / 2
-            marginEnd = keyHorizontalGap / 2
+            topMargin = cardMargin
+            bottomMargin = cardMargin
+            marginStart = cardMargin
+            marginEnd = cardMargin
             view.layoutParams = this
         }
     }

@@ -26,7 +26,6 @@ class ClipboardAdapter(
     var clipboardHistoryManager: ClipboardHistoryManager? = null
 
     var pinnedIconResId = 0
-    var itemBackgroundId = 0
     var itemTypeFace: Typeface? = null
     var itemTextColor = 0
     var itemTextSize = 0f
@@ -58,10 +57,9 @@ class ClipboardAdapter(
                 setOnClickListener(this@ViewHolder)
                 setOnTouchListener(this@ViewHolder)
                 setOnLongClickListener(this@ViewHolder)
-                setBackgroundResource(itemBackgroundId)
                 isHapticFeedbackEnabled = false
             }
-            Settings.getValues().mColors.setBackground(view, ColorType.KEY_BACKGROUND)
+            Settings.getValues().mColors.setBackground(view, ColorType.CLIPBOARD_SUGGESTION_BACKGROUND)
             pinnedIconView = view.findViewById<ImageView>(R.id.clipboard_entry_pinned_icon).apply {
                 visibility = View.GONE
                 setImageResource(pinnedIconResId)

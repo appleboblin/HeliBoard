@@ -50,7 +50,6 @@ class ClipboardHistoryView @JvmOverloads constructor(
 
     private val clipboardLayoutParams = ClipboardLayoutParams(context)
     private val pinIconId: Int
-    private val keyBackgroundId: Int
 
     private lateinit var clipboardRecyclerView: ClipboardHistoryRecyclerView
     private lateinit var placeholderView: TextView
@@ -65,10 +64,6 @@ class ClipboardHistoryView @JvmOverloads constructor(
                 R.styleable.ClipboardHistoryView, defStyle, R.style.ClipboardHistoryView)
         pinIconId = clipboardViewAttr.getResourceId(R.styleable.ClipboardHistoryView_iconPinnedClip, 0)
         clipboardViewAttr.recycle()
-        @SuppressLint("UseKtx") // suggestion does not work
-        val keyboardViewAttr = context.obtainStyledAttributes(attrs, R.styleable.KeyboardView, defStyle, R.style.KeyboardView)
-        keyBackgroundId = keyboardViewAttr.getResourceId(R.styleable.KeyboardView_keyBackground, 0)
-        keyboardViewAttr.recycle()
         fitsSystemWindows = true
     }
 
@@ -86,7 +81,6 @@ class ClipboardHistoryView @JvmOverloads constructor(
         if (this::clipboardAdapter.isInitialized) return
         val colors = Settings.getValues().mColors
         clipboardAdapter = ClipboardAdapter(clipboardLayoutParams, this).apply {
-            itemBackgroundId = keyBackgroundId
             pinnedIconResId = pinIconId
         }
         placeholderView = findViewById(R.id.clipboard_empty_view)
@@ -112,7 +106,6 @@ class ClipboardHistoryView @JvmOverloads constructor(
 
     private fun setupClipKey(params: KeyDrawParams) {
         clipboardAdapter.apply {
-            itemBackgroundId = keyBackgroundId
             itemTypeFace = params.mTypeface
             itemTextColor = params.mTextColor
             itemTextSize = params.mLabelSize.toFloat()
