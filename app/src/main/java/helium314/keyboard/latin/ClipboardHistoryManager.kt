@@ -161,7 +161,10 @@ class ClipboardHistoryManager(
 
     // We do not want to update history while user is visualizing it, so we check retention only
     // when history is about to be shown
-    fun prepareClipboardHistory() = clipboardDao?.clearOldClips(true)
+    fun prepareClipboardHistory() {
+        clipboardDao?.clearOldClips(true)
+        clipboardDao?.clearExcessClips()
+    }
 
     fun getHistorySize() = clipboardDao?.count() ?: 0
 

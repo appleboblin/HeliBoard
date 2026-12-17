@@ -210,6 +210,28 @@
     <string name="enable_clipboard_history_summary">If disabled, clipboard key will paste clipboard content if any</string>
     <!-- Preferences item for controlling clipboard history retention time -->
     <string name="clipboard_history_retention_time">History retention time</string>
+    <!-- Clipboard history retention option to keep clips for 10 minutes -->
+    <string name="clipboard_history_retention_10_minutes">10 minutes</string>
+    <!-- Clipboard history retention option to keep clips for 1 hour -->
+    <string name="clipboard_history_retention_1_hour">1 hour</string>
+    <!-- Clipboard history retention option to keep clips for 1 day -->
+    <string name="clipboard_history_retention_1_day">1 day</string>
+    <!-- Clipboard history retention option to keep clips for 1 week -->
+    <string name="clipboard_history_retention_1_week">1 week</string>
+    <!-- Clipboard history retention option to keep clips for 30 days -->
+    <string name="clipboard_history_retention_30_days">30 days</string>
+    <!-- Clipboard history retention option to keep clips forever -->
+    <string name="clipboard_history_retention_forever">Forever</string>
+    <!-- Preferences item for the number of clips kept in clipboard history -->
+    <string name="clipboard_history_count_limit">Number of clips</string>
+    <!-- Clipboard history size option to keep 10 clips -->
+    <string name="clipboard_history_count_10">10 clips</string>
+    <!-- Clipboard history size option to keep 25 clips -->
+    <string name="clipboard_history_count_25">25 clips</string>
+    <!-- Clipboard history size option to keep 50 clips -->
+    <string name="clipboard_history_count_50">50 clips</string>
+    <!-- Clipboard history size option to keep 100 clips -->
+    <string name="clipboard_history_count_100">100 clips</string>
     <!-- Preferences item for showing pinned clipboard items first -->
     <string name="clipboard_history_pinned_first">Show pinned items on top</string>
     <!-- Preferences item for extending the clipboard history to files (images or others) -->

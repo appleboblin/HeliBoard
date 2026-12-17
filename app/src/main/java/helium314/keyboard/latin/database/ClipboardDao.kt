@@ -11,6 +11,7 @@ import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
 import androidx.core.database.getStringOrNull
 import helium314.keyboard.latin.ClipboardHistoryEntry
+import helium314.keyboard.latin.ClipboardHistoryLimits
 import helium314.keyboard.latin.common.FileUtils
 import helium314.keyboard.latin.settings.Defaults
 import helium314.keyboard.latin.settings.Settings
@@ -22,7 +23,7 @@ import kotlin.collections.joinToString
 
 /** Class providing cached access to the clipboard table */
 // currently we should not need to worry about synchronizing access (though maybe we could addClip in a coroutine, then it might be relevant)
-class ClipboardDao private constructor(private val db: Database) {
+class ClipboardDao private constructor(private val db: Database, private val prefs: SharedPreferences) {
     interface Listener {
         fun onClipInserted(position: Int)
         fun onClipsRemoved(position: Int, count: Int)
@@ -132,6 +133,7 @@ class ClipboardDao private constructor(private val db: Database) {
             deleteIfSizeExceeded(context.prefs())
         cache.add(entry)
         cache.sort()
+        clearExcessClips()
         listener?.onClipInserted(cache.indexOf(entry))
     }
 
@@ -194,11 +196,25 @@ class ClipboardDao private constructor(private val db: Database) {
             return
 
         lastClearOldClips = SystemClock.elapsedRealtime()
-        val retentionTime = Settings.getValues()?.mClipboardHistoryRetentionTime ?: 121L
-        if (retentionTime > 120) return
+        val retentionTime = ClipboardHistoryLimits.normalizeRetentionTime(
+            prefs.getInt(Settings.PREF_CLIPBOARD_HISTORY_RETENTION_TIME, Defaults.PREF_CLIPBOARD_HISTORY_RETENTION_TIME)
+        )
+        if (retentionTime == ClipboardHistoryLimits.RETENTION_FOREVER) return
         val minTime = System.currentTimeMillis() - retentionTime * 60 * 1000L
         val toRemove = cache.filter { it.timeStamp < minTime && !it.isPinned }
         delete(toRemove)
+    }
+
+    /** Deletes the oldest unpinned clips until the unpinned count is within the limit. */
+    fun clearExcessClips() = synchronized(this) {
+        if (listener != null)
+            return@synchronized // never clear when clipboard is visible
+        val limit = prefs.getInt(Settings.PREF_CLIPBOARD_HISTORY_COUNT_LIMIT, Defaults.PREF_CLIPBOARD_HISTORY_COUNT_LIMIT)
+        if (limit <= ClipboardHistoryLimits.COUNT_NO_LIMIT) return@synchronized
+        val unpinned = cache.filter { !it.isPinned }
+            .sortedWith(compareBy<ClipboardHistoryEntry> { it.timeStamp }.thenBy { it.id })
+        if (unpinned.size > limit)
+            delete(unpinned.take(unpinned.size - limit))
     }
 
     fun clearNonPinned() {
@@ -277,7 +293,7 @@ class ClipboardDao private constructor(private val db: Database) {
         fun getInstance(context: Context): ClipboardDao? {
             if (instance == null)
                 try {
-                    instance = ClipboardDao(Database.getInstance(context))
+                    instance = ClipboardDao(Database.getInstance(context), context.prefs())
                     clipFilesDir = File(context.filesDir, "clipboard")
                     clipFilesDir.mkdirs()
                     instance?.cleanupFiles(context.prefs())
@@ -285,6 +301,10 @@ class ClipboardDao private constructor(private val db: Database) {
                     Log.e(TAG, "can't create ClipboardDao", e)
                 }
             return instance
+        }
+
+        internal fun resetForTesting() {
+            instance = null
         }
 
         private fun ClipDescription.getMimeTypes(): List<String> {
