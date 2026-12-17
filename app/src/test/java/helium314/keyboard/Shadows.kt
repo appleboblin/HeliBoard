@@ -3,6 +3,7 @@ package helium314.keyboard
 
 import android.content.Context
 import android.inputmethodservice.InputMethodService
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.text.InputType
@@ -158,6 +159,9 @@ class ShadowInputMethodService {
         var currentInputType = InputType.TYPE_CLASS_TEXT
         var currentImeOptions = 0
         var lastEditorAction = 0
+        var contentMimeTypes: Array<String>? = null
+        var lastCommittedContentUri: Uri? = null
+        var lastCommittedContentMimeType: String? = null
 
         // convenience for access
         val textBeforeCursor get() = text.substring(0, selectionStart)
@@ -179,6 +183,9 @@ class ShadowInputMethodService {
             currentInputType = InputType.TYPE_CLASS_TEXT
             currentImeOptions = 0
             lastEditorAction = 0
+            contentMimeTypes = null
+            lastCommittedContentUri = null
+            lastCommittedContentMimeType = null
         }
     }
 
@@ -199,6 +206,7 @@ class ShadowInputMethodService {
     fun getCurrentInputEditorInfo() = EditorInfo().apply {
         inputType = currentInputType
         imeOptions = currentImeOptions
+        contentMimeTypes = ShadowInputMethodService.contentMimeTypes
         // anything else?
     }
     @Implementation
@@ -368,6 +376,10 @@ class ShadowInputMethodService {
         override fun performPrivateCommand(p0: String?, p1: Bundle?): Boolean = TODO("Not yet implemented")
         override fun getHandler(): Handler = TODO("Not yet implemented")
         override fun closeConnection() = TODO("Not yet implemented")
-        override fun commitContent(p0: InputContentInfo, p1: Int, p2: Bundle?): Boolean = TODO("Not yet implemented")
+        override fun commitContent(p0: InputContentInfo, p1: Int, p2: Bundle?): Boolean {
+            lastCommittedContentUri = p0.contentUri
+            lastCommittedContentMimeType = p0.description.getMimeType(0)
+            return true
+        }
     }
 }

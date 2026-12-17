@@ -103,6 +103,7 @@
     <dimen name="config_clipboard_card_corner_radius">12dp</dimen>
     <dimen name="config_clipboard_card_padding">12dp</dimen>
     <dimen name="config_clipboard_card_gap">6dp</dimen>
+    <dimen name="config_clipboard_image_max_height">120dp</dimen>
 
     <!-- Inset used in Accessibility mode to avoid accidental key presses when a finger slides off the screen. -->
     <dimen name="config_accessibility_edge_slop">8dp</dimen>

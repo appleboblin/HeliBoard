@@ -198,7 +198,7 @@ class ClipboardHistoryManager(
         if (!hasText && !hasImage) return null
         val timeStamp = ClipboardManagerCompat.getClipTimestamp(clipData)
         if (System.currentTimeMillis() - timeStamp > RECENT_TIME_MILLIS) return null
-        val content = clipItem.coerceToText(latinIME)
+        val content = if (hasText) clipItem.coerceToText(latinIME).toString() else ""
 
         // create the view
         val binding = ClipboardSuggestionBinding.inflate(LayoutInflater.from(latinIME), parent, false)
@@ -216,9 +216,19 @@ class ClipboardHistoryManager(
         }
         val onClickListener = View.OnClickListener {
             dontShowCurrentSuggestion = true
-            if (hasText) latinIME.onTextInput(content.toString())
-            else latinIME.onEvent(Event.createSoftwareKeypressEvent(KeyCode.CLIPBOARD_PASTE, 0,
-                Constants.NOT_A_COORDINATE, Constants.NOT_A_COORDINATE, false))
+            if (hasText) {
+                latinIME.onTextInput(content)
+            } else {
+                val uri = clipItem.uri
+                if (uri != null && uri.scheme == "content") {
+                    latinIME.mKeyboardActionListener.onContent(
+                        InputContentInfoCompat(uri, clipData.description, null)
+                    )
+                } else {
+                    latinIME.onEvent(Event.createSoftwareKeypressEvent(KeyCode.CLIPBOARD_PASTE, 0,
+                        Constants.NOT_A_COORDINATE, Constants.NOT_A_COORDINATE, false))
+                }
+            }
             AudioAndHapticFeedbackManager.getInstance().performHapticAndAudioFeedback(KeyCode.NOT_SPECIFIED, it, HapticEvent.KEY_PRESS)
             binding.root.isGone = true
         }

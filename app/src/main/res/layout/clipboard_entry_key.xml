@@ -33,6 +33,8 @@
             android:layout_height="wrap_content"
             android:layout_gravity="center_horizontal"
             android:adjustViewBounds="true"
+            android:maxHeight="@dimen/config_clipboard_image_max_height"
+            android:scaleType="fitCenter"
             android:visibility="gone"/>
         <TextView
             android:id="@+id/clipboard_entry_text_content"
