@@ -121,7 +121,7 @@ public final class InputLogic {
     public void setFacilitator(DictionaryFacilitator facilitator) { // only for active gesture data gathering, remove when data gathering phase is done (end of 2026 latest)
         if (mDictionaryFacilitator == facilitator) return;
         mDictionaryFacilitator = facilitator;
-        mSuggest = new Suggest(mDictionaryFacilitator);
+        mSuggest = new Suggest(mDictionaryFacilitator, mLatinIME);
         attachEnglishModelEnvironment(facilitator);
     }
 
@@ -173,7 +173,7 @@ public final class InputLogic {
                 suggestionStripViewAccessor,
                 settingsValues -> TypingLogs.forSettings(mLatinIME, settingsValues));
         mInputLogicHandler = new InputLogicHandler(mLatinIME.mHandler, this);
-        mSuggest = new Suggest(dictionaryFacilitator);
+        mSuggest = new Suggest(dictionaryFacilitator, mLatinIME);
         mDictionaryFacilitator = dictionaryFacilitator;
         mEnglishModelEnvironment = new EnglishModelEnvironment() {
             @Override
@@ -454,6 +454,7 @@ public final class InputLogic {
         // Manual pick affects the contents of the editor, so we take note of this. It's important
         // for the sequence of language switching.
         inputTransaction.setDidAffectContents();
+        recordAutoCorrectUndoIfTypedWordPicked(settingsValues, suggestion);
         mConnection.beginBatchEdit();
         if (SpaceState.PHANTOM == mSpaceState && suggestion.length() > 0
                 // In the batch input mode, a manually picked suggested word should just replace
@@ -1672,6 +1673,25 @@ public final class InputLogic {
     }
 
     /**
+     * Counts an undo when the typed word is picked from the strip instead of the
+     * autocorrection the strip was offering.
+     */
+    private void recordAutoCorrectUndoIfTypedWordPicked(final SettingsValues settingsValues,
+            final String pickedWord) {
+        if (mJustRevertedACommit || !mWordComposer.isComposingWord()) return;
+        final SuggestedWords suggestedWords = mSuggestedWords;
+        if (!suggestedWords.getWillAutoCorrect()
+                || suggestedWords.size() <= SuggestedWords.INDEX_OF_AUTO_CORRECTION) {
+            return;
+        }
+        final String typedWord = mWordComposer.getTypedWord();
+        if (TextUtils.isEmpty(typedWord) || !pickedWord.equalsIgnoreCase(typedWord)) return;
+        final String correctedWord = suggestedWords.getWord(SuggestedWords.INDEX_OF_AUTO_CORRECTION);
+        if (TextUtils.isEmpty(correctedWord) || correctedWord.equals(typedWord)) return;
+        mSuggest.recordAutoCorrectUndo(settingsValues, typedWord, correctedWord);
+    }
+
+    /**
      * Handle a press on the language switch key (the "globe key")
      */
     private void handleLanguageSwitchKey() {
@@ -2103,6 +2123,8 @@ public final class InputLogic {
         final CharSequence originallyTypedWord = mLastComposedWord.mTypedWord;
         final CharSequence committedWord = mLastComposedWord.mCommittedWord;
         final String committedWordString = committedWord.toString();
+        mSuggest.recordAutoCorrectUndo(inputTransaction.getSettingsValues(),
+                originallyTypedWord.toString(), committedWordString);
         final int cancelLength = committedWord.length();
         final String separatorString = mLastComposedWord.mSeparatorString;
         // If our separator is a space, we won't actually commit it,

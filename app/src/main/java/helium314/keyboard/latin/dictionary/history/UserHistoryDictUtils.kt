@@ -33,6 +33,7 @@ object UserHistoryDictUtils {
     @JvmStatic
     fun removeAllUserHistoryDictionaries(context: Context) {
         Log.i("UserHistoryDictUtils", "remove user history dictionaries")
+        AutoCorrectUndoHistory.clear(context)
         synchronized(sLangUserHistoryDictCache) {
             for (entry
             in sLangUserHistoryDictCache.entries) {

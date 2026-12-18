@@ -109,6 +109,7 @@ class ZhuyinEngine private constructor(
          * use.
          */
         fun clearLearning(context: Context) {
+            helium314.keyboard.latin.dictionary.history.AutoCorrectUndoHistory.clear(context)
             try {
                 val loaded = instanceForTesting ?: processInstance
                 if (loaded != null) {
