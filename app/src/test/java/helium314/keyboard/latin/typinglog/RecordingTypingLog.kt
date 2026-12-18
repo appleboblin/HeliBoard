@@ -12,6 +12,7 @@ class RecordingTypingLog : TypingLog {
         val committedText: String,
         val contextBefore: String,
         val offered: List<String>,
+        val predicted: List<String>,
         val usedIndex: Int
     )
 
@@ -51,9 +52,10 @@ class RecordingTypingLog : TypingLog {
         committedText: String,
         contextBefore: String,
         offered: List<String>,
+        predicted: List<String>,
         usedIndex: Int
     ) {
-        commits += Commit(timeMs, language, typedText, committedText, contextBefore, offered, usedIndex)
+        commits += Commit(timeMs, language, typedText, committedText, contextBefore, offered, predicted, usedIndex)
     }
 
     override fun recordLetter(timeMs: Long, letter: String, xOffset: Float, yOffset: Float) {

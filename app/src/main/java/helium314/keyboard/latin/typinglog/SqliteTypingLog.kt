@@ -27,7 +27,7 @@ class SqliteTypingLog(context: Context) : TypingLog {
     private companion object {
         const val TAG = "SqliteTypingLog"
         const val DATABASE_NAME = "typing_log.db"
-        const val DATABASE_VERSION = 1
+        const val DATABASE_VERSION = 2
 
         const val TABLE_COMMITS = "commits"
         const val TABLE_LETTERS = "letters"
@@ -48,11 +48,37 @@ class SqliteTypingLog(context: Context) : TypingLog {
     private val database: SQLiteDatabase by lazy {
         appContext.noBackupFilesDir.mkdirs()
         SQLiteDatabase.openOrCreateDatabase(databaseFile, null).also { db ->
-            if (db.version != DATABASE_VERSION) {
-                createSchema(db)
-                db.version = DATABASE_VERSION
+            val oldVersion = db.version
+            if (oldVersion != DATABASE_VERSION) {
+                db.beginTransaction()
+                try {
+                    if (oldVersion != 0) migrate(db, oldVersion)
+                    createSchema(db)
+                    db.version = DATABASE_VERSION
+                    db.setTransactionSuccessful()
+                } finally {
+                    db.endTransaction()
+                }
             }
         }
+    }
+
+    private fun migrate(db: SQLiteDatabase, oldVersion: Int) {
+        if (oldVersion < 2 && !hasColumn(db, TABLE_COMMITS, "predicted")) {
+            db.execSQL(
+                "ALTER TABLE $TABLE_COMMITS ADD COLUMN predicted TEXT NOT NULL DEFAULT ''"
+            )
+        }
+    }
+
+    private fun hasColumn(db: SQLiteDatabase, table: String, column: String): Boolean {
+        db.rawQuery("PRAGMA table_info($table)", null).use { cursor ->
+            val nameIndex = cursor.getColumnIndexOrThrow("name")
+            while (cursor.moveToNext()) {
+                if (cursor.getString(nameIndex) == column) return true
+            }
+        }
+        return false
     }
 
     private fun createSchema(db: SQLiteDatabase) {
@@ -66,7 +92,8 @@ class SqliteTypingLog(context: Context) : TypingLog {
                 committed_text TEXT NOT NULL,
                 context_before TEXT NOT NULL,
                 offered TEXT NOT NULL,
-                used_index INTEGER NOT NULL
+                used_index INTEGER NOT NULL,
+                predicted TEXT NOT NULL DEFAULT ''
             )
             """.trimIndent()
         )
@@ -135,14 +162,19 @@ class SqliteTypingLog(context: Context) : TypingLog {
         committedText: String,
         contextBefore: String,
         offered: List<String>,
+        predicted: List<String>,
         usedIndex: Int
     ) {
         submit(TABLE_COMMITS) { db ->
+            val predictedJson = if (predicted.isEmpty()) "" else JSONArray(predicted).toString()
             db.execSQL(
                 "INSERT INTO $TABLE_COMMITS " +
-                    "(time_ms, language, typed_text, committed_text, context_before, offered, used_index) " +
-                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                arrayOf<Any>(timeMs, language, typedText, committedText, contextBefore, JSONArray(offered).toString(), usedIndex)
+                    "(time_ms, language, typed_text, committed_text, context_before, offered, used_index, predicted) " +
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                arrayOf<Any>(
+                    timeMs, language, typedText, committedText, contextBefore,
+                    JSONArray(offered).toString(), usedIndex, predictedJson
+                )
             )
         }
     }

@@ -572,6 +572,7 @@ class ZhuyinController(
                 edit.commit,
                 field.textBeforeCursor(20).toString(),
                 offered,
+                emptyList(),
                 usedIndex
             )
             field.commit(edit.commit)
