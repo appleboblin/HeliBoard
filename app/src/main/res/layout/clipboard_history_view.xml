@@ -17,10 +17,10 @@
     <FrameLayout
         android:id="@+id/clipboard_header_container"
         android:layout_width="match_parent"
-        android:layout_height="@dimen/config_suggestions_strip_height">
+        android:layout_height="@dimen/config_clipboard_header_height">
 
-        <!-- The buttons fill the header height so their 48 dp width does not add height;
-             their padding keeps each icon at the size it drew in the old square button. -->
+        <!-- The buttons fill the 48 dp header height so they are full touch targets;
+             their padding keeps each icon drawn at its previous size. -->
         <LinearLayout
             android:id="@+id/clipboard_header"
             android:layout_width="match_parent"

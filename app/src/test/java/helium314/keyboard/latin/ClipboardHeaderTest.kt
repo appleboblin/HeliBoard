@@ -291,6 +291,12 @@ class ClipboardHeaderTest {
         addTextClip("first")
         openClipboard()
         val panel = panel()
+        val res = context.resources
+        val minTouchPx = ceil(48f * res.displayMetrics.density).toInt()
+        val headerHeight = res.getDimensionPixelSize(R.dimen.config_clipboard_header_height)
+        val oldPanelHeight = ResourceUtils.getSecondaryKeyboardHeight(res, Settings.getValues()) +
+                res.getDimensionPixelSize(R.dimen.config_suggestions_strip_height) +
+                panel.paddingTop + panel.paddingBottom
         fun measuredHeight(): Int {
             panel.measure(
                 View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.AT_MOST),
@@ -300,12 +306,65 @@ class ClipboardHeaderTest {
         }
         val closedHeight = measuredHeight()
         assertTrue(closedHeight > 0)
+        assertEquals(
+            headerHeight,
+            panel.findViewById<View>(R.id.clipboard_header_container).height,
+            "the taller header must be applied before checking the panel height"
+        )
+        assertTrue(
+            headerHeight >= minTouchPx,
+            "header height $headerHeight px is below 48 dp ($minTouchPx px)"
+        )
+        assertEquals(
+            oldPanelHeight,
+            closedHeight,
+            "the panel height with ⋯ closed must stay what it was before the taller header"
+        )
         panel.findViewById<View>(R.id.clipboard_header_more).performClick()
         idle()
         assertEquals(
-            closedHeight,
+            oldPanelHeight,
             measuredHeight(),
-            "opening the ⋯ row must keep the panel height fixed"
+            "opening the ⋯ row must keep the panel at the old height, taking its space from the list"
+        )
+    }
+
+    @Test
+    fun headerIsAtLeast48DpTallInNormalAndSelectMode() {
+        addTextClip("first clip")
+        openClipboard()
+        val panel = panel()
+        val res = context.resources
+        val minTouchPx = ceil(48f * res.displayMetrics.density).toInt()
+        val headerHeight = res.getDimensionPixelSize(R.dimen.config_clipboard_header_height)
+        assertTrue(
+            headerHeight >= minTouchPx,
+            "config_clipboard_header_height is $headerHeight px, below 48 dp ($minTouchPx px)"
+        )
+        val container = panel.findViewById<View>(R.id.clipboard_header_container)
+        val normalHeader = panel.findViewById<View>(R.id.clipboard_header)
+        val selectHeader = panel.findViewById<View>(R.id.clipboard_select_header)
+
+        layoutPanel(panel)
+        assertEquals(headerHeight, container.height, "normal header must use config_clipboard_header_height")
+        assertTrue(
+            container.height >= minTouchPx,
+            "normal header is ${container.height} px tall, below 48 dp ($minTouchPx px)"
+        )
+        assertEquals(headerHeight, normalHeader.height, "normal header row must fill the header height")
+        assertTrue(
+            normalHeader.height >= minTouchPx,
+            "normal header row is ${normalHeader.height} px tall, below 48 dp"
+        )
+
+        panel.findViewById<View>(R.id.clipboard_header_edit).performClick()
+        idle()
+        layoutPanel(panel)
+        assertEquals(headerHeight, container.height, "select-mode header must use config_clipboard_header_height")
+        assertEquals(headerHeight, selectHeader.height, "select-mode header row must fill the header height")
+        assertTrue(
+            selectHeader.height >= minTouchPx,
+            "select-mode header row is ${selectHeader.height} px tall, below 48 dp"
         )
     }
 
@@ -317,6 +376,7 @@ class ClipboardHeaderTest {
         val res = context.resources
         val density = res.displayMetrics.density
         val minTouchPx = ceil(48f * density).toInt()
+        val headerHeight = res.getDimensionPixelSize(R.dimen.config_clipboard_header_height)
         val stripHeight = res.getDimensionPixelSize(R.dimen.config_suggestions_strip_height)
         val edgeKeyWidth = res.getDimensionPixelSize(R.dimen.config_suggestions_strip_edge_key_width)
         val oldIconRoom = edgeKeyWidth - 2 * (8f * density).roundToInt()
@@ -338,8 +398,8 @@ class ClipboardHeaderTest {
                 stripHeight + panel.paddingTop + panel.paddingBottom
 
         fun assertButtonsFillHeaderAndKeepIcons(buttonIds: List<Int>, activeHeader: View) {
-            assertEquals(stripHeight, headerContainer.height, "header height must stay at the strip height")
-            assertEquals(stripHeight, activeHeader.height, "visible header row height must stay at the strip height")
+            assertEquals(headerHeight, headerContainer.height, "header height must match config_clipboard_header_height")
+            assertEquals(headerHeight, activeHeader.height, "visible header row height must fill the header")
             assertEquals(expectedPanelHeight, panel.measuredHeight, "the panel height must not change")
             val headerBounds = viewBoundsInPanel(panel, activeHeader)
             buttonIds.forEach { id ->
@@ -349,7 +409,11 @@ class ClipboardHeaderTest {
                     view.width >= minTouchPx,
                     "$name is ${view.width} px wide, below 48 dp ($minTouchPx px)"
                 )
-                assertEquals(stripHeight, view.height, "$name must fill the header height")
+                assertTrue(
+                    view.height >= minTouchPx,
+                    "$name is ${view.height} px tall, below 48 dp ($minTouchPx px)"
+                )
+                assertEquals(headerHeight, view.height, "$name must fill the header height")
                 val bounds = viewBoundsInPanel(panel, view)
                 assertEquals(headerBounds.top, bounds.top, "$name must start at the header top")
                 assertEquals(headerBounds.bottom, bounds.bottom, "$name must end at the header bottom")
@@ -388,6 +452,15 @@ class ClipboardHeaderTest {
         panel.findViewById<View>(R.id.clipboard_header_more).performClick()
         idle()
         layoutPanel(panel)
+        val res = context.resources
+        val headerHeight = res.getDimensionPixelSize(R.dimen.config_clipboard_header_height)
+        val minTouchPx = ceil(48f * res.displayMetrics.density).toInt()
+        val headerContainer = panel.findViewById<View>(R.id.clipboard_header_container)
+        assertEquals(headerHeight, headerContainer.height, "header height must match config_clipboard_header_height")
+        assertTrue(
+            headerContainer.height >= minTouchPx,
+            "header height ${headerContainer.height} px is below 48 dp ($minTouchPx px)"
+        )
         val headerBottom = viewBoundsInPanel(panel, header).bottom
         val row = panel.findViewById<android.view.ViewGroup>(R.id.clipboard_toolbar_row)
         val clear = (0 until row.childCount)
@@ -422,6 +495,15 @@ class ClipboardHeaderTest {
         panel.findViewById<View>(R.id.clipboard_header_edit).performClick()
         idle()
         layoutPanel(panel)
+        val res = context.resources
+        val headerHeight = res.getDimensionPixelSize(R.dimen.config_clipboard_header_height)
+        val minTouchPx = ceil(48f * res.displayMetrics.density).toInt()
+        val headerContainer = panel.findViewById<View>(R.id.clipboard_header_container)
+        assertEquals(headerHeight, headerContainer.height, "header height must match config_clipboard_header_height")
+        assertTrue(
+            headerContainer.height >= minTouchPx,
+            "header height ${headerContainer.height} px is below 48 dp ($minTouchPx px)"
+        )
         val delete = panel.findViewById<View>(R.id.clipboard_select_delete)
         val deleteBounds = viewBoundsInPanel(panel, delete)
         val list = panel.findViewById<android.view.ViewGroup>(R.id.clipboard_list)

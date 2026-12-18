@@ -101,6 +101,8 @@ class ClipboardHistoryView @JvmOverloads constructor(
         val res = context.resources
         // The main keyboard expands to the entire this {@link KeyboardView}.
         val width = ResourceUtils.getKeyboardWidth(context, Settings.getValues()) + paddingLeft + paddingRight
+        // Keep the old strip height in the total so the taller clipboard header takes its extra
+        // height from the clip list instead of making the panel (and keyboard) taller.
         val rowHeight = res.getDimensionPixelSize(R.dimen.config_suggestions_strip_height)
         val height = ResourceUtils.getSecondaryKeyboardHeight(res, Settings.getValues()) + rowHeight +
                 paddingTop + paddingBottom
