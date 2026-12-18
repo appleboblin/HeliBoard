@@ -5,10 +5,14 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Rect
 import android.os.Looper
+import android.os.SystemClock
 import android.text.InputType
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
@@ -48,7 +52,9 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -165,6 +171,20 @@ class ClipboardEditorTest {
     private fun editorOrNull() = inputView.findViewById<ClipboardEditorView>(R.id.clipboard_edit_view)
     private fun editor() = requireNotNull(editorOrNull())
     private fun editText() = inputView.findViewById<EditText>(R.id.clipboard_edit_text)
+
+    private fun compositionBox(): TextView =
+        assertNotNull(inputView.findViewWithTag("zhuyin_composition_box"))
+
+    /** Lays the input view out at a phone-like width, so the box and editor box have real bounds. */
+    private fun layoutInputView() {
+        val width = 1080
+        inputView.measure(
+            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(2400, View.MeasureSpec.AT_MOST)
+        )
+        inputView.layout(0, 0, width, inputView.measuredHeight)
+        idle()
+    }
 
     private fun positionOf(text: String): Int {
         val manager = manager()
@@ -669,5 +689,192 @@ class ClipboardEditorTest {
         latinIME.pickSuggestionManually(suggestions.getInfo(0))
         idle()
         assertEquals("你", ShadowInputMethodService.text)
+    }
+
+    private fun assertBubbleAboveCursorLine(edit: EditText, box: TextView) {
+        val layout = assertNotNull(edit.layout, "the editor box must be laid out")
+        val textLength = edit.text.length
+        val offset = edit.selectionEnd.coerceIn(0, textLength)
+        val line = layout.getLineForOffset(offset)
+        val rect = Rect(0, 0, edit.width, edit.height)
+        (inputView as ViewGroup).offsetDescendantRectToMyCoords(edit, rect)
+        val lineTop = rect.top + layout.getLineTop(line) + edit.totalPaddingTop
+        val cursorX = rect.left + layout.getPrimaryHorizontal(offset) + edit.totalPaddingLeft
+        val left = box.left + box.translationX
+        val bottom = box.bottom + box.translationY
+        assertTrue(
+            abs(bottom - lineTop) <= 1f,
+            "the bubble bottom ($bottom) must sit just above the visible cursor line ($lineTop)"
+        )
+        assertTrue(
+            abs(left + box.width / 2f - cursorX) <= 1f,
+            "the bubble center (${left + box.width / 2f}) must sit above the visible cursor ($cursorX)"
+        )
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test
+    fun zhuyinBubbleSitsAboveEditorCursorAtEndAndMiddle() {
+        installZhuyinEngine()
+        switchToZhuyin()
+        val text = "abcdefghijklmnop\nqrstuvwxyz\n1234567890\nabcdefghij"
+        addTextClip(text)
+        openClipboard()
+        editClip(text)
+        layoutInputView()
+
+        typeZhuyin("ㄋㄧˇ")
+        layoutInputView()
+        val box = compositionBox()
+        assertTrue(box.isVisible, "the reading bubble must show while editing")
+        assertEquals("ㄋㄧˇ", box.text.toString())
+        val edit = editText()
+        val layout = assertNotNull(edit.layout, "the editor box must be laid out")
+
+        fun assertBubbleAboveCursor() {
+            val textLength = edit.text.length
+            val offset = edit.selectionEnd.coerceIn(0, textLength)
+            val line = layout.getLineForOffset(offset)
+            val rect = Rect(0, 0, edit.width, edit.height)
+            (inputView as ViewGroup).offsetDescendantRectToMyCoords(edit, rect)
+            val cursorX = rect.left + layout.getPrimaryHorizontal(offset) + edit.totalPaddingLeft
+            val cursorTop = rect.top + layout.getLineTop(line) + edit.totalPaddingTop
+            val left = box.left + box.translationX
+            val bottom = box.bottom + box.translationY
+            val centerX = left + box.width / 2f
+            assertTrue(
+                abs(bottom - cursorTop) <= 1f,
+                "the bubble bottom ($bottom) must sit just above the editor cursor top ($cursorTop)"
+            )
+            assertTrue(
+                abs(centerX - cursorX) <= 1f,
+                "the bubble center ($centerX) must sit above the editor cursor ($cursorX)"
+            )
+        }
+
+        assertBubbleAboveCursor()
+        val endLeft = box.left + box.translationX
+
+        edit.setSelection(32)
+        idle()
+        assertTrue(box.isVisible, "moving the cursor must keep the reading bubble open")
+        assertBubbleAboveCursor()
+        assertTrue(
+            abs((box.left + box.translationX) - endLeft) > 1f,
+            "moving the cursor to the middle must move the bubble with it"
+        )
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w411dp-h891dp-mdpi")
+    @Test
+    fun zhuyinBubbleFollowsEditorScrollWhenCursorMovesToEndOfLongClip() {
+        installZhuyinEngine()
+        switchToZhuyin()
+        val longText = (1..60).joinToString(" ") { "word$it" }
+        addTextClip(longText)
+        openClipboard()
+        editClip(longText)
+        layoutInputView()
+        val edit = editText()
+        edit.setSelection(0)
+        idle()
+        layoutInputView()
+
+        typeZhuyin("ㄋㄧˇ")
+        layoutInputView()
+        val box = compositionBox()
+        assertTrue(box.isVisible, "the reading bubble must show while editing")
+        val layout = assertNotNull(edit.layout, "the editor box must be laid out")
+
+        edit.setSelection(longText.length)
+        idle()
+        assertTrue(edit.scrollY > 0, "moving the cursor to the end of a long clip must scroll the box")
+        assertTrue(box.isVisible, "scrolling the editor box must keep the reading bubble open")
+        assertBubbleAboveCursorLine(edit, box)
+        val visibleLine = layout.getLineForOffset(edit.selectionEnd)
+        assertTrue(visibleLine > layout.lineCount - 3, "the cursor must be on a late line")
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test
+    fun zhuyinBubbleSitsBelowFirstLineClearOfHeaderAndCancelStillWorks() {
+        installZhuyinEngine()
+        switchToZhuyin()
+        addTextClip("abcdefghijklmnop")
+        openClipboard()
+        editClip("abcdefghijklmnop")
+        layoutInputView()
+        val edit = editText()
+        edit.setSelection(0)
+        idle()
+        layoutInputView()
+
+        typeZhuyin("ㄋㄧˇ")
+        layoutInputView()
+        val box = compositionBox()
+        assertTrue(box.isVisible, "the reading bubble must show while editing")
+        val layout = assertNotNull(edit.layout, "the editor box must be laid out")
+        val rect = Rect(0, 0, edit.width, edit.height)
+        (inputView as ViewGroup).offsetDescendantRectToMyCoords(edit, rect)
+        val lineBottom = (rect.top + layout.getLineBottom(0) + edit.totalPaddingTop).toFloat()
+        val boxTop = box.top + box.translationY
+        val boxBottom = box.bottom + box.translationY
+        assertTrue(
+            boxTop >= lineBottom - 1f,
+            "on the first line the bubble top ($boxTop) must sit below the cursor line ($lineBottom)"
+        )
+        val header = inputView.findViewById<View>(R.id.clipboard_edit_header)
+        val headerRect = Rect(0, 0, header.width, header.height)
+        (inputView as ViewGroup).offsetDescendantRectToMyCoords(header, headerRect)
+        assertTrue(
+            boxTop >= headerRect.bottom - 0.5f,
+            "the bubble top ($boxTop) must stay clear of the header bottom (${headerRect.bottom})"
+        )
+        val cancel = inputView.findViewById<View>(R.id.clipboard_edit_cancel)
+        val cancelRect = Rect(0, 0, cancel.width, cancel.height)
+        (inputView as ViewGroup).offsetDescendantRectToMyCoords(cancel, cancelRect)
+        val tapX = cancelRect.exactCenterX()
+        val tapY = cancelRect.exactCenterY()
+        assertFalse(
+            tapX >= box.left + box.translationX && tapX <= box.left + box.translationX + box.width &&
+                tapY >= boxTop && tapY <= boxBottom,
+            "the bubble must not cover Cancel"
+        )
+        val downTime = SystemClock.uptimeMillis()
+        inputView.dispatchTouchEvent(
+            MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, tapX, tapY, 0)
+        )
+        inputView.dispatchTouchEvent(
+            MotionEvent.obtain(downTime, downTime + 10, MotionEvent.ACTION_UP, tapX, tapY, 0)
+        )
+        idle()
+        assertFalse(latinIME.isEditingClipboardClip, "a tap on Cancel must still cancel the edit")
+        assertFalse(editorOrNull()?.isVisible == true, "a tap on Cancel must close the editor")
+        assertEquals("abcdefghijklmnop", manager().getHistoryEntry(0)?.text)
+    }
+
+    @Test
+    fun appFieldReadingBubbleStaysFlushWithKeyboardTopLeft() {
+        installZhuyinEngine()
+        switchToZhuyin()
+        layoutInputView()
+        typeZhuyin("ㄋㄧˇ")
+        layoutInputView()
+        val box = compositionBox()
+        assertTrue(box.isVisible, "the reading bubble must show in the app field")
+        val frame = inputView.findViewById<View>(R.id.main_keyboard_frame)
+        assertEquals(
+            frame.left.toFloat(),
+            box.left + box.translationX,
+            0.5f,
+            "in an app field the bubble must stay at the keyboard frame's left edge"
+        )
+        assertEquals(
+            frame.top - box.height.toFloat(),
+            box.top + box.translationY,
+            0.5f,
+            "in an app field the bubble must stay flush with the keyboard frame's top"
+        )
     }
 }
