@@ -143,6 +143,7 @@
         android:id="@+id/clipboard_toolbar_scroll"
         android:layout_width="match_parent"
         android:layout_height="@dimen/config_suggestions_strip_height"
+        android:fillViewport="true"
         android:scrollbarThumbHorizontal="@color/toolbar_scrollbar"
         android:visibility="gone">
 
@@ -150,7 +151,7 @@
             android:id="@+id/clipboard_toolbar_row"
             android:layout_width="wrap_content"
             android:layout_height="match_parent"
-            android:layout_gravity="end"
+            android:layout_gravity="start"
             android:orientation="horizontal" />
 
     </HorizontalScrollView>

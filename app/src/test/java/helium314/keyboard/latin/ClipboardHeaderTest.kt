@@ -9,11 +9,15 @@ import android.os.Build
 import android.os.Looper
 import android.text.InputType
 import android.view.View
+import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityManager
 import android.widget.HorizontalScrollView
 import android.widget.Switch
 import android.widget.TextView
 import androidx.core.content.edit
+import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.core.app.ApplicationProvider
 import helium314.keyboard.ShadowInputMethodManager2
@@ -40,6 +44,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowAccessibilityManager
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -61,6 +66,29 @@ class ClipboardHeaderTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private lateinit var latinIME: LatinIME
     private lateinit var inputView: View
+    private var shownDecor: View? = null
+
+    private fun showInputViewWindow() {
+        val decor = inputView.rootView
+        val windowManager = context.getSystemService(WindowManager::class.java)
+        windowManager.addView(
+            decor,
+            WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.WRAP_CONTENT
+            )
+        )
+        shownDecor = decor
+        (inputView.parent as? View)?.visibility = View.VISIBLE
+        // Robolectric's WindowManager does not mark the host app-visible, and a traversal
+        // clears accessibility focus while the host is considered hidden.
+        decor.parent?.let { root ->
+            runCatching {
+                root.javaClass.getDeclaredField("mAppVisible").apply { isAccessible = true }
+                    .setBoolean(root, true)
+            }
+        }
+    }
 
     @Before
     fun setUp() {
@@ -78,12 +106,20 @@ class ClipboardHeaderTest {
         latinIME.mHandler.onStartInput(editorInfo, false)
         latinIME.mHandler.onStartInputView(editorInfo, false)
         idle()
+        showInputViewWindow()
     }
 
     @After
     fun tearDown() {
         Settings.getInstance().clearSensitiveClipPasted()
         ShadowInputMethodService.reset()
+        ShadowAccessibilityManager.reset()
+        shownDecor?.let {
+            runCatching {
+                context.getSystemService(WindowManager::class.java).removeViewImmediate(it)
+            }
+        }
+        shownDecor = null
         context.prefs().edit { clear() }
         reset()
     }
@@ -152,6 +188,131 @@ class ClipboardHeaderTest {
         @Suppress("NewApi")
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) view.stateDescription?.toString()
         else view.contentDescription?.toString()
+    }
+
+    private fun enableAccessibility(): ShadowAccessibilityManager {
+        val manager = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
+        val shadow = shadowOf(manager) as ShadowAccessibilityManager
+        shadow.setEnabled(true)
+        shadow.setTouchExplorationEnabled(true)
+        return shadow
+    }
+
+    private fun announcements(shadow: ShadowAccessibilityManager): List<String> =
+        shadow.sentAccessibilityEvents
+            .filter { it.eventType == AccessibilityEvent.TYPE_ANNOUNCEMENT }
+            .map { it.text.joinToString("") }
+
+    @Test
+    fun hidingKeyboardDoesNotReopenClipboardOnNextField() {
+        addTextClip("first")
+        openClipboard()
+        // While the IME window is hidden the clipboard view's own visibility flag
+        // stays visible, so the shown-state check must tell the window is hidden.
+        inputView.visibility = View.GONE
+        latinIME.mHandler.onFinishInputView(false)
+        latinIME.onWindowHidden()
+        idle()
+        assertFalse(
+            KeyboardSwitcher.getInstance().isShowingClipboardHistory,
+            "a hidden keyboard must not be showing the clipboard"
+        )
+
+        latinIME.mHandler.onStartInputView(
+            EditorInfo().apply { inputType = InputType.TYPE_CLASS_TEXT },
+            false
+        )
+        latinIME.onWindowShown()
+        inputView.visibility = View.VISIBLE
+        idle()
+        assertFalse(
+            KeyboardSwitcher.getInstance().isShowingClipboardHistory,
+            "the clipboard must not reopen after the keyboard was hidden and shown again"
+        )
+        assertFalse(panel().isVisible, "the panel must stay closed until the clipboard key is tapped")
+    }
+
+    @Test
+    fun moreButtonDescribesItsExpandedAndCollapsedState() {
+        addTextClip("first")
+        openClipboard()
+        val more = panel().findViewById<View>(R.id.clipboard_header_more)
+        assertEquals("collapsed", stateDescription(more))
+        more.performClick()
+        idle()
+        assertEquals("expanded", stateDescription(more))
+        more.performClick()
+        idle()
+        assertEquals("collapsed", stateDescription(more))
+    }
+
+    @Test
+    fun openingMoreRowKeepsThePanelHeightFixed() {
+        addTextClip("first")
+        openClipboard()
+        val panel = panel()
+        fun measuredHeight(): Int {
+            panel.measure(
+                View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            )
+            return panel.measuredHeight
+        }
+        val closedHeight = measuredHeight()
+        assertTrue(closedHeight > 0)
+        panel.findViewById<View>(R.id.clipboard_header_more).performClick()
+        idle()
+        assertEquals(
+            closedHeight,
+            measuredHeight(),
+            "opening the ⋯ row must keep the panel height fixed"
+        )
+    }
+
+    @Test
+    fun selectModeMovesAccessibilityFocusAndAnnouncesModeAndCounts() {
+        addTextClip("first clip")
+        addTextClip("second clip", offsetMillis = 1000)
+        openClipboard()
+        val panel = panel()
+        val accessibility = enableAccessibility()
+        val selectExit = panel.findViewById<View>(R.id.clipboard_select_exit)
+        val back = panel.findViewById<View>(R.id.clipboard_header_back)
+
+        panel.findViewById<View>(R.id.clipboard_header_edit).performClick()
+        idle()
+        assertTrue(
+            selectExit.isAccessibilityFocused,
+            "focus must move to the first button in the select-mode header"
+        )
+        assertEquals(
+            listOf("Select mode, 0 selected"),
+            announcements(accessibility)
+        )
+
+        selectCard("first clip")
+        selectCard("second clip")
+        selectCard("first clip")
+        assertEquals(
+            listOf(
+                "Select mode, 0 selected",
+                "1 selected",
+                "2 selected",
+                "1 selected"
+            ),
+            announcements(accessibility)
+        )
+
+        selectExit.performClick()
+        idle()
+        assertTrue(
+            back.isAccessibilityFocused,
+            "focus must move to the first button in the normal header"
+        )
+        assertEquals(
+            "Select mode off",
+            announcements(accessibility).last()
+        )
     }
 
     @Test

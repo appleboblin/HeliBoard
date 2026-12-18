@@ -6,6 +6,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
 import android.content.res.ColorStateList
+import android.os.Build
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.View
@@ -18,9 +19,12 @@ import android.widget.Switch
 import android.widget.TextView
 import androidx.core.content.edit
 import androidx.core.graphics.ColorUtils
+import androidx.core.view.ViewCompat
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.recyclerview.widget.StaggeredGridLayoutManager
+import helium314.keyboard.accessibility.AccessibilityUtils
 import helium314.keyboard.event.HapticEvent
 import helium314.keyboard.keyboard.KeyboardActionListener
 import helium314.keyboard.keyboard.KeyboardElement
@@ -77,6 +81,8 @@ class ClipboardHistoryView @JvmOverloads constructor(
     private lateinit var clipboardAdapter: ClipboardAdapter
     private var toolbarRowVisible = false
     private var suppressHistorySwitch = false
+    private var suppressSelectionAnnouncement = false
+    private var lastAnnouncedSelectCount = 0
     private var emptyPlaceholderText: CharSequence = ""
 
     lateinit var keyboardActionListener: KeyboardActionListener
@@ -96,7 +102,7 @@ class ClipboardHistoryView @JvmOverloads constructor(
         val width = ResourceUtils.getKeyboardWidth(context, Settings.getValues()) + paddingLeft + paddingRight
         val rowHeight = res.getDimensionPixelSize(R.dimen.config_suggestions_strip_height)
         val height = ResourceUtils.getSecondaryKeyboardHeight(res, Settings.getValues()) + rowHeight +
-                (if (toolbarRowVisible) rowHeight else 0) + paddingTop + paddingBottom
+                paddingTop + paddingBottom
         super.onMeasure(
             MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
             MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY)
@@ -110,7 +116,7 @@ class ClipboardHistoryView @JvmOverloads constructor(
         val colors = Settings.getValues().mColors
         clipboardAdapter = ClipboardAdapter(clipboardLayoutParams, this).apply {
             pinnedIconResId = pinIconId
-            selectionChangeListener = { updateSelectHeader() }
+            selectionChangeListener = { onSelectionChanged() }
         }
         placeholderView = findViewById(R.id.clipboard_empty_view)
         emptyPlaceholderText = placeholderView.text
@@ -164,6 +170,7 @@ class ClipboardHistoryView @JvmOverloads constructor(
         selectExitButton.setOnClickListener { exitSelectMode() }
         selectPinButton.setOnClickListener { pinOrUnpinSelected() }
         selectDeleteButton.setOnClickListener { deleteSelected() }
+        updateMoreButtonState()
 
         getEnabledClipboardToolbarKeys(context.prefs()).filterNot { it == ToolbarKey.CLOSE_HISTORY }.forEach {
             val key = createToolbarKey(context, it)
@@ -251,6 +258,8 @@ class ClipboardHistoryView @JvmOverloads constructor(
         }
 
         clipboardAdapter.resetSelection()
+        suppressSelectionAnnouncement = false
+        lastAnnouncedSelectCount = 0
         clipboardHeader.isVisible = true
         clipboardSelectHeader.isGone = true
         setToolbarRowVisible(false)
@@ -265,6 +274,8 @@ class ClipboardHistoryView @JvmOverloads constructor(
     fun stopClipboardHistory() {
         if (!this::clipboardAdapter.isInitialized) return
         clipboardAdapter.resetSelection()
+        suppressSelectionAnnouncement = false
+        lastAnnouncedSelectCount = 0
         setToolbarRowVisible(false)
         clipboardHeader.isVisible = true
         clipboardSelectHeader.isGone = true
@@ -279,12 +290,26 @@ class ClipboardHistoryView @JvmOverloads constructor(
     }
 
     private fun setToolbarRowVisible(visible: Boolean) {
-        if (toolbarRowVisible == visible) return
+        if (toolbarRowVisible == visible) {
+            updateMoreButtonState()
+            return
+        }
         toolbarRowVisible = visible
         if (this::clipboardToolbarScroll.isInitialized) {
             clipboardToolbarScroll.visibility = if (visible) View.VISIBLE else View.GONE
         }
+        updateMoreButtonState()
         requestLayout()
+    }
+
+    private fun updateMoreButtonState() {
+        if (!this::headerMoreButton.isInitialized) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            headerMoreButton.stateDescription = context.getString(
+                if (toolbarRowVisible) R.string.clipboard_more_keys_expanded
+                else R.string.clipboard_more_keys_collapsed
+            )
+        }
     }
 
     private fun syncHistoryEnabledFromPrefs() {
@@ -310,20 +335,53 @@ class ClipboardHistoryView @JvmOverloads constructor(
     }
 
     private fun enterSelectMode() {
-        if (!this::clipboardAdapter.isInitialized) return
+        if (!this::clipboardAdapter.isInitialized || clipboardAdapter.selectMode) return
         setToolbarRowVisible(false)
         clipboardHeader.isGone = true
         clipboardSelectHeader.isVisible = true
+        suppressSelectionAnnouncement = true
         clipboardAdapter.enterSelectMode()
+        suppressSelectionAnnouncement = false
+        lastAnnouncedSelectCount = 0
         updateSelectHeader()
+        focusAndAnnounce(selectExitButton, context.getString(R.string.clipboard_select_mode_entered, 0))
     }
 
     private fun exitSelectMode() {
         if (!this::clipboardAdapter.isInitialized) return
+        suppressSelectionAnnouncement = true
         clipboardAdapter.exitSelectMode()
+        suppressSelectionAnnouncement = false
         clipboardHeader.isVisible = true
         clipboardSelectHeader.isGone = true
         updateSelectHeader()
+        focusAndAnnounce(headerBackButton, context.getString(R.string.clipboard_select_mode_off))
+    }
+
+    private fun focusAndAnnounce(button: View, text: CharSequence) {
+        ViewCompat.performAccessibilityAction(
+            button,
+            AccessibilityNodeInfoCompat.ACTION_ACCESSIBILITY_FOCUS,
+            null
+        )
+        announce(button, text)
+    }
+
+    private fun onSelectionChanged() {
+        updateSelectHeader()
+        if (!suppressSelectionAnnouncement && clipboardAdapter.selectMode) {
+            val count = clipboardAdapter.selectedIds.size
+            if (count != lastAnnouncedSelectCount) {
+                lastAnnouncedSelectCount = count
+                announce(selectExitButton, context.getString(R.string.clipboard_selected_count, count))
+            }
+        }
+    }
+
+    private fun announce(view: View, text: CharSequence) {
+        if (AccessibilityUtils.instance.isAccessibilityEnabled) {
+            AccessibilityUtils.instance.announceForAccessibility(view, text)
+        }
     }
 
     private fun updateSelectHeader() {

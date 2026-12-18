@@ -149,24 +149,30 @@ class ClipboardAdapter(
                     if (isSelected) ColorType.CLIPBOARD_PIN else ColorType.TOOL_BAR_KEY
                 )
                 itemView.isSelected = isSelected
-                setStateDescription(
+                setSelectionState(
                     itemView,
                     itemView.context.getString(
                         if (isSelected) R.string.clipboard_selected else R.string.clipboard_not_selected
-                    )
+                    ),
+                    contentTextView.text.takeIf { it.isNotBlank() }?.toString() ?: historyEntry.text
                 )
             } else {
                 checkIconView.visibility = View.GONE
                 itemView.isSelected = false
-                setStateDescription(itemView, null)
+                setSelectionState(itemView, null, null)
             }
         }
 
-        private fun setStateDescription(view: View, description: String?) {
+        private fun setSelectionState(view: View, state: String?, clipText: String?) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                view.stateDescription = description
+                view.stateDescription = state
+                view.contentDescription = null
             } else {
-                view.contentDescription = description
+                view.contentDescription = when {
+                    state == null -> null
+                    clipText.isNullOrBlank() -> state
+                    else -> view.context.getString(R.string.clipboard_clip_state, clipText, state)
+                }
             }
         }
 

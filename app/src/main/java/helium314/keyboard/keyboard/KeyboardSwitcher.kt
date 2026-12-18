@@ -107,7 +107,7 @@ class KeyboardSwitcher private constructor() {
     val emojiTabStrip get() = inputView?.emojiTabStrip
     val clipboardStrip get() = inputView?.mainKeyboardFrame?.stripContainer?.clipboardStrip
     val isShowingEmojiPalettes get() = emojiPalettes?.isShown == true
-    val isShowingClipboardHistory get() = clipboardHistory?.isVisible == true
+    val isShowingClipboardHistory get() = clipboardHistory?.isShown == true
     val isShowingPopupKeysPanel get () = !isShowingEmojiPalettes && !isShowingClipboardHistory && mainKeyboardView?.isShowingPopupKeysPanel == true
     val visibleKeyboardView get() = when {
         isShowingEmojiPalettes -> inputView?.emojiPalettesView
