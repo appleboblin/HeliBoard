@@ -12,6 +12,12 @@
     android:layout_gravity="bottom"
     android:orientation="vertical" >
 
+    <ViewStub
+        android:id="@+id/clipboard_editor"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout="@layout/clipboard_edit_view" />
+
     <include
         android:id="@+id/strip_container"
         layout="@layout/strip_container" />

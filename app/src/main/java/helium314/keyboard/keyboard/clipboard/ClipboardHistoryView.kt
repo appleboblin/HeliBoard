@@ -87,6 +87,7 @@ class ClipboardHistoryView @JvmOverloads constructor(
 
     lateinit var keyboardActionListener: KeyboardActionListener
     private lateinit var clipboardHistoryManager: ClipboardHistoryManager
+    var onClipEditRequested: ((Long, String) -> Unit)? = null
 
     init {
         val clipboardViewAttr = context.obtainStyledAttributes(attrs,
@@ -127,6 +128,13 @@ class ClipboardHistoryView @JvmOverloads constructor(
             persistentDrawingCache = PERSISTENT_NO_CACHE
             clipboardLayoutParams.setListProperties(this)
             placeholderView = this@ClipboardHistoryView.placeholderView
+            onEditClip = { clipId ->
+                val entry = if (this@ClipboardHistoryView::clipboardHistoryManager.isInitialized)
+                    clipboardHistoryManager.getHistoryEntryContentOrNull(clipId) else null
+                if (entry != null && entry.filename == null) {
+                    onClipEditRequested?.invoke(entry.id, entry.text.orEmpty())
+                }
+            }
         }
         clipboardHeader = findViewById(R.id.clipboard_header)
         clipboardSelectHeader = findViewById(R.id.clipboard_select_header)

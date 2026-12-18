@@ -270,6 +270,14 @@
     <string name="clipboard_select_mode_off">Select mode off</string>
     <!-- Shown in the clipboard panel while clipboard history is turned off -->
     <string name="clipboard_history_disabled">Clipboard history is disabled</string>
+    <!-- Title of the in-keyboard clipboard clip editor -->
+    <string name="clipboard_edit_title">Edit clip</string>
+    <!-- Action that closes the clip editor without saving -->
+    <string name="clipboard_edit_cancel">Cancel</string>
+    <!-- Action that saves the edited clip text -->
+    <string name="clipboard_edit_save">Save</string>
+    <!-- Accessibility label for the clip editor's text box -->
+    <string name="clipboard_edit_text">Clip text</string>
     <!-- Description, used for non-image clipboard files -->
     <string name="item_description">Description: %s</string>
     <!-- Type, used for non-image clipboard files -->

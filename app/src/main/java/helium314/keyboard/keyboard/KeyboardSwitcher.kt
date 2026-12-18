@@ -25,6 +25,7 @@ import androidx.core.view.isVisible
 import helium314.keyboard.event.Event
 import helium314.keyboard.keyboard.KeyboardLayoutSet.Companion.KeyboardLayoutSetException
 import helium314.keyboard.keyboard.KeyboardTheme.Companion.getKeyboardTheme
+import helium314.keyboard.keyboard.clipboard.ClipboardEditorView
 import helium314.keyboard.keyboard.clipboard.ClipboardHistoryView
 import helium314.keyboard.keyboard.emoji.EmojiPalettesView
 import helium314.keyboard.keyboard.internal.KeyboardState
@@ -74,11 +75,34 @@ class KeyboardSwitcher private constructor() {
         val view = mainKeyboardFrame.clipboardHistory.inflate() as ClipboardHistoryView
         view.setHardwareAcceleratedDrawingEnabled(isHardwareAcceleratedDrawingEnabled)
         view.keyboardActionListener = latinIME.mKeyboardActionListener
+        view.onClipEditRequested = { id, text -> latinIME.startClipboardClipEdit(id, text) }
         latinIME.prefs().registerOnSharedPreferenceChangeListener(view)
         clipboardHistory = view
         return view
     }
     private var clipboardHistory: ClipboardHistoryView? = null
+    private val InputViewBinding.clipboardEditorView: ClipboardEditorView get() {
+        clipboardEditor?.let { return it }
+        val view = mainKeyboardFrame.clipboardEditor.inflate() as ClipboardEditorView
+        clipboardEditor = view
+        return view
+    }
+    private var clipboardEditor: ClipboardEditorView? = null
+
+    /** Shows the clip editor above the normal keyboard, replacing the clip list while open. */
+    fun showClipboardEditor(text: String, listener: ClipboardEditorView.Listener): ClipboardEditorView? {
+        val binding = inputView ?: return null
+        val editor = binding.clipboardEditorView
+        editor.listener = listener
+        editor.show(text)
+        clipboardHistory?.isGone = true
+        clipboardHistory?.stopClipboardHistory()
+        return editor
+    }
+
+    fun hideClipboardEditor() {
+        clipboardEditor?.hideAndClear()
+    }
     private val InputViewBinding.emojiPalettesView: EmojiPalettesView get() {
         emojiPalettes?.let { return it }
         val view = mainKeyboardFrame.emojiPalettes.inflate() as EmojiPalettesView
@@ -146,6 +170,7 @@ class KeyboardSwitcher private constructor() {
         this.inputView = inputView
         emojiPalettes = null
         clipboardHistory = null
+        clipboardEditor = null
         inputView.wrapperView.keyboardActionListener = latinIME.mKeyboardActionListener
         inputView.keyboardView.setHardwareAcceleratedDrawingEnabled(isHardwareAcceleratedDrawingEnabled)
         inputView.keyboardView.setKeyboardActionListener(latinIME.mKeyboardActionListener)
@@ -230,7 +255,11 @@ class KeyboardSwitcher private constructor() {
         }
         val stripContainer = inputView.stripContainer
         val stripHeight = if (stripContainer.isShown) stripContainer.height else 0
-        var visibleTopY = inputHeight - (if (visibleKeyboardView.isShown) visibleKeyboardView.height else 0) - stripHeight
+        // The clip editor sits above the strip and keyboard, so its height is part of the
+        // keyboard too: touches there must reach the editor and the app must move above it.
+        val editorHeight = if (latinIME.isEditingClipboardClip())
+            clipboardEditor?.takeIf { it.isShown }?.height ?: 0 else 0
+        var visibleTopY = inputHeight - (if (visibleKeyboardView.isShown) visibleKeyboardView.height else 0) - stripHeight - editorHeight
         if (Settings.getValues().mIsFloatingKeyboard)
             visibleTopY = themeContext.resources.displayMetrics.heightPixels
 
@@ -418,12 +447,16 @@ class KeyboardSwitcher private constructor() {
         // Reload the entire keyboard, and switch to the previous layout
         val wasEmoji = isShowingEmojiPalettes
         val wasClipboard = isShowingClipboardHistory
+        val wasEditingClip = latinIME.isEditingClipboardClip()
         loadKeyboard(
             latinIME.currentInputEditorInfo, Settings.getValues(),
             latinIME.currentAutoCapsState, latinIME.currentRecapitalizeState, null
         )
         if (wasEmoji) {
             setEmojiKeyboard()
+        } else if (wasEditingClip) {
+            // The editor stays above the normal keyboard that loadKeyboard just showed.
+            clipboardEditor?.visibility = View.VISIBLE
         } else if (wasClipboard) {
             setClipboardKeyboard()
         }
@@ -620,6 +653,7 @@ class KeyboardSwitcher private constructor() {
             if (KeyboardState.SwitchActions.DEBUG_ACTION) {
                 Log.d(TAG, "setClipboardKeyboard")
             }
+            clipboardEditor?.hideAndClear()
             inputView.wrapperView.isGone = false
             inputView.keyboardFrame.isGone = false
             inputView.keyboardView.isGone = true

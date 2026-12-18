@@ -830,7 +830,9 @@ public final class RichInputConnection implements PrivateCommandPerformer {
         }
         if (text == null || text.length() == 0) return;
         final ClipData clip = ClipData.newPlainText("copied text", text);
-        if (Settings.getValues().mInputAttributes.mIsPasswordField) {
+        final boolean privateCopy = Settings.getValues().mInputAttributes.mIsPasswordField
+                || (mParent instanceof LatinIME && ((LatinIME) mParent).isEditingClipboardClip());
+        if (privateCopy) {
             if (!ClipboardManagerCompat.markClipSensitive(clip) && mParent instanceof LatinIME) {
                 // ClipDescription extras need API 24+; skip saving the clip on older versions.
                 ((LatinIME) mParent).getClipboardHistoryManager().skipSavingNextClip();
