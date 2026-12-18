@@ -6,11 +6,9 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
 import android.content.res.ColorStateList
-import android.graphics.Rect
 import android.os.Build
 import android.util.AttributeSet
 import android.util.TypedValue
-import android.view.MotionEvent
 import android.view.View
 import android.view.View.MeasureSpec
 import android.view.inputmethod.EditorInfo
@@ -69,7 +67,6 @@ class ClipboardHistoryView @JvmOverloads constructor(
     private lateinit var placeholderView: TextView
     private lateinit var clipboardHeader: View
     private lateinit var clipboardSelectHeader: View
-    private lateinit var headerTouchDelegate: ClipboardHeaderTouchDelegate
     private lateinit var clipboardToolbarScroll: HorizontalScrollView
     private lateinit var clipboardToolbarRow: LinearLayout
     private lateinit var headerBackButton: ImageButton
@@ -114,25 +111,6 @@ class ClipboardHistoryView @JvmOverloads constructor(
         setMeasuredDimension(width, height)
     }
 
-    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (this::headerTouchDelegate.isInitialized && headerTouchDelegate.onTouchEvent(ev)) {
-            return true
-        }
-        return super.dispatchTouchEvent(ev)
-    }
-
-    private fun currentHeaderButtons(): List<View> = when {
-        !this::clipboardHeader.isInitialized || !this::clipboardSelectHeader.isInitialized -> emptyList()
-        clipboardSelectHeader.isVisible -> listOf(selectExitButton, selectPinButton, selectDeleteButton)
-        clipboardHeader.isVisible -> listOf(headerBackButton, headerHistorySwitch, headerEditButton, headerMoreButton)
-        else -> emptyList()
-    }
-
-    internal fun headerTouchTargets(): List<Pair<View, Rect>> {
-        if (!this::headerTouchDelegate.isInitialized) return emptyList()
-        return headerTouchDelegate.touchTargets()
-    }
-
     @SuppressLint("ClickableViewAccessibility")
     private fun initialize() { // needs to be delayed for access to the clipboard views, which are inflated with this layout
         if (this::clipboardAdapter.isInitialized) return
@@ -170,7 +148,6 @@ class ClipboardHistoryView @JvmOverloads constructor(
         selectCountText = findViewById(R.id.clipboard_select_count)
         selectPinButton = findViewById(R.id.clipboard_select_pin)
         selectDeleteButton = findViewById(R.id.clipboard_select_delete)
-        headerTouchDelegate = ClipboardHeaderTouchDelegate(this) { currentHeaderButtons() }
 
         val titleText = findViewById<TextView>(R.id.clipboard_header_title)
         titleText.setTextColor(colors.get(ColorType.KEY_TEXT))

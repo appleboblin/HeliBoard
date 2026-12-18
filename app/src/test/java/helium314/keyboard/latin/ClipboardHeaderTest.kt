@@ -5,17 +5,20 @@ import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Matrix
 import android.graphics.Rect
 import android.os.Build
 import android.os.Looper
 import android.text.InputType
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import android.widget.HorizontalScrollView
+import android.widget.ImageButton
 import android.widget.Switch
 import android.widget.TextView
 import androidx.core.content.edit
@@ -50,6 +53,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAccessibilityManager
 import java.io.File
 import kotlin.math.ceil
+import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -188,6 +193,37 @@ class ClipboardHeaderTest {
         idle()
     }
 
+    private fun layoutPanel(panel: ViewGroup) {
+        panel.forceLayout()
+        panel.measure(
+            View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.AT_MOST),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        )
+        panel.layout(0, 0, panel.measuredWidth, panel.measuredHeight)
+        idle()
+    }
+
+    private fun viewBoundsInPanel(panel: ViewGroup, view: View): Rect {
+        val rect = Rect(0, 0, view.width, view.height)
+        panel.offsetDescendantRectToMyCoords(view, rect)
+        return rect
+    }
+
+    private fun dispatchTouch(panel: View, action: Int, x: Float, y: Float, eventTime: Long = 0L) {
+        val event = MotionEvent.obtain(0L, eventTime, action, x, y, 0)
+        try {
+            panel.dispatchTouchEvent(event)
+        } finally {
+            event.recycle()
+        }
+    }
+
+    private fun tapPanel(panel: View, x: Float, y: Float) {
+        dispatchTouch(panel, MotionEvent.ACTION_DOWN, x, y, 0L)
+        dispatchTouch(panel, MotionEvent.ACTION_UP, x, y, 10L)
+        idle()
+    }
+
     private fun stateDescription(view: View): String? {
         @Suppress("NewApi")
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) view.stateDescription?.toString()
@@ -281,6 +317,9 @@ class ClipboardHeaderTest {
         val res = context.resources
         val density = res.displayMetrics.density
         val minTouchPx = ceil(48f * density).toInt()
+        val stripHeight = res.getDimensionPixelSize(R.dimen.config_suggestions_strip_height)
+        val edgeKeyWidth = res.getDimensionPixelSize(R.dimen.config_suggestions_strip_edge_key_width)
+        val oldIconRoom = edgeKeyWidth - 2 * (8f * density).roundToInt()
         val headerContainer = panel.findViewById<View>(R.id.clipboard_header_container)
         val header = panel.findViewById<View>(R.id.clipboard_header)
         val selectHeader = panel.findViewById<View>(R.id.clipboard_select_header)
@@ -295,104 +334,126 @@ class ClipboardHeaderTest {
             R.id.clipboard_select_pin,
             R.id.clipboard_select_delete
         )
-        val stripHeight = res.getDimensionPixelSize(R.dimen.config_suggestions_strip_height)
-        val edgeKeyWidth = res.getDimensionPixelSize(R.dimen.config_suggestions_strip_edge_key_width)
         val expectedPanelHeight = ResourceUtils.getSecondaryKeyboardHeight(res, Settings.getValues()) +
                 stripHeight + panel.paddingTop + panel.paddingBottom
 
-        fun measureAndLayout() {
-            panel.forceLayout()
-            panel.measure(
-                View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.AT_MOST),
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-            )
-            panel.layout(0, 0, panel.measuredWidth, panel.measuredHeight)
-        }
-
-        fun viewBounds(view: View): Rect {
-            val rect = Rect(0, 0, view.width, view.height)
-            panel.offsetDescendantRectToMyCoords(view, rect)
-            return rect
-        }
-
-        fun dispatchTouch(action: Int, x: Float, y: Float) {
-            val event = MotionEvent.obtain(0L, 0L, action, x, y, 0)
-            try {
-                panel.dispatchTouchEvent(event)
-            } finally {
-                event.recycle()
-            }
-        }
-
-        fun assertButtonsAndBar(buttonIds: List<Int>) {
+        fun assertButtonsFillHeaderAndKeepIcons(buttonIds: List<Int>, activeHeader: View) {
             assertEquals(stripHeight, headerContainer.height, "header height must stay at the strip height")
-            val activeHeader = if (header.visibility == View.VISIBLE) header else selectHeader
             assertEquals(stripHeight, activeHeader.height, "visible header row height must stay at the strip height")
             assertEquals(expectedPanelHeight, panel.measuredHeight, "the panel height must not change")
-            val targets = panel.headerTouchTargets().associate { (view, rect) -> view.id to rect }
-            assertEquals(buttonIds.toSet(), targets.keys, "all visible header buttons need a touch target")
+            val headerBounds = viewBoundsInPanel(panel, activeHeader)
             buttonIds.forEach { id ->
                 val view = panel.findViewById<View>(id)
-                val actual = viewBounds(view)
-                val target = requireNotNull(targets[id]) { "missing touch target for header button $id" }
+                val name = res.getResourceEntryName(id)
                 assertTrue(
-                    target.width() >= minTouchPx,
-                    "header button $id touch width ${target.width()} is below 48 dp ($minTouchPx px)"
+                    view.width >= minTouchPx,
+                    "$name is ${view.width} px wide, below 48 dp ($minTouchPx px)"
                 )
-                assertTrue(
-                    target.height() >= minTouchPx,
-                    "header button $id touch height ${target.height()} is below 48 dp ($minTouchPx px)"
-                )
-                assertTrue(target.contains(actual), "touch target for $id must include its bounds")
-                if (id in listOf(R.id.clipboard_header_back, R.id.clipboard_header_edit, R.id.clipboard_header_more)) {
-                    assertEquals(edgeKeyWidth, view.width, "image button $id width must stay unchanged")
-                    assertEquals(edgeKeyWidth, view.height, "image button $id height must stay unchanged")
+                assertEquals(stripHeight, view.height, "$name must fill the header height")
+                val bounds = viewBoundsInPanel(panel, view)
+                assertEquals(headerBounds.top, bounds.top, "$name must start at the header top")
+                assertEquals(headerBounds.bottom, bounds.bottom, "$name must end at the header bottom")
+                if (view is ImageButton) {
+                    val drawable = requireNotNull(view.drawable) { "$name must have an icon" }
+                    val values = FloatArray(9)
+                    view.imageMatrix.getValues(values)
+                    val expectedWidth = min(drawable.intrinsicWidth, oldIconRoom).toFloat()
+                    val expectedHeight = min(drawable.intrinsicHeight, oldIconRoom).toFloat()
+                    val drawnWidth = drawable.intrinsicWidth * values[Matrix.MSCALE_X]
+                    val drawnHeight = drawable.intrinsicHeight * values[Matrix.MSCALE_Y]
+                    assertEquals(expectedWidth, drawnWidth, 1f, "$name icon width must stay unchanged")
+                    assertEquals(expectedHeight, drawnHeight, 1f, "$name icon height must stay unchanged")
                 }
-
-                // A press on the button itself still reaches it.
-                dispatchTouch(MotionEvent.ACTION_DOWN, actual.exactCenterX(), actual.exactCenterY())
-                assertTrue(view.isPressed, "header button $id must react to a touch on itself")
-                dispatchTouch(MotionEvent.ACTION_CANCEL, actual.exactCenterX(), actual.exactCenterY())
-                assertFalse(view.isPressed)
-
-                // A press below the 40 dp header, in the expanded 48 dp area, reaches it too.
-                val x = actual.exactCenterX()
-                val y = (target.bottom - 1).coerceAtLeast(actual.bottom + 1)
-                assertTrue(y < target.bottom, "no room below header button $id for an expanded touch")
-                dispatchTouch(MotionEvent.ACTION_DOWN, x, y.toFloat())
-                assertTrue(view.isPressed, "header button $id must react in its expanded touch area")
-                dispatchTouch(MotionEvent.ACTION_CANCEL, x, y.toFloat())
-                assertFalse(view.isPressed)
             }
         }
 
-        measureAndLayout()
-        assertButtonsAndBar(normalHeaderButtons)
+        layoutPanel(panel)
+        assertButtonsFillHeaderAndKeepIcons(normalHeaderButtons, header)
 
-        // A full tap in an expanded area triggers the button's action.
-        val more = panel.findViewById<View>(R.id.clipboard_header_more)
-        val moreBounds = viewBounds(more)
-        val moreTarget = panel.headerTouchTargets().first { it.first.id == R.id.clipboard_header_more }.second
-        val expandedX = moreBounds.exactCenterX()
-        val expandedY = (moreTarget.bottom - 1).toFloat()
-        dispatchTouch(MotionEvent.ACTION_DOWN, expandedX, expandedY)
-        dispatchTouch(MotionEvent.ACTION_UP, expandedX, expandedY)
-        idle()
-        val toolbarScroll = panel.findViewById<View>(R.id.clipboard_toolbar_scroll)
-        assertEquals(View.VISIBLE, toolbarScroll.visibility, "a tap below ⋯ must open the toolbar row")
-        more.performClick()
-        idle()
-        assertEquals(View.GONE, toolbarScroll.visibility)
-
-        // Select mode has its own header buttons, including the pin button once enabled.
         panel.findViewById<View>(R.id.clipboard_header_edit).performClick()
         idle()
         selectCard("first clip")
-        measureAndLayout()
-        assertButtonsAndBar(selectHeaderButtons)
+        layoutPanel(panel)
+        assertButtonsFillHeaderAndKeepIcons(selectHeaderButtons, selectHeader)
         assertEquals(View.GONE, header.visibility)
         assertEquals(View.VISIBLE, selectHeader.visibility)
     }
+
+    @Test
+    fun tapBelowHeaderReachesEditingKeyInsteadOfHeaderButton() {
+        addTextClip("first clip")
+        openClipboard()
+        val panel = panel()
+        val header = panel.findViewById<View>(R.id.clipboard_header)
+        panel.findViewById<View>(R.id.clipboard_header_more).performClick()
+        idle()
+        layoutPanel(panel)
+        val headerBottom = viewBoundsInPanel(panel, header).bottom
+        val row = panel.findViewById<android.view.ViewGroup>(R.id.clipboard_toolbar_row)
+        val clear = (0 until row.childCount)
+            .map { row.getChildAt(it) }
+            .first { it.tag == ToolbarKey.CLEAR_CLIPBOARD }
+        val clearBounds = viewBoundsInPanel(panel, clear)
+        assertEquals(headerBottom, clearBounds.top, "editing keys should start right below the header")
+        val x = clearBounds.exactCenterX()
+        val y = (headerBottom + 1).toFloat()
+        assertTrue(clearBounds.contains(x.toInt(), y.toInt()), "the tap point must be on Clear")
+
+        tapPanel(panel, x, y)
+
+        assertTrue(
+            KeyboardSwitcher.getInstance().isShowingClipboardHistory,
+            "a tap 1 px below the header must not press Back"
+        )
+        assertEquals(
+            0,
+            latinIME.clipboardHistoryManager.getHistorySize(),
+            "a tap 1 px below the header must reach Clear in the editing row"
+        )
+        assertEquals(View.VISIBLE, panel.findViewById<View>(R.id.clipboard_header_container).visibility)
+    }
+
+    @Test
+    fun tapAtTopOfSelectedCardReachesTheCardInsteadOfDelete() {
+        addTextClip("first clip")
+        addTextClip("second clip", offsetMillis = 1000)
+        openClipboard()
+        val panel = panel()
+        panel.findViewById<View>(R.id.clipboard_header_edit).performClick()
+        idle()
+        layoutPanel(panel)
+        val delete = panel.findViewById<View>(R.id.clipboard_select_delete)
+        val deleteBounds = viewBoundsInPanel(panel, delete)
+        val list = panel.findViewById<android.view.ViewGroup>(R.id.clipboard_list)
+        val card = (0 until list.childCount)
+            .map { list.getChildAt(it) }
+            .first { child ->
+                val bounds = viewBoundsInPanel(panel, child)
+                bounds.contains(deleteBounds.exactCenterX().toInt(), bounds.top + 1)
+            }
+        card.performClick()
+        idle()
+        assertEquals("1 selected", panel.findViewById<TextView>(R.id.clipboard_select_count).text.toString())
+        layoutPanel(panel)
+        val selectedCard = (0 until list.childCount)
+            .map { list.getChildAt(it) }
+            .first { it.tag == card.tag }
+        val cardBounds = viewBoundsInPanel(panel, selectedCard)
+        val x = deleteBounds.exactCenterX()
+        val y = (cardBounds.top + 1).toFloat()
+        assertTrue(cardBounds.contains(x.toInt(), y.toInt()), "the tap point must be at the top of the card")
+        assertTrue(y > headerBottom(panel), "the tap point must be below the header")
+
+        tapPanel(panel, x, y)
+
+        assertEquals(View.VISIBLE, panel.findViewById<View>(R.id.clipboard_select_header).visibility)
+        assertEquals(2, latinIME.clipboardHistoryManager.getHistorySize(), "tapping the card must not press Delete")
+        assertTrue(adapter().selectedIds.isEmpty(), "the tap must reach the card and toggle its selection")
+        assertEquals("0 selected", panel.findViewById<TextView>(R.id.clipboard_select_count).text.toString())
+    }
+
+    private fun headerBottom(panel: ViewGroup): Int =
+        viewBoundsInPanel(panel, panel.findViewById(R.id.clipboard_header)).bottom
 
     @Test
     fun selectModeMovesAccessibilityFocusAndAnnouncesModeAndCounts() {
