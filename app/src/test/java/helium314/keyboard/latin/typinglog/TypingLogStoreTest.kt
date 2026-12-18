@@ -231,7 +231,7 @@ class TypingLogStoreTest {
         assertEquals(1, count("deletes"))
     }
 
-    @Test fun upgradingVersion1WithPredictedColumnKeepsRowsAndSucceeds() {
+    @Test fun upgradingVersion1WithPredictedColumnKeepsCommitsAndDropsStaleDeletes() {
         val file = TypingLogs.databaseFile(context)
         context.noBackupFilesDir.mkdirs()
         val old = SQLiteDatabase.openOrCreateDatabase(file, null)
@@ -283,7 +283,14 @@ class TypingLogStoreTest {
             assertEquals(listOf("later"), jsonArray(cursor.getString(1)))
             assertFalse(cursor.moveToNext())
         }
-        assertEquals(2, count("deletes"))
+        assertEquals(listOf("id", "time_ms", "count", "kind"), columns("deletes"))
+        db.rawQuery("SELECT time_ms, count, kind FROM deletes", null).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals(3L, cursor.getLong(0))
+            assertEquals(1, cursor.getInt(1))
+            assertEquals("composing", cursor.getString(2))
+            assertFalse(cursor.moveToNext())
+        }
     }
 
     @Test fun upgradingVersion2KeepsRowsAndAddsDeletes() {
@@ -333,7 +340,7 @@ class TypingLogStoreTest {
         }
     }
 
-    @Test fun retryingVersion2UpgradeWithDeletesTableAlreadyPresentSucceeds() {
+    @Test fun upgradingVersion2WithExistingDeletesTableDropsStaleRowsAndSucceeds() {
         val file = TypingLogs.databaseFile(context)
         context.noBackupFilesDir.mkdirs()
         val old = SQLiteDatabase.openOrCreateDatabase(file, null)
@@ -375,17 +382,36 @@ class TypingLogStoreTest {
 
         val db = store.databaseForTesting()
         assertEquals(3, db.version)
-        db.rawQuery("SELECT time_ms, count, kind FROM deletes ORDER BY id", null).use { cursor ->
+        db.rawQuery("SELECT time_ms, count, kind FROM deletes", null).use { cursor ->
             assertTrue(cursor.moveToFirst())
-            assertEquals(1L, cursor.getLong(0))
-            assertEquals(4, cursor.getInt(1))
-            assertEquals("word", cursor.getString(2))
-            assertTrue(cursor.moveToNext())
             assertEquals(2L, cursor.getLong(0))
             assertEquals(1, cursor.getInt(1))
             assertEquals("selection", cursor.getString(2))
             assertFalse(cursor.moveToNext())
         }
+    }
+
+    @Test fun downgradeThenUpgradeLeavesDeletesEmpty() {
+        store.recordDelete(1L, 2, DeleteKind.WORD)
+        store.awaitIdleForTesting()
+        assertEquals(1, count("deletes"))
+        store.closeForTesting()
+
+        // A version 2 build opens the database and clears the tables it knows about,
+        // leaving the version 3 deletes table and its rows behind.
+        val file = TypingLogs.databaseFile(context)
+        val old = SQLiteDatabase.openOrCreateDatabase(file, null)
+        listOf("commits", "letters", "autocorrections", "undos", "zhuyin_picks").forEach {
+            old.delete(it, null, null)
+        }
+        old.version = 2
+        old.close()
+
+        store = SqliteTypingLog(context)
+        store.awaitIdleForTesting()
+
+        assertEquals(3, store.databaseForTesting().version)
+        assertEquals(0, count("deletes"))
     }
 
     @Test fun clearEmptiesEveryTable() {

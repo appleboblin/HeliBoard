@@ -1487,6 +1487,8 @@ public final class InputLogic {
      * @param inputTransaction The transaction in progress.
      */
     private void handleBackspaceEvent(Event event, InputTransaction inputTransaction, boolean deleteWord) {
+        // Backspaces consumed by combiners (Hangul, Khipro, dead keys) never reach this method,
+        // so editing a pending combining sequence is not counted in the typing log.
         mSpaceState = SpaceState.NONE;
         mDeleteCount++;
         SettingsValues sv = inputTransaction.getSettingsValues();
@@ -1564,9 +1566,9 @@ public final class InputLogic {
         }
         if (SpaceState.DOUBLE == inputTransaction.getSpaceState()) {
             cancelDoubleSpacePeriodCountdown();
-            final int removedCount = codePointCountBeforeCursor(2);
             if (mConnection.revertDoubleSpacePeriod(sv.mSpacingAndPunctuations)) {
-                recordDelete(sv, removedCount, DeleteKind.COMMITTED);
+                // The revert replaces the separator and space with one space, removing only the separator.
+                recordDelete(sv, 1, DeleteKind.COMMITTED);
                 // No need to reset mSpaceState, it has already be done (that's why we
                 // receive it as a parameter)
                 inputTransaction.setRequiresUpdateSuggestions();
@@ -1575,9 +1577,8 @@ public final class InputLogic {
                 return;
             }
         } else if (SpaceState.SWAP_PUNCTUATION == inputTransaction.getSpaceState()) {
-            final int removedCount = codePointCountBeforeCursor(2);
             if (mConnection.revertSwapPunctuation()) {
-                recordDelete(sv, removedCount, DeleteKind.COMMITTED);
+                // Swapping the punctuation and the space back removes nothing, so no delete is recorded.
                 StatsUtils.onRevertSwapPunctuation();
                 // Likewise
                 return;

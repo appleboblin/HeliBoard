@@ -71,6 +71,9 @@ class SqliteTypingLog(context: Context) : TypingLog {
             )
         }
         if (oldVersion < 3) {
+            // A version 3 build may have created this table before a downgrade; its clear-log
+            // does not know about it, so drop any leftover rows instead of keeping them.
+            db.execSQL("DROP TABLE IF EXISTS $TABLE_DELETES")
             createDeletesTable(db)
         }
     }

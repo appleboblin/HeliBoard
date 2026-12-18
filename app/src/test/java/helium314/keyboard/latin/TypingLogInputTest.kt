@@ -18,6 +18,7 @@ import helium314.keyboard.latin.dictionary.Dictionary
 import helium314.keyboard.latin.dictionary.DictionaryStats
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.settings.SettingsValuesForSuggestion
+import helium314.keyboard.latin.suggestions.PunctuationSuggestions
 import helium314.keyboard.latin.suggestions.Suggest
 import helium314.keyboard.latin.suggestions.SuggestedWordInfo
 import helium314.keyboard.latin.suggestions.SuggestedWords
@@ -192,6 +193,35 @@ class TypingLogInputTest {
         assertEquals("hello", log.undos.single().correctedText)
         assertEquals("hullo", log.undos.single().restoredText)
         assertTrue(log.deletes.isEmpty(), "revert-autocorrect writes only the undos row")
+    }
+
+    @Test fun doubleSpaceRevertLogsOneRemovedCharacter() {
+        startField(InputType.TYPE_CLASS_TEXT)
+        input("a")
+        input(" ")
+        input(" ")
+        assertEquals("a. ", ShadowInputMethodService.text)
+        delete()
+
+        assertEquals("a ", ShadowInputMethodService.text)
+        val delete = log.deletes.single()
+        assertEquals("committed", delete.kind)
+        assertEquals(1, delete.count, "reverting \". \" to \" \" removes one code point")
+    }
+
+    @Test fun swapPunctuationRevertLogsNoDelete() {
+        startField(InputType.TYPE_CLASS_TEXT)
+        input("hi")
+        input(" ")
+        val punctuation = PunctuationSuggestions.newPunctuationSuggestions(arrayOf("!"))
+        latinIME.mInputLogic.setSuggestedWords(punctuation)
+        latinIME.pickSuggestionManually(punctuation.getInfo(0))
+        idle()
+        assertEquals("hi! ", ShadowInputMethodService.text)
+        delete()
+
+        assertEquals("hi !", ShadowInputMethodService.text)
+        assertTrue(log.deletes.isEmpty(), "reverting a punctuation swap removes no characters")
     }
 
     @Test fun backspaceInComposingWordLogsComposingCount() {
