@@ -653,6 +653,7 @@ class KeyboardSwitcher private constructor() {
             if (KeyboardState.SwitchActions.DEBUG_ACTION) {
                 Log.d(TAG, "setClipboardKeyboard")
             }
+            latinIME.onClipboardPanelOpened()
             clipboardEditor?.hideAndClear()
             inputView.wrapperView.isGone = false
             inputView.keyboardFrame.isGone = false

@@ -153,6 +153,7 @@ public class LatinIME extends InputMethodService implements
     // editor box instead of the app, and a matching incognito EditorInfo is in use.
     private boolean mEditingClipboardClip;
     private boolean mRestoringAppInput;
+    private boolean mNeedsFreshAppFieldStart;
     private long mClipEditId = -1;
     private String mClipEditOriginalText;
     private ClipboardEditorView mClipEditorView;
@@ -660,6 +661,12 @@ public class LatinIME extends InputMethodService implements
 
     @Override
     public void onConfigurationChanged(final Configuration conf) {
+        if (mEditingClipboardClip) {
+            // The framework restarts input with getCurrentInputConnection/EditorInfo, which
+            // still point at the editor box while editing. Drop the edit first so it gets
+            // the app field's connection instead.
+            finishClipboardClipEdit(false, false);
+        }
         SettingsValues settingsValues = mSettings.getCurrent();
         Log.i(TAG, "onConfigurationChanged");
         SubtypeSettings.INSTANCE.reloadSystemLocales(this);
@@ -763,6 +770,10 @@ public class LatinIME extends InputMethodService implements
 
     public boolean isEditingClipboardClip() {
         return mEditingClipboardClip;
+    }
+
+    public void onClipboardPanelOpened() {
+        mInputLogic.onClipboardPanelOpened();
     }
 
     @Override
@@ -894,7 +905,8 @@ public class LatinIME extends InputMethodService implements
         // settings, so currentSettingsValues can't be final.
         SettingsValues currentSettingsValues = mSettings.getCurrent();
         boolean inputTypeChanged = !currentSettingsValues.isSameInputType(editorInfo);
-        boolean isDifferentTextField = !restarting || inputTypeChanged;
+        boolean freshAppField = !mEditingClipboardClip && mNeedsFreshAppFieldStart;
+        boolean isDifferentTextField = !restarting || inputTypeChanged || freshAppField;
 
         // we want to reload the settings before calling updateKeyboardTheme, because updateKeyboardTheme reads SettingsValues.mToolbarMode
         if (isDifferentTextField || !currentSettingsValues.hasSameOrientation(getResources().getConfiguration())) {
@@ -957,6 +969,7 @@ public class LatinIME extends InputMethodService implements
             // it can adjust its combiners if needed.
             mInputLogic.startInput(mRichImm.getCombiningRulesExtraValueOfCurrentSubtype(),
                     currentSettingsValues, isDifferentTextField);
+            if (freshAppField) mNeedsFreshAppFieldStart = false;
 
             resetDictionaryFacilitatorIfNecessary();
 
@@ -1038,26 +1051,26 @@ public class LatinIME extends InputMethodService implements
 
     @Override
     public void onWindowHidden() {
+        dropClipboardEditOnHide();
         super.onWindowHidden();
         Log.i(TAG, "onWindowHidden");
-        dropClipboardEditOnHide();
         closeMainKeyboard();
         clearNavigationBarColor();
     }
 
     void onFinishInputInternal() {
+        dropClipboardEditOnHide();
         super.onFinishInput();
         Log.i(TAG, "onFinishInput");
 
-        dropClipboardEditOnHide();
         mDictionaryFacilitator.onFinishInput();
         closeMainKeyboard();
     }
 
     void onFinishInputViewInternal(final boolean finishingInput) {
+        dropClipboardEditOnHide();
         super.onFinishInputView(finishingInput);
         Log.i(TAG, "onFinishInputView");
-        dropClipboardEditOnHide();
         cleanupInternalStateForFinishInput();
     }
 
@@ -1076,7 +1089,18 @@ public class LatinIME extends InputMethodService implements
     @Override
     public void onUpdateSelection(int oldSelStart, int oldSelEnd, int newSelStart, int newSelEnd,
                                   int composingSpanStart, int composingSpanEnd) {
+        if (mEditingClipboardClip) {
+            // Selection updates from the app field do not describe the editor box; the box
+            // reports its own moves through onClipEditorSelectionChanged().
+            return;
+        }
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, composingSpanStart, composingSpanEnd);
+        handleSelectionUpdate(oldSelStart, oldSelEnd, newSelStart, newSelEnd,
+                composingSpanStart, composingSpanEnd);
+    }
+
+    private void handleSelectionUpdate(int oldSelStart, int oldSelEnd, int newSelStart, int newSelEnd,
+                                       int composingSpanStart, int composingSpanEnd) {
         if (DebugFlags.DEBUG_ENABLED) {
             Log.i(TAG, "onUpdateSelection: oss=" + oldSelStart + ", ose=" + oldSelEnd
                     + ", nss=" + newSelStart + ", nse=" + newSelEnd
@@ -1099,6 +1123,20 @@ public class LatinIME extends InputMethodService implements
                 return;
             mKeyboardSwitcher.updateShiftState(getCurrentAutoCapsState(), getCurrentRecapitalizeState());
         }
+    }
+
+    /** The clipboard editor box moved its own selection. */
+    void onClipEditorSelectionChanged(int oldSelStart, int oldSelEnd, int newSelStart, int newSelEnd,
+                                      int composingSpanStart, int composingSpanEnd) {
+        if (!mEditingClipboardClip) return;
+        // Selection changes made by RichInputConnection itself already match its expected
+        // selection; only a user move (or some other change) needs to be reported.
+        if (mInputLogic.mConnection.getExpectedSelectionStart() == newSelStart
+                && mInputLogic.mConnection.getExpectedSelectionEnd() == newSelEnd) {
+            return;
+        }
+        handleSelectionUpdate(oldSelStart, oldSelEnd, newSelStart, newSelEnd,
+                composingSpanStart, composingSpanEnd);
     }
 
     /**
@@ -1818,6 +1856,9 @@ public class LatinIME extends InputMethodService implements
         mClipEditConnection = connection;
         mClipEditEditorInfo = editorInfo;
         mEditingClipboardClip = true;
+        editor.setSelectionListener((oldStart, oldEnd, newStart, newEnd, composingStart, composingEnd) ->
+                onClipEditorSelectionChanged(oldStart, oldEnd, newStart, newEnd,
+                        composingStart, composingEnd));
 
         mHandler.onStartInput(editorInfo, false);
         mHandler.onStartInputView(editorInfo, false);
@@ -1870,6 +1911,7 @@ public class LatinIME extends InputMethodService implements
         mClipEditEditorInfo = null;
         mClipEditId = -1;
         mClipEditOriginalText = null;
+        mNeedsFreshAppFieldStart = true;
         if (appInfo != null) {
             mRestoringAppInput = true;
             try {
