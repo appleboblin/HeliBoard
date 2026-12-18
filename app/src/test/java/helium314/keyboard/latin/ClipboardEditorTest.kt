@@ -7,8 +7,10 @@ import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Rect
 import android.os.Looper
+import android.os.SystemClock
 import android.text.InputType
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -689,14 +691,36 @@ class ClipboardEditorTest {
         assertEquals("你", ShadowInputMethodService.text)
     }
 
+    private fun assertBubbleAboveCursorLine(edit: EditText, box: TextView) {
+        val layout = assertNotNull(edit.layout, "the editor box must be laid out")
+        val textLength = edit.text.length
+        val offset = edit.selectionEnd.coerceIn(0, textLength)
+        val line = layout.getLineForOffset(offset)
+        val rect = Rect(0, 0, edit.width, edit.height)
+        (inputView as ViewGroup).offsetDescendantRectToMyCoords(edit, rect)
+        val lineTop = rect.top + layout.getLineTop(line) + edit.totalPaddingTop
+        val cursorX = rect.left + layout.getPrimaryHorizontal(offset) + edit.totalPaddingLeft
+        val left = box.left + box.translationX
+        val bottom = box.bottom + box.translationY
+        assertTrue(
+            abs(bottom - lineTop) <= 1f,
+            "the bubble bottom ($bottom) must sit just above the visible cursor line ($lineTop)"
+        )
+        assertTrue(
+            abs(left + box.width / 2f - cursorX) <= 1f,
+            "the bubble center (${left + box.width / 2f}) must sit above the visible cursor ($cursorX)"
+        )
+    }
+
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test
     fun zhuyinBubbleSitsAboveEditorCursorAtEndAndMiddle() {
         installZhuyinEngine()
         switchToZhuyin()
-        addTextClip("abcdefghijklmnop")
+        val text = "abcdefghijklmnop\nqrstuvwxyz\n1234567890\nabcdefghij"
+        addTextClip(text)
         openClipboard()
-        editClip("abcdefghijklmnop")
+        editClip(text)
         layoutInputView()
 
         typeZhuyin("ㄋㄧˇ")
@@ -731,7 +755,7 @@ class ClipboardEditorTest {
         assertBubbleAboveCursor()
         val endLeft = box.left + box.translationX
 
-        edit.setSelection(5)
+        edit.setSelection(32)
         idle()
         assertTrue(box.isVisible, "moving the cursor must keep the reading bubble open")
         assertBubbleAboveCursor()
@@ -739,6 +763,95 @@ class ClipboardEditorTest {
             abs((box.left + box.translationX) - endLeft) > 1f,
             "moving the cursor to the middle must move the bubble with it"
         )
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w411dp-h891dp-mdpi")
+    @Test
+    fun zhuyinBubbleFollowsEditorScrollWhenCursorMovesToEndOfLongClip() {
+        installZhuyinEngine()
+        switchToZhuyin()
+        val longText = (1..60).joinToString(" ") { "word$it" }
+        addTextClip(longText)
+        openClipboard()
+        editClip(longText)
+        layoutInputView()
+        val edit = editText()
+        edit.setSelection(0)
+        idle()
+        layoutInputView()
+
+        typeZhuyin("ㄋㄧˇ")
+        layoutInputView()
+        val box = compositionBox()
+        assertTrue(box.isVisible, "the reading bubble must show while editing")
+        val layout = assertNotNull(edit.layout, "the editor box must be laid out")
+
+        edit.setSelection(longText.length)
+        idle()
+        assertTrue(edit.scrollY > 0, "moving the cursor to the end of a long clip must scroll the box")
+        assertTrue(box.isVisible, "scrolling the editor box must keep the reading bubble open")
+        assertBubbleAboveCursorLine(edit, box)
+        val visibleLine = layout.getLineForOffset(edit.selectionEnd)
+        assertTrue(visibleLine > layout.lineCount - 3, "the cursor must be on a late line")
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test
+    fun zhuyinBubbleSitsBelowFirstLineClearOfHeaderAndCancelStillWorks() {
+        installZhuyinEngine()
+        switchToZhuyin()
+        addTextClip("abcdefghijklmnop")
+        openClipboard()
+        editClip("abcdefghijklmnop")
+        layoutInputView()
+        val edit = editText()
+        edit.setSelection(0)
+        idle()
+        layoutInputView()
+
+        typeZhuyin("ㄋㄧˇ")
+        layoutInputView()
+        val box = compositionBox()
+        assertTrue(box.isVisible, "the reading bubble must show while editing")
+        val layout = assertNotNull(edit.layout, "the editor box must be laid out")
+        val rect = Rect(0, 0, edit.width, edit.height)
+        (inputView as ViewGroup).offsetDescendantRectToMyCoords(edit, rect)
+        val lineBottom = (rect.top + layout.getLineBottom(0) + edit.totalPaddingTop).toFloat()
+        val boxTop = box.top + box.translationY
+        val boxBottom = box.bottom + box.translationY
+        assertTrue(
+            boxTop >= lineBottom - 1f,
+            "on the first line the bubble top ($boxTop) must sit below the cursor line ($lineBottom)"
+        )
+        val header = inputView.findViewById<View>(R.id.clipboard_edit_header)
+        val headerRect = Rect(0, 0, header.width, header.height)
+        (inputView as ViewGroup).offsetDescendantRectToMyCoords(header, headerRect)
+        assertTrue(
+            boxTop >= headerRect.bottom - 0.5f,
+            "the bubble top ($boxTop) must stay clear of the header bottom (${headerRect.bottom})"
+        )
+        val cancel = inputView.findViewById<View>(R.id.clipboard_edit_cancel)
+        val cancelRect = Rect(0, 0, cancel.width, cancel.height)
+        (inputView as ViewGroup).offsetDescendantRectToMyCoords(cancel, cancelRect)
+        val tapX = cancelRect.exactCenterX()
+        val tapY = cancelRect.exactCenterY()
+        assertFalse(
+            tapX >= box.left + box.translationX && tapX <= box.left + box.translationX + box.width &&
+                tapY >= boxTop && tapY <= boxBottom,
+            "the bubble must not cover Cancel"
+        )
+        val downTime = SystemClock.uptimeMillis()
+        inputView.dispatchTouchEvent(
+            MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, tapX, tapY, 0)
+        )
+        inputView.dispatchTouchEvent(
+            MotionEvent.obtain(downTime, downTime + 10, MotionEvent.ACTION_UP, tapX, tapY, 0)
+        )
+        idle()
+        assertFalse(latinIME.isEditingClipboardClip, "a tap on Cancel must still cancel the edit")
+        assertFalse(editorOrNull()?.isVisible == true, "a tap on Cancel must close the editor")
+        assertEquals("abcdefghijklmnop", manager().getHistoryEntry(0)?.text)
     }
 
     @Test

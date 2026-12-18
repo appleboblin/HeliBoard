@@ -2,9 +2,11 @@
 package helium314.keyboard.latin.zhuyin
 
 import android.graphics.Rect
+import android.os.Build
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.widget.EditText
 import android.widget.FrameLayout
 import helium314.keyboard.accessibility.AccessibilityUtils
@@ -104,6 +106,9 @@ class ZhuyinController(
     private var currentInputView: View? = null
     private var compositionBoxLayoutListener: View.OnLayoutChangeListener? = null
     private var compositionBoxBoundsListener: View.OnLayoutChangeListener? = null
+    private var editorView: EditText? = null
+    private var editorScrollObserverListener: ViewTreeObserver.OnScrollChangedListener? = null
+    private var editorLayoutListener: View.OnLayoutChangeListener? = null
 
     /**
      * Whether the candidate or next-word panel takes the keys' place. The panel
@@ -510,7 +515,13 @@ class ZhuyinController(
             // While editing a clip the bubble follows the editor box's cursor.
             val inputView = currentInputView
             val box = compositionBox
-            if (inputView != null && box != null) positionCompositionBox(inputView, box)
+            if (inputView != null && box != null) {
+                positionCompositionBox(inputView, box)
+                // The editor box may scroll or lay out after the cursor moves.
+                box.post {
+                    if (compositionBox === box) positionCompositionBox(inputView, box)
+                }
+            }
             return
         }
         current.forgetContext()
@@ -610,6 +621,7 @@ class ZhuyinController(
         ZhuyinCompositionState.setComposition(edit.composing)
         val box = compositionBox() ?: return
         if (edit.composing.isEmpty()) {
+            detachEditorListeners()
             box.hide()
         } else {
             val current = session
@@ -685,6 +697,7 @@ class ZhuyinController(
 
     private fun hideComposition() {
         ZhuyinCompositionState.setComposition("")
+        detachEditorListeners()
         compositionBox?.hide()
     }
 
@@ -739,19 +752,79 @@ class ZhuyinController(
         val oldParent = box.parent as? ViewGroup
         compositionBoxLayoutListener?.let { oldParent?.removeOnLayoutChangeListener(it) }
         compositionBoxBoundsListener?.let { box.removeOnLayoutChangeListener(it) }
+        detachEditorListeners()
         oldParent?.removeView(box)
         compositionBox = null
         compositionBoxLayoutListener = null
         compositionBoxBoundsListener = null
     }
 
+    private fun attachEditorListeners(
+        editText: EditText,
+        inputView: View,
+        box: ZhuyinCompositionView
+    ) {
+        if (editorView === editText && editorLayoutListener != null) return
+        detachEditorListeners()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val scrollListener = View.OnScrollChangeListener { _, _, _, _, _ ->
+                if (editorView === editText && compositionBox === box) {
+                    positionCompositionBox(inputView, box)
+                }
+            }
+            editText.setOnScrollChangeListener(scrollListener)
+        } else {
+            val scrollListener = ViewTreeObserver.OnScrollChangedListener {
+                if (editorView === editText && compositionBox === box) {
+                    positionCompositionBox(inputView, box)
+                }
+            }
+            editText.viewTreeObserver.addOnScrollChangedListener(scrollListener)
+            editorScrollObserverListener = scrollListener
+        }
+        val layoutListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            if (editorView === editText && compositionBox === box) {
+                positionCompositionBox(inputView, box)
+            }
+        }
+        editText.addOnLayoutChangeListener(layoutListener)
+        editorView = editText
+        editorLayoutListener = layoutListener
+    }
+
+    private fun detachEditorListeners() {
+        val editText = editorView
+        if (editText != null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                editText.setOnScrollChangeListener(null)
+            } else {
+                editorScrollObserverListener?.let { listener ->
+                    val observer = editText.viewTreeObserver
+                    if (observer.isAlive) observer.removeOnScrollChangedListener(listener)
+                }
+            }
+            editorLayoutListener?.let { editText.removeOnLayoutChangeListener(it) }
+        }
+        editorView = null
+        editorScrollObserverListener = null
+        editorLayoutListener = null
+    }
+
     private fun positionCompositionBox(inputView: View, box: ZhuyinCompositionView) {
         val keyboardFrame = inputView.findViewById<View>(R.id.main_keyboard_frame) ?: return
         val editor = inputView.findViewById<View>(R.id.clipboard_edit_view)
-        if (editor != null && editor.visibility == View.VISIBLE &&
-            positionCompositionBoxAboveEditorCursor(inputView, keyboardFrame, box)
-        ) {
-            return
+        if (editor != null && editor.visibility == View.VISIBLE) {
+            val editText = inputView.findViewById<EditText>(R.id.clipboard_edit_text)
+            if (editText != null) {
+                attachEditorListeners(editText, inputView, box)
+                if (positionCompositionBoxAboveEditorCursor(inputView, keyboardFrame, editText, box)) {
+                    return
+                }
+            } else {
+                detachEditorListeners()
+            }
+        } else {
+            detachEditorListeners()
         }
         val maxWidth = (inputView.width - keyboardFrame.left).coerceAtLeast(0)
         if (box.maxWidth != maxWidth) box.maxWidth = maxWidth
@@ -763,16 +836,18 @@ class ZhuyinController(
 
     /**
      * While editing a clipboard clip, puts the box just above the editor box's
-     * cursor, centered on it and clamped to the input view. Returns false
-     * until the editor box has been laid out, when the caller falls back to
-     * the place above the keyboard.
+     * visible cursor line, centered on it and clamped to the input view. When
+     * there is no room above the line inside the editor box, it goes just
+     * below the line instead, so it never covers the editor header. Returns
+     * false until the editor box has been laid out, when the caller falls back
+     * to the place above the keyboard.
      */
     private fun positionCompositionBoxAboveEditorCursor(
         inputView: View,
         keyboardFrame: View,
+        editText: EditText,
         box: ZhuyinCompositionView
     ): Boolean {
-        val editText = inputView.findViewById<EditText>(R.id.clipboard_edit_text) ?: return false
         val textLayout = editText.layout ?: return false
         if (editText.width <= 0 || editText.height <= 0) return false
         val maxWidth = (inputView.width - keyboardFrame.left).coerceAtLeast(0)
@@ -783,11 +858,21 @@ class ZhuyinController(
         val line = textLayout.getLineForOffset(offset)
         val rect = Rect(0, 0, editText.width, editText.height)
         (inputView as ViewGroup).offsetDescendantRectToMyCoords(editText, rect)
-        val cursorX = rect.left + textLayout.getPrimaryHorizontal(offset) + editText.totalPaddingLeft
-        val cursorTop = (rect.top + textLayout.getLineTop(line) + editText.totalPaddingTop).toFloat()
+        // offsetDescendantRectToMyCoords already subtracts the editor's scroll.
+        val cursorX = rect.left + textLayout.getPrimaryHorizontal(offset) +
+            editText.totalPaddingLeft
+        val lineTop = rect.top + textLayout.getLineTop(line) +
+            editText.totalPaddingTop
+        val lineBottom = rect.top + textLayout.getLineBottom(line) +
+            editText.totalPaddingTop
         val maxLeft = (inputView.width - box.width).coerceAtLeast(0).toFloat()
         val left = (cursorX - box.width / 2f).coerceIn(0f, maxLeft)
-        val top = (cursorTop - box.height).coerceAtLeast(0f)
+        val aboveTop = lineTop - box.height
+        val top = if (aboveTop >= rect.top) {
+            aboveTop.toFloat()
+        } else {
+            lineBottom.toFloat().coerceAtLeast(rect.top.toFloat())
+        }
         box.translationX = left - box.left
         box.translationY = top - box.top
         return true
