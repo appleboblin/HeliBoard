@@ -25,6 +25,7 @@ import helium314.keyboard.latin.suggestions.SuggestedWordInfo
 import helium314.keyboard.latin.suggestions.SuggestedWords
 import helium314.keyboard.latin.suggestions.SuggestionStripView
 import helium314.keyboard.latin.suggestions.SuggestionStripViewAccessor
+import helium314.keyboard.latin.typinglog.DeleteKind
 import helium314.keyboard.latin.typinglog.NoOpTypingLog
 import helium314.keyboard.latin.typinglog.TypingLog
 import helium314.keyboard.latin.utils.Log
@@ -397,9 +398,18 @@ class ZhuyinController(
                     updateStrip()
                     return false
                 }
+                val readingBefore = current.composing.substring(current.convertedLength)
                 val edit = current.backspace()
                 if (edit != null) {
                     applyEdit(edit)
+                    val readingAfter = edit.composing.substring(edit.convertedLength)
+                    val removed = readingBefore.codePointCount(0, readingBefore.length) -
+                        readingAfter.codePointCount(0, readingAfter.length)
+                    if (removed > 0) {
+                        typingLogForSettings(Settings.getValues()).recordDelete(
+                            System.currentTimeMillis(), removed, DeleteKind.ZHUYIN
+                        )
+                    }
                     updateStrip()
                     return true
                 }

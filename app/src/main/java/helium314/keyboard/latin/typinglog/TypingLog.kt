@@ -3,6 +3,20 @@ package helium314.keyboard.latin.typinglog
 
 import java.io.OutputStream
 
+/** What a logged deletion removed. */
+enum class DeleteKind(val value: String) {
+    /** Letters of the word being typed. */
+    COMPOSING("composing"),
+    /** Text before the cursor. */
+    COMMITTED("committed"),
+    /** A selected range. */
+    SELECTION("selection"),
+    /** A delete-word action, including the delete-key swipe. */
+    WORD("word"),
+    /** A Bopomofo symbol or tone removed from a Zhuyin reading before it commits. */
+    ZHUYIN("zhuyin"),
+}
+
 /**
  * The opt-in typing log: one record per event, in both languages.
  *
@@ -29,6 +43,9 @@ interface TypingLog {
     fun recordAutocorrect(timeMs: Long, typedText: String, correctedText: String)
 
     fun recordUndo(timeMs: Long, correctedText: String, restoredText: String)
+
+    /** Records a deletion by how many code points it removed, never the deleted text. */
+    fun recordDelete(timeMs: Long, count: Int, kind: DeleteKind)
 
     fun recordZhuyinPick(
         timeMs: Long,
@@ -62,6 +79,8 @@ object NoOpTypingLog : TypingLog {
     override fun recordAutocorrect(timeMs: Long, typedText: String, correctedText: String) = Unit
 
     override fun recordUndo(timeMs: Long, correctedText: String, restoredText: String) = Unit
+
+    override fun recordDelete(timeMs: Long, count: Int, kind: DeleteKind) = Unit
 
     override fun recordZhuyinPick(
         timeMs: Long,

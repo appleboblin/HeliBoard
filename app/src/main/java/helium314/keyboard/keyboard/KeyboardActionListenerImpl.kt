@@ -279,6 +279,7 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
     override fun onUpWithDeletePointerActive() {
         if (!connection.hasSelection()) return
         inputLogic.onHostMovingCursor()
+        inputLogic.markDeleteSwipeSelection()
         onCodeInput(KeyCode.DELETE, Constants.NOT_A_COORDINATE, Constants.NOT_A_COORDINATE, false)
     }
 

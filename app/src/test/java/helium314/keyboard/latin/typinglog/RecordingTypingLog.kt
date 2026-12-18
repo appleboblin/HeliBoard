@@ -22,6 +22,8 @@ class RecordingTypingLog : TypingLog {
 
     data class Undo(val timeMs: Long, val correctedText: String, val restoredText: String)
 
+    data class Delete(val timeMs: Long, val count: Int, val kind: String)
+
     data class Pick(
         val timeMs: Long,
         val reading: String,
@@ -35,6 +37,7 @@ class RecordingTypingLog : TypingLog {
     val letters = mutableListOf<Letter>()
     val autocorrects = mutableListOf<Autocorrect>()
     val undos = mutableListOf<Undo>()
+    val deletes = mutableListOf<Delete>()
     val picks = mutableListOf<Pick>()
     var clears = 0
         private set
@@ -43,7 +46,7 @@ class RecordingTypingLog : TypingLog {
 
     val isEmpty: Boolean
         get() = commits.isEmpty() && letters.isEmpty() && autocorrects.isEmpty() &&
-            undos.isEmpty() && picks.isEmpty()
+            undos.isEmpty() && deletes.isEmpty() && picks.isEmpty()
 
     override fun recordCommit(
         timeMs: Long,
@@ -70,6 +73,10 @@ class RecordingTypingLog : TypingLog {
         undos += Undo(timeMs, correctedText, restoredText)
     }
 
+    override fun recordDelete(timeMs: Long, count: Int, kind: DeleteKind) {
+        deletes += Delete(timeMs, count, kind.value)
+    }
+
     override fun recordZhuyinPick(
         timeMs: Long,
         reading: String,
@@ -87,6 +94,7 @@ class RecordingTypingLog : TypingLog {
         letters.clear()
         autocorrects.clear()
         undos.clear()
+        deletes.clear()
         picks.clear()
     }
 

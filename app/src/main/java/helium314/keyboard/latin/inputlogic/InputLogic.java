@@ -72,6 +72,7 @@ import helium314.keyboard.latin.suggestions.Suggest.OnGetSuggestedWordsCallback;
 import helium314.keyboard.latin.suggestions.SuggestedWords;
 import helium314.keyboard.latin.suggestions.SuggestedWordInfo;
 import helium314.keyboard.latin.suggestions.SuggestionStripViewAccessor;
+import helium314.keyboard.latin.typinglog.DeleteKind;
 import helium314.keyboard.latin.typinglog.NoOpTypingLog;
 import helium314.keyboard.latin.typinglog.TypingLog;
 import helium314.keyboard.latin.typinglog.TypingLogs;
@@ -141,6 +142,8 @@ public final class InputLogic {
     private final RecapitalizeStatus mRecapitalizeStatus = new RecapitalizeStatus();
 
     private int mDeleteCount;
+    // Set just before a delete-key swipe deletes its selection, so the log calls it a word deletion.
+    private boolean mDeleteSwipeSelection;
     private long mLastKeyTime;
     // todo: this is not used, so either remove it or do something with it
     public final TreeSet<Long> mCurrentlyPressedHardwareKeys = new TreeSet<>();
@@ -525,6 +528,11 @@ public final class InputLogic {
         mCursorMoveExpectedUntil = SystemClock.elapsedRealtime() + 500;
     }
 
+    /** The delete-key swipe is about to delete its selected range, which the log counts as a word deletion. */
+    public void markDeleteSwipeSelection() {
+        mDeleteSwipeSelection = true;
+    }
+
     private boolean mightBeExpectedCursorMove() {
         boolean isMove = mCursorMoveExpectedUntil > SystemClock.elapsedRealtime();
         mCursorMoveExpectedUntil = 0L;
@@ -658,6 +666,7 @@ public final class InputLogic {
                     getActualCapsMode(settingsValues, keyboardCapsMode));
             inputTransaction.setDidAffectContents();
             inputTransaction.requireShiftUpdate(InputTransaction.SHIFT_UPDATE_NOW);
+            mDeleteSwipeSelection = false;
             return inputTransaction;
         }
 
@@ -705,6 +714,7 @@ public final class InputLogic {
                 && processedEvent.getKeyCode() != KeyCode.SYMBOL)
             mLastComposedWord.deactivate();
         mConnection.endBatchEdit();
+        mDeleteSwipeSelection = false;
         return inputTransaction;
     }
 
@@ -1477,6 +1487,8 @@ public final class InputLogic {
      * @param inputTransaction The transaction in progress.
      */
     private void handleBackspaceEvent(Event event, InputTransaction inputTransaction, boolean deleteWord) {
+        // Backspaces consumed by combiners (Hangul, Khipro, dead keys) never reach this method,
+        // so editing a pending combining sequence is not counted in the typing log.
         mSpaceState = SpaceState.NONE;
         mDeleteCount++;
         SettingsValues sv = inputTransaction.getSettingsValues();
@@ -1505,6 +1517,7 @@ public final class InputLogic {
         if (mWordComposer.isComposingWord()) {
             if (mWordComposer.isBatchMode()) {
                 final String rejectedSuggestion = mWordComposer.getTypedWord();
+                final int removedCount = codePointCount(rejectedSuggestion);
                 if (GestureDataGatheringKt.useBackgroundGathering)
                     BackgroundGatheringCache.INSTANCE.onRejectedSuggestion(rejectedSuggestion);
                 mWordComposer.reset();
@@ -1513,15 +1526,19 @@ public final class InputLogic {
                     unlearnWord(rejectedSuggestion, sv, DictionaryFacilitator.UnlearnEvent.REJECTION);
                 }
                 StatsUtils.onBackspaceWordDelete(rejectedSuggestion.length());
+                recordDelete(sv, removedCount, deleteWord ? DeleteKind.WORD : DeleteKind.COMPOSING);
             } else {
                 if (GestureDataGatheringKt.useBackgroundGathering)
                     BackgroundGatheringCache.INSTANCE.removeLast(mWordComposer.getTypedWord());
                 if (deleteWord) {
                     int length = mWordComposer.size();
                     mWordComposer.reset();
+                    recordDelete(sv, length, DeleteKind.WORD);
                     StatsUtils.onBackspaceWordDelete(length);
                 } else {
+                    int lengthBefore = mWordComposer.size();
                     mWordComposer.applyProcessedEvent(event);
+                    recordDelete(sv, lengthBefore - mWordComposer.size(), DeleteKind.COMPOSING);
                     StatsUtils.onBackspacePressed(1);
                 }
             }
@@ -1536,6 +1553,7 @@ public final class InputLogic {
             return;
         }
         if (mLastComposedWord.canRevertCommit() && sv.mBackspaceRevertsAutocorrect) {
+            // Reverting autocorrect is recorded in undos, not deletes (see revertCommit).
             String lastComposedWord = mLastComposedWord.mTypedWord;
             revertCommit(inputTransaction);
             StatsUtils.onRevertAutoCorrect();
@@ -1549,6 +1567,8 @@ public final class InputLogic {
         if (SpaceState.DOUBLE == inputTransaction.getSpaceState()) {
             cancelDoubleSpacePeriodCountdown();
             if (mConnection.revertDoubleSpacePeriod(sv.mSpacingAndPunctuations)) {
+                // The revert replaces the separator and space with one space, removing only the separator.
+                recordDelete(sv, 1, DeleteKind.COMMITTED);
                 // No need to reset mSpaceState, it has already be done (that's why we
                 // receive it as a parameter)
                 inputTransaction.setRequiresUpdateSuggestions();
@@ -1558,6 +1578,7 @@ public final class InputLogic {
             }
         } else if (SpaceState.SWAP_PUNCTUATION == inputTransaction.getSpaceState()) {
             if (mConnection.revertSwapPunctuation()) {
+                // Swapping the punctuation and the space back removes nothing, so no delete is recorded.
                 StatsUtils.onRevertSwapPunctuation();
                 // Likewise
                 return;
@@ -1574,8 +1595,12 @@ public final class InputLogic {
                 unlearnWord(selection.toString(), sv, DictionaryFacilitator.UnlearnEvent.BACKSPACE);
             }
             int numCharsDeleted = mConnection.getExpectedSelectionEnd() - mConnection.getExpectedSelectionStart();
+            final int removedCount = selection == null || selection.length() == 0
+                    ? numCharsDeleted : codePointCount(selection);
             mConnection.setSelection(mConnection.getExpectedSelectionEnd(), mConnection.getExpectedSelectionEnd());
             mConnection.deleteTextBeforeCursor(numCharsDeleted);
+            recordDelete(sv, removedCount,
+                    (deleteWord || mDeleteSwipeSelection) ? DeleteKind.WORD : DeleteKind.SELECTION);
             StatsUtils.onBackspaceSelectedText(numCharsDeleted);
             restartSuggestionsAfterDelete(inputTransaction);
             return;
@@ -1605,6 +1630,7 @@ public final class InputLogic {
                 totalDeletedLength++;
             }
             StatsUtils.onBackspacePressed(totalDeletedLength);
+            recordDelete(sv, totalDeletedLength, deleteWord ? DeleteKind.WORD : DeleteKind.COMMITTED);
         } else {
             int codePointBeforeCursor = mConnection.getCodePointBeforeCursor();
             if (codePointBeforeCursor == Constants.NOT_A_CODE) {
@@ -1626,6 +1652,7 @@ public final class InputLogic {
             int lengthToDelete = deleteWord
                 ? mConnection.getWordLengthBeforeCursor(sv.mSpacingAndPunctuations)
                 : mConnection.getGraphemeLengthBeforeCursor();
+            int removedCount = codePointCountBeforeCursor(lengthToDelete);
             mConnection.deleteTextBeforeCursor(lengthToDelete);
             int totalDeletedLength = lengthToDelete;
             if (mDeleteCount > Constants.DELETE_ACCELERATE_AT) {
@@ -1638,11 +1665,13 @@ public final class InputLogic {
                     int lengthToDeleteAgain = deleteWord
                         ? mConnection.getWordLengthBeforeCursor(sv.mSpacingAndPunctuations)
                         : mConnection.getGraphemeLengthBeforeCursor();
+                    removedCount += codePointCountBeforeCursor(lengthToDeleteAgain);
                     mConnection.deleteTextBeforeCursor(lengthToDeleteAgain);
                     totalDeletedLength += lengthToDeleteAgain;
                 }
             }
             StatsUtils.onBackspacePressed(totalDeletedLength);
+            recordDelete(sv, removedCount, deleteWord ? DeleteKind.WORD : DeleteKind.COMMITTED);
         }
         if (!hasUnlearnedWordBeingDeleted) {
             // Consider unlearning the word being deleted (if we have not done so already).
@@ -2187,6 +2216,8 @@ public final class InputLogic {
                         + "\", but before the cursor we found \"" + wordBeforeCursor + "\"");
             }
         }
+        // This deletion is the autocorrection revert, already recorded in undos below
+        // (recordUndo); it is not written to deletes, so the revert is counted once.
         mConnection.deleteTextBeforeCursor(deleteLength);
         if (!TextUtils.isEmpty(committedWord)) {
             unlearnWord(committedWordString, inputTransaction.getSettingsValues(), DictionaryFacilitator.UnlearnEvent.REVERT);
@@ -2836,6 +2867,29 @@ public final class InputLogic {
         final float yOffset = (y - (key.getY() + key.getHeight() / 2f)) / key.getHeight();
         TypingLogs.forSettings(mLatinIME, settingsValues).recordLetter(System.currentTimeMillis(),
                 StringUtils.newSingleCodePointString(codePoint), xOffset, yOffset);
+    }
+
+    /**
+     * Records a deletion with only its code point count and kind, never its text.
+     * One row per backspace event: holding the key repeats events and each writes a
+     * row; an accelerated event that deletes twice in one call adds both counts to
+     * its one row.
+     */
+    private void recordDelete(final SettingsValues settingsValues, final int count, final DeleteKind kind) {
+        if (count <= 0) return;
+        TypingLogs.forSettings(mLatinIME, settingsValues)
+                .recordDelete(System.currentTimeMillis(), count, kind);
+    }
+
+    private static int codePointCount(@Nullable final CharSequence text) {
+        if (text == null) return 0;
+        return Character.codePointCount(text, 0, text.length());
+    }
+
+    private int codePointCountBeforeCursor(final int charCount) {
+        if (charCount <= 0) return 0;
+        final int count = codePointCount(mConnection.getTextBeforeCursor(charCount, 0));
+        return count > 0 ? count : charCount;
     }
 
     /**
