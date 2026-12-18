@@ -60,6 +60,7 @@ import helium314.keyboard.latin.common.StringUtilsKt;
 import helium314.keyboard.latin.common.SuggestionSpanUtilsKt;
 import helium314.keyboard.latin.define.DebugFlags;
 import helium314.keyboard.latin.english.EnglishModelEnvironment;
+import helium314.keyboard.latin.english.EnglishModelSuggestions;
 import helium314.keyboard.latin.english.EnglishTapMapper;
 import helium314.keyboard.latin.english.ModelTapPoint;
 import helium314.keyboard.latin.settings.Settings;
@@ -2445,15 +2446,22 @@ public final class InputLogic {
         mPredictedWords = Collections.emptyList();
     }
 
-    /** The real suggestion words on a prediction strip: no typed text and nothing from an outdated list. */
+    /**
+     * HeliBoard's own prediction words on a prediction strip: no typed text, no model words,
+     * and nothing from an outdated list. Uses the strip's pre-merge prediction list when it
+     * has one so a word the merge dropped from HeliBoard's copy keeps its own place.
+     */
     private static List<String> predictionWordsOf(final SuggestedWords suggestedWords) {
         if (!suggestedWords.isPrediction() || suggestedWords.isObsoleteSuggestions()) {
             return Collections.emptyList();
         }
-        final ArrayList<String> words = new ArrayList<>(suggestedWords.size());
-        for (int i = 0; i < suggestedWords.size(); i++) {
-            final SuggestedWordInfo info = suggestedWords.getInfo(i);
+        final List<SuggestedWordInfo> ownPredictionWords = suggestedWords.getHeliboardPredictionWords();
+        final List<SuggestedWordInfo> source = ownPredictionWords != null
+                ? ownPredictionWords : suggestedWords.getSuggestedWordInfoList();
+        final ArrayList<String> words = new ArrayList<>(source.size());
+        for (final SuggestedWordInfo info : source) {
             if (info.isKindOf(SuggestedWordInfo.KIND_TYPED)) continue;
+            if (EnglishModelSuggestions.isModelSuggestion(info)) continue;
             words.add(info.getWord());
         }
         return words;

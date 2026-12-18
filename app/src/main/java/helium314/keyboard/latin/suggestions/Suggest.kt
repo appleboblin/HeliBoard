@@ -266,6 +266,7 @@ class Suggest @JvmOverloads constructor(
             false,
             inputStyle,
             sequenceNumber,
+            heliboardPredictionWords = if (resultsArePredictions) suggestionsList else null,
         )
     }
 
