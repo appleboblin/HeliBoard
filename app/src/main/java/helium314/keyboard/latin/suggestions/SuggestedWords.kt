@@ -27,7 +27,12 @@ open class SuggestedWords @JvmOverloads constructor(
      * The entry the strip shows as selected, or [NOT_A_SELECTED_INDEX]. Zhuyin sets it
      * to the engine's highlighted candidate; every other list leaves it unset.
      */
-    val selectedIndex: Int = NOT_A_SELECTED_INDEX
+    val selectedIndex: Int = NOT_A_SELECTED_INDEX,
+    /**
+     * HeliBoard's own prediction entries in their own order before the English
+     * model's words were merged in, or null when this is not a prediction.
+     */
+    val heliboardPredictionWords: List<SuggestedWordInfo>? = null
 ) : Collection<SuggestedWordInfo> {
     override fun isEmpty() = suggestedWordInfoList.isEmpty()
 

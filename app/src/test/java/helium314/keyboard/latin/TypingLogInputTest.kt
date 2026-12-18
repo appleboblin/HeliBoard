@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package helium314.keyboard.latin
 
+import android.content.Context
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
 import androidx.core.content.edit
@@ -8,16 +9,24 @@ import helium314.keyboard.ShadowInputMethodManager2
 import helium314.keyboard.ShadowInputMethodService
 import helium314.keyboard.ShadowLocaleManagerCompat
 import helium314.keyboard.event.Event
+import helium314.keyboard.keyboard.Keyboard
 import helium314.keyboard.keyboard.KeyboardSwitcher
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
+import helium314.keyboard.latin.common.ComposedData
 import helium314.keyboard.latin.common.Constants
 import helium314.keyboard.latin.dictionary.Dictionary
+import helium314.keyboard.latin.dictionary.DictionaryStats
 import helium314.keyboard.latin.settings.Settings
+import helium314.keyboard.latin.settings.SettingsValuesForSuggestion
+import helium314.keyboard.latin.suggestions.Suggest
 import helium314.keyboard.latin.suggestions.SuggestedWordInfo
 import helium314.keyboard.latin.suggestions.SuggestedWords
+import helium314.keyboard.latin.suggestions.SuggestionResults
 import helium314.keyboard.latin.typinglog.RecordingTypingLog
 import helium314.keyboard.latin.typinglog.TypingLogs
 import helium314.keyboard.latin.utils.prefs
+import java.util.Locale
+import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Before
 import org.junit.runner.RunWith
@@ -373,5 +382,185 @@ class TypingLogInputTest {
         input("hello")
 
         assertTrue(log.isEmpty)
+    }
+
+    @Test fun loggedPredictionLeavesOutModelWordsWithModelOn() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_USE_ENGLISH_MODEL, true) }
+        startField(InputType.TYPE_CLASS_TEXT)
+        val facilitator = FakeFacilitator().apply {
+            nextResults = results(
+                suggestion("next", 199, Dictionary.TYPE_MODEL),
+                suggestion("end", 198, Dictionary.TYPE_MODEL),
+                suggestion("next", 250, Dictionary.TYPE_USER_HISTORY),
+                suggestion("first", 240, Dictionary.TYPE_USER_HISTORY),
+                suggestion("same", 184, Dictionary.TYPE_MAIN),
+            )
+        }
+        latinIME.mInputLogic.setSuggestedWords(predictionStrip(facilitator))
+        input("hel")
+        input(" ")
+
+        assertEquals(listOf("next", "first", "same"), log.commits.single().predicted)
+    }
+
+    @Test fun sharedPredictionStaysAtHeliBoardsPosition() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_USE_ENGLISH_MODEL, true) }
+        startField(InputType.TYPE_CLASS_TEXT)
+        val facilitator = FakeFacilitator().apply {
+            nextResults = results(
+                suggestion("other", 199, Dictionary.TYPE_MODEL),
+                suggestion("shared", 198, Dictionary.TYPE_MODEL),
+                suggestion("first", 250, Dictionary.TYPE_USER_HISTORY),
+                suggestion("shared", 240, Dictionary.TYPE_USER_HISTORY),
+                suggestion("same", 184, Dictionary.TYPE_MAIN),
+            )
+        }
+        latinIME.mInputLogic.setSuggestedWords(predictionStrip(facilitator))
+        input("hel")
+        input(" ")
+
+        assertEquals(listOf("first", "shared", "same"), log.commits.single().predicted)
+    }
+
+    @Test fun pickingAPredictionLogsHeliBoardOwnPredictions() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_USE_ENGLISH_MODEL, true) }
+        startField(InputType.TYPE_CLASS_TEXT)
+        val facilitator = FakeFacilitator().apply {
+            nextResults = results(
+                suggestion("next", 199, Dictionary.TYPE_MODEL),
+                suggestion("end", 198, Dictionary.TYPE_MODEL),
+                suggestion("first", 250, Dictionary.TYPE_USER_HISTORY),
+                suggestion("same", 184, Dictionary.TYPE_MAIN),
+            )
+        }
+        val predictions = predictionStrip(facilitator)
+        latinIME.mInputLogic.setSuggestedWords(predictions)
+        latinIME.pickSuggestionManually(predictions.getInfo(0))
+        idle()
+
+        val commit = log.commits.single()
+        assertEquals("next", commit.committedText)
+        assertEquals(listOf("first", "same"), commit.predicted)
+    }
+
+    @Test fun modelOffKeepsHeliBoardPredictionsAndSkipsModelEntries() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_USE_ENGLISH_MODEL, false) }
+        startField(InputType.TYPE_CLASS_TEXT)
+        val plain = FakeFacilitator().apply {
+            nextResults = results(
+                suggestion("first", 250, Dictionary.TYPE_USER_HISTORY),
+                suggestion("same", 184, Dictionary.TYPE_MAIN),
+            )
+        }
+        latinIME.mInputLogic.setSuggestedWords(predictionStrip(plain))
+        input("hel")
+        input(" ")
+        assertEquals(listOf("first", "same"), log.commits.single().predicted)
+
+        val mixed = FakeFacilitator().apply {
+            nextResults = results(
+                suggestion("end", 199, Dictionary.TYPE_MODEL),
+                suggestion("first", 250, Dictionary.TYPE_USER_HISTORY),
+                suggestion("same", 184, Dictionary.TYPE_MAIN),
+            )
+        }
+        latinIME.mInputLogic.setSuggestedWords(predictionStrip(mixed))
+        input("hel")
+        input(" ")
+
+        assertEquals(2, log.commits.size)
+        assertEquals(listOf("first", "same"), log.commits[1].predicted)
+    }
+
+    private fun suggestion(word: String, score: Int, dictType: String) = SuggestedWordInfo(
+        word,
+        "",
+        score,
+        SuggestedWordInfo.KIND_PREDICTION,
+        Dictionary.PhonyDictionary(dictType),
+        SuggestedWordInfo.NOT_AN_INDEX,
+        SuggestedWordInfo.NOT_A_CONFIDENCE,
+    )
+
+    private fun results(vararg suggestions: SuggestedWordInfo) =
+        SuggestionResults(18, NgramContext.EMPTY_PREV_WORDS_INFO, false).apply { addAll(suggestions) }
+
+    private fun predictionStrip(facilitator: FakeFacilitator): SuggestedWords {
+        val composer = WordComposer()
+        composer.adviseCapitalizedModeBeforeFetchingSuggestions(CapsMode.OFF)
+        val keyboard = requireNotNull(KeyboardSwitcher.getInstance().keyboard) { "no keyboard" }
+        val suggest = Suggest(facilitator, latinIME)
+        suggest.setAutoCorrectionThreshold(Settings.getValues().mAutoCorrectionThreshold)
+        suggest.clearNextWordSuggestionsCache()
+        return suggest.getSuggestedWords(
+            composer,
+            null,
+            NgramContext.EMPTY_PREV_WORDS_INFO,
+            keyboard,
+            Settings.getValues().mSettingsValuesForSuggestion,
+            Settings.getValues().mAutoCorrectEnabled,
+            InputStyle.NONE,
+            0,
+        )
+    }
+
+    private class FakeFacilitator : DictionaryFacilitator {
+        var nextResults: SuggestionResults =
+            SuggestionResults(18, NgramContext.EMPTY_PREV_WORDS_INFO, false)
+
+        override fun isForLocale(locale: Locale?): Boolean = true
+        override fun onStartInput() {}
+        override fun onFinishInput() {}
+        override fun isActive(): Boolean = true
+        override fun getMainLocale(): Locale = Locale.ENGLISH
+        override fun getCurrentLocale(): Locale = Locale.ENGLISH
+        override fun usesSameSettings(
+            locales: MutableList<Locale>,
+            contacts: Boolean,
+            apps: Boolean,
+            personalization: Boolean,
+        ): Boolean = true
+        override fun resetDictionaries(
+            context: Context,
+            newLocale: Locale,
+            useContactsDict: Boolean,
+            useAppsDict: Boolean,
+            usePersonalizedDicts: Boolean,
+            forceReloadMainDictionary: Boolean,
+            dictNamePrefix: String,
+            listener: DictionaryFacilitator.DictionaryInitializationListener?,
+        ) {}
+        override fun removeWord(word: String) {}
+        override fun closeDictionaries() {}
+        override fun hasAtLeastOneInitializedMainDictionary(): Boolean = true
+        override fun hasAtLeastOneUninitializedMainDictionary(): Boolean = false
+        override fun waitForLoadingMainDictionaries(timeout: Long, unit: TimeUnit) {}
+        override fun addToUserHistory(
+            suggestion: String,
+            wasAutoCapitalized: Boolean,
+            ngramContext: NgramContext,
+            timeStampInSeconds: Long,
+            blockPotentiallyOffensive: Boolean,
+        ) {}
+        override fun adjustConfidences(word: String, wasAutoCapitalized: Boolean) {}
+        override fun localesAndConfidences(): String? = null
+        override fun unlearnFromUserHistory(
+            word: String,
+            ngramContext: NgramContext,
+            timeStampInSeconds: Long,
+            event: DictionaryFacilitator.UnlearnEvent,
+        ) {}
+        override fun getSuggestionResults(
+            composedData: ComposedData,
+            ngramContext: NgramContext,
+            keyboard: Keyboard,
+            settingsValuesForSuggestion: SettingsValuesForSuggestion,
+            sessionId: Int,
+            inputStyle: InputStyle,
+        ): SuggestionResults = nextResults
+        override fun isValidSpellingWord(word: String): Boolean = true
+        override fun isValidSuggestionWord(word: String): Boolean = true
+        override fun clearUserHistoryDictionary(context: Context) {}
+        override fun getDictionaryStats(context: Context): List<DictionaryStats> = emptyList()
     }
 }
