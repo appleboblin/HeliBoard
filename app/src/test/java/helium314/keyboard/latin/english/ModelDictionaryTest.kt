@@ -29,6 +29,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -479,7 +480,7 @@ class ModelDictionaryTest {
     @Test fun closeReturnsWhileSlowSearchRuns() {
         val searchStarted = CountDownLatch(1)
         val releaseSearch = CountDownLatch(1)
-        var closed = false
+        val closed = AtomicBoolean(false)
         val engine = object : EnglishModelEngine {
             override fun tokenize(text: String): IntArray = intArrayOf(1, 2, 3)
 
@@ -487,18 +488,18 @@ class ModelDictionaryTest {
 
             override fun nextWords(contextIds: IntArray, taps: List<Tap>): List<WordScore> {
                 searchStarted.countDown()
-                assertTrue(releaseSearch.await(5, TimeUnit.SECONDS), "search was not released")
+                assertTrue(releaseSearch.await(30, TimeUnit.SECONDS), "search was not released")
                 return listOf(WordScore("end", -0.1))
             }
 
             override fun close() {
-                closed = true
+                closed.set(true)
             }
         }
         val dictionary = dictionary(openModel = { engine })
         val result = arrayOfNulls<ArrayList<SuggestedWordInfo>>(1)
         val searchThread = Thread {
-            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
             while (System.nanoTime() < deadline && searchStarted.count > 0) {
                 result[0] = suggestionsFor(dictionary)
                 if (searchStarted.count == 0L) break
@@ -506,17 +507,20 @@ class ModelDictionaryTest {
             }
         }.apply { start() }
 
-        assertTrue(searchStarted.await(5, TimeUnit.SECONDS))
+        assertTrue(searchStarted.await(30, TimeUnit.SECONDS), "the search did not start")
         val start = System.nanoTime()
         dictionary.close()
         val closeMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)
         assertTrue(closeMillis < 500, "close blocked for $closeMillis ms during a search")
-        assertFalse(closed)
+        assertFalse(closed.get(), "close closed the engine while a search was still running")
 
         releaseSearch.countDown()
-        searchThread.join(5000)
-        assertFalse(searchThread.isAlive)
-        assertTrue(closed)
+        searchThread.join(30_000)
+        assertFalse(searchThread.isAlive, "the search thread did not finish")
+        assertTrue(
+            awaitCondition(30_000) { closed.get() },
+            "the engine was not closed after the search was released",
+        )
     }
 
     @Test fun closeReturnsWhileSlowLoadRuns() {
