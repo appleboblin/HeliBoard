@@ -19,12 +19,20 @@ class ClipboardHistoryRecyclerView @JvmOverloads constructor(
 
     var placeholderView: View? = null
     val historyManager: ClipboardHistoryManager? get() = (adapter as? ClipboardAdapter?)?.clipboardHistoryManager
+
+    internal fun canSwipe(position: Int): Boolean {
+        if (position < 0) return false
+        val clipboardAdapter = adapter as? ClipboardAdapter ?: return false
+        if (clipboardAdapter.selectMode) return false
+        return historyManager?.canRemove(position) != false
+    }
+
     @Suppress("unused")
     private val touchHelper = ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(0, ItemTouchHelper.LEFT) {
         override fun onMove(recyclerView: RecyclerView, viewHolder: ViewHolder, target: ViewHolder) = false
         override fun getSwipeDirs(recyclerView: RecyclerView, viewHolder: ViewHolder): Int {
-            if (historyManager?.canRemove(viewHolder.absoluteAdapterPosition) == false)
-                return 0 // block swipe for pinned items
+            if (!canSwipe(viewHolder.absoluteAdapterPosition))
+                return 0 // block swipes for pinned items and in select mode
             return super.getSwipeDirs(recyclerView, viewHolder)
         }
         override fun onSwiped(viewHolder: ViewHolder, dir: Int) {

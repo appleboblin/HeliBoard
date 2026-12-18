@@ -157,6 +157,8 @@ class ClipboardDao private constructor(private val db: Database, private val pre
 
     fun get(id: Long) = cache.first { it.id == id }
 
+    fun getOrNull(id: Long) = cache.firstOrNull { it.id == id }
+
     fun getAll(): List<ClipboardHistoryEntry> = cache
 
     fun count() = cache.size
@@ -181,9 +183,30 @@ class ClipboardDao private constructor(private val db: Database, private val pre
         db.writableDatabase.update(TABLE, cv, "$COLUMN_ID = ${entry.id}", null)
     }
 
+    /** Pins or unpins all clips in [ids] that need it, in one batch. */
+    fun setPinned(ids: Collection<Long>, pinned: Boolean) = synchronized(this) {
+        val entries = cache.filter { it.id in ids && it.isPinned != pinned }
+        if (entries.isEmpty()) return@synchronized
+        val now = System.currentTimeMillis()
+        val cv = ContentValues(2)
+        cv.put(COLUMN_PINNED, pinned)
+        cv.put(COLUMN_TIMESTAMP, now)
+        entries.forEach {
+            it.isPinned = pinned
+            it.timeStamp = now
+            db.writableDatabase.update(TABLE, cv, "$COLUMN_ID = ${it.id}", null)
+        }
+        cache.sort()
+    }
+
     // RecyclerView initiates this, so we don't call listener (or we'll get an IndexOutOfRangeException from RecyclerView)
     fun deleteClipAt(index: Int) {
         delete(listOf(cache[index]))
+    }
+
+    /** Deletes the clips in [ids], including pinned ones. */
+    fun deleteClips(ids: Collection<Long>) = synchronized(this) {
+        delete(cache.filter { it.id in ids })
     }
 
     private fun delete(entries: List<ClipboardHistoryEntry>) = synchronized(this) {

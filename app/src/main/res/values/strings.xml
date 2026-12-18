@@ -238,6 +238,38 @@
     <string name="clipboard_history_files">Add images and other files to clipboard history</string>
     <!-- Preferences item for selecting maximum combined size of clipboard history files -->
     <string name="clipboard_history_max_file_size">Clipboard size limit</string>
+    <!-- Title of the clipboard history panel -->
+    <string name="clipboard_history_title">Clipboard</string>
+    <!-- Content description for the button that shows and hides the clipboard editing keys -->
+    <string name="clipboard_more_keys">More clipboard keys</string>
+    <!-- Accessibility state of the More clipboard keys button while the row is collapsed -->
+    <string name="clipboard_more_keys_collapsed">collapsed</string>
+    <!-- Accessibility state of the More clipboard keys button while the row is expanded -->
+    <string name="clipboard_more_keys_expanded">expanded</string>
+    <!-- Content description for the pencil button that enters clipboard selection mode -->
+    <string name="clipboard_select_clips">Select clips</string>
+    <!-- Content description for the button that leaves clipboard selection mode -->
+    <string name="clipboard_leave_select_mode">Leave select mode</string>
+    <!-- Number of selected clips in clipboard selection mode -->
+    <string name="clipboard_selected_count">%1$d selected</string>
+    <!-- Action to pin the selected clipboard clips -->
+    <string name="clipboard_pin_selected">Pin</string>
+    <!-- Action to unpin the selected clipboard clips -->
+    <string name="clipboard_unpin_selected">Unpin</string>
+    <!-- Action to delete the selected clipboard clips -->
+    <string name="clipboard_delete_selected">Delete</string>
+    <!-- Accessibility state of a selected clip in clipboard selection mode -->
+    <string name="clipboard_selected">selected</string>
+    <!-- Accessibility state of an unselected clip in clipboard selection mode -->
+    <string name="clipboard_not_selected">not selected</string>
+    <!-- Accessibility description of a clip in selection mode before stateDescription exists: its text and its selected state -->
+    <string name="clipboard_clip_state">%1$s, %2$s</string>
+    <!-- Announced when clipboard selection mode opens, with the number of selected clips -->
+    <string name="clipboard_select_mode_entered">Select mode, %1$d selected</string>
+    <!-- Announced when clipboard selection mode closes -->
+    <string name="clipboard_select_mode_off">Select mode off</string>
+    <!-- Shown in the clipboard panel while clipboard history is turned off -->
+    <string name="clipboard_history_disabled">Clipboard history is disabled</string>
     <!-- Description, used for non-image clipboard files -->
     <string name="item_description">Description: %s</string>
     <!-- Type, used for non-image clipboard files -->

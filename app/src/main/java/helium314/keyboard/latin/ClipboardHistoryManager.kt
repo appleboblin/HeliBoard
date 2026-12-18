@@ -151,6 +151,14 @@ class ClipboardHistoryManager(
         clipboardDao?.togglePinned(id)
     }
 
+    fun setClipsPinned(ids: Collection<Long>, pinned: Boolean) {
+        clipboardDao?.setPinned(ids, pinned)
+    }
+
+    fun deleteClips(ids: Collection<Long>) {
+        clipboardDao?.deleteClips(ids)
+    }
+
     fun clearHistory() {
         clipboardDao?.clearNonPinned()
         ClipboardManagerCompat.clearPrimaryClip(clipboardManager)
@@ -180,6 +188,8 @@ class ClipboardHistoryManager(
     fun getHistoryEntry(position: Int) = clipboardDao?.getAt(position)
 
     fun getHistoryEntryContent(id: Long) = clipboardDao?.get(id)
+
+    fun getHistoryEntryContentOrNull(id: Long) = clipboardDao?.getOrNull(id)
 
     fun setHistoryChangeListener(listener: ClipboardDao.Listener?) {
         clipboardDao?.listener = listener
