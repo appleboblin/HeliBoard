@@ -5,10 +5,12 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Rect
 import android.os.Looper
 import android.text.InputType
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
@@ -48,7 +50,9 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -165,6 +169,20 @@ class ClipboardEditorTest {
     private fun editorOrNull() = inputView.findViewById<ClipboardEditorView>(R.id.clipboard_edit_view)
     private fun editor() = requireNotNull(editorOrNull())
     private fun editText() = inputView.findViewById<EditText>(R.id.clipboard_edit_text)
+
+    private fun compositionBox(): TextView =
+        assertNotNull(inputView.findViewWithTag("zhuyin_composition_box"))
+
+    /** Lays the input view out at a phone-like width, so the box and editor box have real bounds. */
+    private fun layoutInputView() {
+        val width = 1080
+        inputView.measure(
+            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(2400, View.MeasureSpec.AT_MOST)
+        )
+        inputView.layout(0, 0, width, inputView.measuredHeight)
+        idle()
+    }
 
     private fun positionOf(text: String): Int {
         val manager = manager()
@@ -669,5 +687,81 @@ class ClipboardEditorTest {
         latinIME.pickSuggestionManually(suggestions.getInfo(0))
         idle()
         assertEquals("你", ShadowInputMethodService.text)
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test
+    fun zhuyinBubbleSitsAboveEditorCursorAtEndAndMiddle() {
+        installZhuyinEngine()
+        switchToZhuyin()
+        addTextClip("abcdefghijklmnop")
+        openClipboard()
+        editClip("abcdefghijklmnop")
+        layoutInputView()
+
+        typeZhuyin("ㄋㄧˇ")
+        layoutInputView()
+        val box = compositionBox()
+        assertTrue(box.isVisible, "the reading bubble must show while editing")
+        assertEquals("ㄋㄧˇ", box.text.toString())
+        val edit = editText()
+        val layout = assertNotNull(edit.layout, "the editor box must be laid out")
+
+        fun assertBubbleAboveCursor() {
+            val textLength = edit.text.length
+            val offset = edit.selectionEnd.coerceIn(0, textLength)
+            val line = layout.getLineForOffset(offset)
+            val rect = Rect(0, 0, edit.width, edit.height)
+            (inputView as ViewGroup).offsetDescendantRectToMyCoords(edit, rect)
+            val cursorX = rect.left + layout.getPrimaryHorizontal(offset) + edit.totalPaddingLeft
+            val cursorTop = rect.top + layout.getLineTop(line) + edit.totalPaddingTop
+            val left = box.left + box.translationX
+            val bottom = box.bottom + box.translationY
+            val centerX = left + box.width / 2f
+            assertTrue(
+                abs(bottom - cursorTop) <= 1f,
+                "the bubble bottom ($bottom) must sit just above the editor cursor top ($cursorTop)"
+            )
+            assertTrue(
+                abs(centerX - cursorX) <= 1f,
+                "the bubble center ($centerX) must sit above the editor cursor ($cursorX)"
+            )
+        }
+
+        assertBubbleAboveCursor()
+        val endLeft = box.left + box.translationX
+
+        edit.setSelection(5)
+        idle()
+        assertTrue(box.isVisible, "moving the cursor must keep the reading bubble open")
+        assertBubbleAboveCursor()
+        assertTrue(
+            abs((box.left + box.translationX) - endLeft) > 1f,
+            "moving the cursor to the middle must move the bubble with it"
+        )
+    }
+
+    @Test
+    fun appFieldReadingBubbleStaysFlushWithKeyboardTopLeft() {
+        installZhuyinEngine()
+        switchToZhuyin()
+        layoutInputView()
+        typeZhuyin("ㄋㄧˇ")
+        layoutInputView()
+        val box = compositionBox()
+        assertTrue(box.isVisible, "the reading bubble must show in the app field")
+        val frame = inputView.findViewById<View>(R.id.main_keyboard_frame)
+        assertEquals(
+            frame.left.toFloat(),
+            box.left + box.translationX,
+            0.5f,
+            "in an app field the bubble must stay at the keyboard frame's left edge"
+        )
+        assertEquals(
+            frame.top - box.height.toFloat(),
+            box.top + box.translationY,
+            0.5f,
+            "in an app field the bubble must stay flush with the keyboard frame's top"
+        )
     }
 }
