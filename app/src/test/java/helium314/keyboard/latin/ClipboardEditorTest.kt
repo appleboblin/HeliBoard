@@ -4,6 +4,7 @@ package helium314.keyboard.latin
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.res.Configuration
 import android.os.Looper
 import android.text.InputType
 import android.view.KeyEvent
@@ -198,6 +199,55 @@ class ClipboardEditorTest {
             val x = key.x + key.width / 4
             val y = key.y + key.height / 4
             latinIME.onEvent(Event.createSoftwareKeypressEvent(char.code, 0, x, y, false))
+            idle()
+        }
+    }
+
+    private fun delete() {
+        latinIME.onEvent(
+            Event.createSoftwareKeypressEvent(
+                Event.NOT_A_CODE_POINT,
+                KeyCode.DELETE,
+                0,
+                Constants.NOT_A_COORDINATE,
+                Constants.NOT_A_COORDINATE,
+                false
+            )
+        )
+        idle()
+    }
+
+    private fun installZhuyinEngine() {
+        val store = InMemoryUserDictionaryStore()
+        val lexicon = object : ZhuyinLexicon {
+            override fun candidates(reading: String): List<String>? =
+                if (reading == "ㄋㄧˇ") listOf("你", "妳") else null
+            override fun prefixCandidates(prefix: String, limit: Int): List<String> = emptyList()
+            override fun isLegalBaseSyllable(syllable: String): Boolean = false
+            override fun nextWords(previous: String): List<String> = emptyList()
+        }
+        ZhuyinEngine.instanceForTesting = ZhuyinEngine.forTesting(lexicon, store)
+    }
+
+    private fun switchToZhuyin() {
+        val zhuyinSubtype = SubtypeSettings
+            .getResourceSubtypesForLocale("zh-TW".constructLocale())
+            .first { it.mainLayoutNameOrQwerty() == "zhuyin" }
+        val englishSubtype = SubtypeSettings
+            .getResourceSubtypesForLocale("en-US".constructLocale())
+            .first { it.mainLayoutNameOrQwerty() == "qwerty" }
+        SubtypeSettings.addEnabledSubtype(latinIME.prefs(), zhuyinSubtype)
+        SubtypeSettings.setSelectedSubtype(latinIME.prefs(), zhuyinSubtype)
+        // Switching away first keeps the subtype listener from skipping when the
+        // singleton already named Zhuyin while this LatinIME has not started it.
+        latinIME.switchToSubtype(englishSubtype)
+        latinIME.switchToSubtype(zhuyinSubtype)
+        idle()
+    }
+
+    private fun typeZhuyin(reading: String) {
+        reading.forEach { symbol ->
+            latinIME.onEvent(Event.createEventForCodePointFromUnknownSource(symbol.code))
             idle()
         }
     }
@@ -484,5 +534,140 @@ class ClipboardEditorTest {
         val primary = context.getSystemService(ClipboardManager::class.java).primaryClip
         assertEquals("edited secret", primary?.getItemAt(0)?.coerceToText(context)?.toString())
         assertEquals("clip text", manager().getHistoryEntry(0)?.text)
+    }
+
+    @Test
+    fun rotatingWhileEditingDropsTheEditAndTypesIntoTheApp() {
+        addTextClip("clip")
+        openClipboard()
+        editClip("clip")
+        ShadowInputMethodService.reset()
+
+        val configuration = Configuration(latinIME.resources.configuration).apply {
+            orientation = if (orientation == Configuration.ORIENTATION_LANDSCAPE)
+                Configuration.ORIENTATION_PORTRAIT else Configuration.ORIENTATION_LANDSCAPE
+        }
+        latinIME.onConfigurationChanged(configuration)
+        idle()
+
+        assertFalse(latinIME.isEditingClipboardClip, "rotation must cancel the edit")
+        assertFalse(editorOrNull()?.isVisible == true, "rotation must close the editor")
+        input("a")
+        assertEquals("a", ShadowInputMethodService.text, "typing after rotation must reach the app field")
+        assertEquals("clip", manager().getHistoryEntry(0)?.text)
+    }
+
+    @Test
+    fun cursorMoveInEnglishTypesAndBackspacesAtTheCursor() {
+        addTextClip("ab😀cd")
+        openClipboard()
+        editClip("ab😀cd")
+        editText().setSelection(4)
+        idle()
+        assertEquals(
+            4,
+            latinIME.mInputLogic.mConnection.expectedSelectionStart,
+            "moving the cursor in the box must update the connection's cursor"
+        )
+
+        input("x")
+        assertEquals("ab😀xcd", editText().text.toString(), "typing must change the text at the moved cursor")
+        delete()
+        assertEquals("ab😀cd", editText().text.toString(), "backspace must delete at the moved cursor")
+        delete()
+        assertEquals("abcd", editText().text.toString(), "backspace must delete the whole emoji before the cursor")
+    }
+
+    @Test
+    fun cursorMoveInZhuyinTypesAndBackspacesAtTheCursor() {
+        installZhuyinEngine()
+        switchToZhuyin()
+        addTextClip("ab😀cd")
+        openClipboard()
+        editClip("ab😀cd")
+        editText().setSelection(4)
+        idle()
+
+        typeZhuyin("ㄋㄧˇ")
+        val suggestions = latinIME.mInputLogic.mSuggestedWords
+        assertTrue(suggestions.size > 0, "Zhuyin candidates must be offered")
+        latinIME.pickSuggestionManually(suggestions.getInfo(0))
+        idle()
+        assertEquals("ab😀你cd", editText().text.toString(), "Zhuyin must commit at the moved cursor")
+        delete()
+        assertEquals("ab😀cd", editText().text.toString(), "backspace must delete at the moved cursor")
+        delete()
+        assertEquals("abcd", editText().text.toString(), "backspace must delete the whole emoji before the cursor")
+    }
+
+    @Test
+    fun appFieldSelectionUpdatesAreIgnoredWhileEditing() {
+        addTextClip("abcd")
+        openClipboard()
+        editClip("abcd")
+        editText().setSelection(2)
+        idle()
+
+        // Framework can still deliver the app field's selection while the editor is open.
+        latinIME.onUpdateSelection(0, 0, 3, 3, -1, -1)
+        idle()
+
+        assertEquals(
+            2,
+            latinIME.mInputLogic.mConnection.expectedSelectionStart,
+            "the app field's selection must not move the editor's cursor"
+        )
+        input("x")
+        assertEquals("abxcd", editText().text.toString(), "typing must stay at the editor's cursor")
+    }
+
+    @Test
+    fun openingClipboardClosesZhuyinCandidatePanel() {
+        installZhuyinEngine()
+        switchToZhuyin()
+        addTextClip("clip")
+        val strip = inputView.findViewById<View>(R.id.suggestion_strip_view)
+        strip.measure(
+            View.MeasureSpec.makeMeasureSpec(240, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        )
+        strip.layout(0, 0, 240, strip.measuredHeight)
+        typeZhuyin("ㄋㄧˇ")
+        strip.measure(
+            View.MeasureSpec.makeMeasureSpec(240, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        )
+        strip.layout(0, 0, 240, strip.measuredHeight)
+        val arrow = requireNotNull(inputView.findViewById<View>(R.id.zhuyin_more_key)) { "no Zhuyin arrow key" }
+        arrow.performClick()
+        idle()
+        val panel = requireNotNull(inputView.findViewWithTag<View>("zhuyin_panel")) { "no Zhuyin panel" }
+        assertTrue(panel.isVisible, "the candidate panel should be open")
+
+        openClipboard()
+
+        assertFalse(panel.isVisible, "opening the clipboard panel must close the Zhuyin candidate panel")
+    }
+
+    @Test
+    fun restartingInputWhileEditingKeepsZhuyinComposing() {
+        installZhuyinEngine()
+        switchToZhuyin()
+        addTextClip("clip")
+        openClipboard()
+        editClip("clip")
+
+        val appEditorInfo = EditorInfo().apply { inputType = InputType.TYPE_CLASS_TEXT }
+        latinIME.onStartInput(appEditorInfo, true)
+        latinIME.onStartInputView(appEditorInfo, true)
+        idle()
+        assertFalse(latinIME.isEditingClipboardClip, "restarting input must cancel the edit")
+
+        typeZhuyin("ㄋㄧˇ")
+        val suggestions = latinIME.mInputLogic.mSuggestedWords
+        assertTrue(suggestions.size > 0, "Zhuyin must compose with candidates after the restart")
+        latinIME.pickSuggestionManually(suggestions.getInfo(0))
+        idle()
+        assertEquals("你", ShadowInputMethodService.text)
     }
 }
