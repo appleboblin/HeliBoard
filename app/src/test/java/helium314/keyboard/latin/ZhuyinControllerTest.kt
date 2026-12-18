@@ -1521,14 +1521,50 @@ class ZhuyinControllerTest {
         assertEquals(2, log.picks.size)
     }
 
+    @Test fun typingLogRecordsZhuyinReadingDeletions() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_TYPING_LOG_ENABLED, true) }
+        val log = RecordingTypingLog()
+        TypingLogs.instanceForTesting = log
+        startZhuyin()
+
+        type("ㄋㄧˇ")
+        delete()
+
+        assertEquals("zhuyin", log.deletes.single().kind)
+        assertEquals(1, log.deletes.single().count)
+        delete()
+
+        assertEquals(listOf(1, 1), log.deletes.map { it.count })
+        assertTrue(log.deletes.all { it.kind == "zhuyin" })
+        assertEquals("", text)
+        assertTrue(log.commits.isEmpty())
+    }
+
+    @Test fun typingLogRecordsBackspaceAfterZhuyinCommitAsCommitted() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_TYPING_LOG_ENABLED, true) }
+        val log = RecordingTypingLog()
+        TypingLogs.instanceForTesting = log
+        startZhuyin()
+
+        type("ㄋㄧˇ")
+        pick(0)
+        assertEquals("你", text)
+        delete()
+
+        val delete = log.deletes.single()
+        assertEquals("committed", delete.kind)
+        assertEquals(1, delete.count)
+        assertEquals("", text)
+    }
+
     @Test fun typingLogWritesNothingWhenOffOrIncognito() {
         val log = RecordingTypingLog()
         TypingLogs.instanceForTesting = log
         startZhuyin()
         type("ㄋㄧˇ")
+        delete()
         pick(0)
-        assertTrue(log.picks.isEmpty())
-        assertTrue(log.commits.isEmpty())
+        assertTrue(log.isEmpty)
 
         latinIME.prefs().edit {
             putBoolean(Settings.PREF_TYPING_LOG_ENABLED, true)
@@ -1536,9 +1572,9 @@ class ZhuyinControllerTest {
         }
         startZhuyin()
         type("ㄋㄧˇ")
+        delete()
         pick(0)
-        assertTrue(log.picks.isEmpty())
-        assertTrue(log.commits.isEmpty())
+        assertTrue(log.isEmpty)
     }
 
     @Test fun sensitiveChipPasteStopsZhuyinLoggingAndLearningForTheField() {
@@ -1581,14 +1617,14 @@ class ZhuyinControllerTest {
 
         startZhuyin(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
         type("ㄋㄧˇ")
+        delete()
         pick(0)
-        assertTrue(log.picks.isEmpty())
-        assertTrue(log.commits.isEmpty())
+        assertTrue(log.isEmpty)
 
         startZhuyin(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
         type("ㄋㄧˇ")
+        delete()
         pick(0)
-        assertTrue(log.picks.isEmpty())
-        assertTrue(log.commits.isEmpty())
+        assertTrue(log.isEmpty)
     }
 }

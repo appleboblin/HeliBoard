@@ -112,6 +112,29 @@ class TypingLogInputTest {
         idle()
     }
 
+    private fun deleteWord() {
+        latinIME.onEvent(
+            Event.createSoftwareKeypressEvent(
+                Event.NOT_A_CODE_POINT,
+                KeyCode.DELETE_WORD,
+                0,
+                Constants.NOT_A_COORDINATE,
+                Constants.NOT_A_COORDINATE,
+                false
+            )
+        )
+        idle()
+    }
+
+    private fun setFieldText(value: String) {
+        ShadowInputMethodService.text = value
+        ShadowInputMethodService.selectionStart = value.length
+        ShadowInputMethodService.selectionEnd = value.length
+        ShadowInputMethodService.composingStart = -1
+        ShadowInputMethodService.composingEnd = -1
+        startField(InputType.TYPE_CLASS_TEXT)
+    }
+
     private fun showPredictions(words: List<String>): List<SuggestedWordInfo> {
         val dictionary = Dictionary.PhonyDictionary("null")
         val infos = words.map { word ->
@@ -168,6 +191,82 @@ class TypingLogInputTest {
         assertEquals("hullo", ShadowInputMethodService.text)
         assertEquals("hello", log.undos.single().correctedText)
         assertEquals("hullo", log.undos.single().restoredText)
+        assertTrue(log.deletes.isEmpty(), "revert-autocorrect writes only the undos row")
+    }
+
+    @Test fun backspaceInComposingWordLogsComposingCount() {
+        startField(InputType.TYPE_CLASS_TEXT)
+        input("hel")
+        delete()
+
+        val delete = log.deletes.single()
+        assertEquals("composing", delete.kind)
+        assertEquals(1, delete.count)
+        assertEquals("he", ShadowInputMethodService.text)
+    }
+
+    @Test fun backspaceInCommittedTextLogsCodePointCount() {
+        startField(InputType.TYPE_CLASS_TEXT)
+        setFieldText("a😀")
+        delete()
+
+        val delete = log.deletes.single()
+        assertEquals("committed", delete.kind)
+        assertEquals(1, delete.count, "the emoji is one code point, not two Java chars")
+        assertEquals("a", ShadowInputMethodService.text)
+    }
+
+    @Test fun backspaceInSelectionLogsCodePointCount() {
+        startField(InputType.TYPE_CLASS_TEXT)
+        setFieldText("a😀b")
+        assertTrue(latinIME.mInputLogic.mConnection.setSelection(1, 3))
+        delete()
+
+        val delete = log.deletes.single()
+        assertEquals("selection", delete.kind)
+        assertEquals(1, delete.count, "the selected emoji is one code point")
+        assertEquals("ab", ShadowInputMethodService.text)
+    }
+
+    @Test fun deleteWordLogsWordCount() {
+        startField(InputType.TYPE_CLASS_TEXT)
+        setFieldText("hello world")
+        deleteWord()
+
+        val delete = log.deletes.single()
+        assertEquals("word", delete.kind)
+        assertEquals(5, delete.count)
+        assertEquals("hello ", ShadowInputMethodService.text)
+    }
+
+    @Test fun deleteSwipeLogsWordCount() {
+        startField(InputType.TYPE_CLASS_TEXT)
+        setFieldText("a😀b")
+        latinIME.mKeyboardActionListener.onMoveDeletePointer(-1)
+        val selected = ShadowInputMethodService.selectedText
+        assertTrue(selected.isNotEmpty())
+        val expected = selected.codePointCount(0, selected.length)
+        latinIME.mKeyboardActionListener.onUpWithDeletePointerActive()
+        idle()
+
+        val delete = log.deletes.single()
+        assertEquals("word", delete.kind)
+        assertEquals(expected, delete.count)
+    }
+
+    @Test fun repeatedBackspacesEachWriteARow() {
+        startField(InputType.TYPE_CLASS_TEXT)
+        setFieldText("ab")
+        delete()
+        delete()
+
+        // Restarting suggestions after the first delete makes the remaining word
+        // composing, so the second repeat deletion removes composing letters.
+        assertEquals(
+            listOf("committed" to 1, "composing" to 1),
+            log.deletes.map { it.kind to it.count }
+        )
+        assertEquals("", ShadowInputMethodService.text)
     }
 
     @Test fun recordsThePredictionStripShowingWhenAWordBegan() {
@@ -341,7 +440,9 @@ class TypingLogInputTest {
     @Test fun switchOffWritesNothing() {
         startField(InputType.TYPE_CLASS_TEXT, enabled = false)
         input("hello")
+        delete()
         input(" ")
+        delete()
 
         assertTrue(log.isEmpty)
     }
@@ -349,6 +450,7 @@ class TypingLogInputTest {
     @Test fun passwordFieldWritesNothing() {
         startField(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
         input("secret")
+        delete()
 
         assertTrue(log.isEmpty)
     }
@@ -357,6 +459,7 @@ class TypingLogInputTest {
         startField(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
         input("me")
         input(" ")
+        delete()
 
         assertTrue(log.isEmpty)
     }
@@ -365,6 +468,7 @@ class TypingLogInputTest {
         startField(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
         input("example")
         input(" ")
+        delete()
 
         assertTrue(log.isEmpty)
     }
@@ -372,6 +476,7 @@ class TypingLogInputTest {
     @Test fun noPersonalizedLearningFieldWritesNothing() {
         startField(InputType.TYPE_CLASS_TEXT, EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING)
         input("hello")
+        delete()
 
         assertTrue(log.isEmpty)
     }
@@ -380,6 +485,7 @@ class TypingLogInputTest {
         latinIME.prefs().edit { putBoolean(Settings.PREF_ALWAYS_INCOGNITO_MODE, true) }
         startField(InputType.TYPE_CLASS_TEXT)
         input("hello")
+        delete()
 
         assertTrue(log.isEmpty)
     }

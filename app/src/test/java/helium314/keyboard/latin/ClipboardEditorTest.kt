@@ -434,8 +434,9 @@ class ClipboardEditorTest {
 
         input("hello ")
         input("world ")
+        delete()
 
-        assertEquals("cliphello world ", editText().text.toString())
+        assertEquals("cliphello world", editText().text.toString())
         assertEquals("", ShadowInputMethodService.text)
         assertTrue(Settings.getValues().mIncognitoModeEnabled, "the editor field must be incognito")
         assertEquals("", ShadowFacilitator2.lastAddedWord, "typing in the editor must not be learned")
@@ -504,8 +505,10 @@ class ClipboardEditorTest {
         idle()
 
         assertEquals("clip $picked", editText().text.toString())
+        delete()
+        assertEquals("clip ", editText().text.toString())
         assertEquals("", ShadowInputMethodService.text, "Zhuyin must type into the editor, not the app")
-        assertTrue(typingLog.isEmpty, "Zhuyin picks in the editor must not be logged")
+        assertTrue(typingLog.isEmpty, "Zhuyin picks and deletions in the editor must not be logged")
         assertEquals(0, store.learningEntryCount(), "Zhuyin must not learn from the editor")
     }
 

@@ -27,12 +27,13 @@ class SqliteTypingLog(context: Context) : TypingLog {
     private companion object {
         const val TAG = "SqliteTypingLog"
         const val DATABASE_NAME = "typing_log.db"
-        const val DATABASE_VERSION = 2
+        const val DATABASE_VERSION = 3
 
         const val TABLE_COMMITS = "commits"
         const val TABLE_LETTERS = "letters"
         const val TABLE_AUTOCORRECTIONS = "autocorrections"
         const val TABLE_UNDOS = "undos"
+        const val TABLE_DELETES = "deletes"
         const val TABLE_ZHUYIN_PICKS = "zhuyin_picks"
     }
 
@@ -68,6 +69,9 @@ class SqliteTypingLog(context: Context) : TypingLog {
             db.execSQL(
                 "ALTER TABLE $TABLE_COMMITS ADD COLUMN predicted TEXT NOT NULL DEFAULT ''"
             )
+        }
+        if (oldVersion < 3) {
+            createDeletesTable(db)
         }
     }
 
@@ -128,6 +132,7 @@ class SqliteTypingLog(context: Context) : TypingLog {
             )
             """.trimIndent()
         )
+        createDeletesTable(db)
         db.execSQL(
             """
             CREATE TABLE IF NOT EXISTS $TABLE_ZHUYIN_PICKS (
@@ -138,6 +143,19 @@ class SqliteTypingLog(context: Context) : TypingLog {
                 picked_index INTEGER NOT NULL,
                 picked_text TEXT NOT NULL,
                 partial INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+    }
+
+    private fun createDeletesTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_DELETES (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                time_ms INTEGER NOT NULL,
+                count INTEGER NOT NULL,
+                kind TEXT NOT NULL
             )
             """.trimIndent()
         )
@@ -206,6 +224,15 @@ class SqliteTypingLog(context: Context) : TypingLog {
         }
     }
 
+    override fun recordDelete(timeMs: Long, count: Int, kind: DeleteKind) {
+        submit(TABLE_DELETES) { db ->
+            db.execSQL(
+                "INSERT INTO $TABLE_DELETES (time_ms, count, kind) VALUES (?, ?, ?)",
+                arrayOf<Any>(timeMs, count, kind.value)
+            )
+        }
+    }
+
     override fun recordZhuyinPick(
         timeMs: Long,
         reading: String,
@@ -231,6 +258,7 @@ class SqliteTypingLog(context: Context) : TypingLog {
                 db.delete(TABLE_LETTERS, null, null)
                 db.delete(TABLE_AUTOCORRECTIONS, null, null)
                 db.delete(TABLE_UNDOS, null, null)
+                db.delete(TABLE_DELETES, null, null)
                 db.delete(TABLE_ZHUYIN_PICKS, null, null)
                 db.setTransactionSuccessful()
             } finally {
