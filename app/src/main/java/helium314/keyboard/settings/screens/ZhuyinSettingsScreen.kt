@@ -34,6 +34,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import helium314.keyboard.latin.R
+import helium314.keyboard.latin.dictionary.history.AutoCorrectUndoHistory
 import helium314.keyboard.latin.utils.IntentUtils
 import helium314.keyboard.latin.utils.NextScreenIcon
 import helium314.keyboard.latin.utils.ZhuyinMigration
@@ -248,6 +249,7 @@ fun ZhuyinSettingsScreen(onClickBack: () -> Unit) {
             onConfirmed = {
                 try {
                     actions.clearLearning()
+                    AutoCorrectUndoHistory.clear(context)
                     message = context.getString(R.string.zhuyin_settings_learning_cleared)
                 } catch (error: Exception) {
                     message = error.message

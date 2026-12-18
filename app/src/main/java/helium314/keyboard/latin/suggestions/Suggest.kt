@@ -5,6 +5,7 @@
  */
 package helium314.keyboard.latin.suggestions
 
+import android.content.Context
 import android.text.TextUtils
 import com.android.inputmethod.latin.utils.BinaryDictionaryUtils
 import helium314.keyboard.compat.CompatBreakIterator
@@ -23,8 +24,10 @@ import helium314.keyboard.latin.define.DebugFlags
 import helium314.keyboard.latin.define.DecoderSpecificConstants.SHOULD_AUTO_CORRECT_USING_NON_WHITE_LISTED_SUGGESTION
 import helium314.keyboard.latin.define.DecoderSpecificConstants.SHOULD_REMOVE_PREVIOUSLY_REJECTED_SUGGESTION
 import helium314.keyboard.latin.dictionary.Dictionary
+import helium314.keyboard.latin.dictionary.history.AutoCorrectUndoHistory
 import helium314.keyboard.latin.english.EnglishModelSuggestions
 import helium314.keyboard.latin.settings.Settings
+import helium314.keyboard.latin.settings.SettingsValues
 import helium314.keyboard.latin.settings.SettingsValuesForSuggestion
 import helium314.keyboard.latin.utils.AutoCorrectionUtils
 import helium314.keyboard.latin.utils.Log
@@ -40,7 +43,13 @@ import kotlin.math.min
  * This class loads a dictionary and provides a list of suggestions for a given sequence of
  * characters. This includes corrections and completions.
  */
-class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
+class Suggest @JvmOverloads constructor(
+    private val mDictionaryFacilitator: DictionaryFacilitator,
+    context: Context? = null,
+) {
+    private val mUndoHistory: AutoCorrectUndoHistory? by lazy {
+        context?.let { AutoCorrectUndoHistory(it) }
+    }
     private var mAutoCorrectionThreshold = 0f
     private val mPlausibilityThreshold = 0f
     private val nextWordSuggestionsCache = HashMap<NgramContext, SuggestionResults>()
@@ -62,6 +71,31 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
      */
     fun setAutoCorrectionThreshold(threshold: Float) {
         mAutoCorrectionThreshold = threshold
+    }
+
+    private fun canCountAutoCorrectHistory(settingsValues: SettingsValues): Boolean =
+        settingsValues.mUsePersonalizedDicts
+            && !settingsValues.mIncognitoModeEnabled
+            && !settingsValues.mInputAttributes.mNoLearning
+            && !settingsValues.mInputAttributes.mIsPasswordField
+
+    /** Counts an undo of [typedWord] -> [correctedWord] when the field is allowed to learn. */
+    fun recordAutoCorrectUndo(settingsValues: SettingsValues, typedWord: String, correctedWord: String) {
+        if (!canCountAutoCorrectHistory(settingsValues) || typedWord == correctedWord) return
+        mUndoHistory?.recordUndo(typedWord, correctedWord)
+    }
+
+    /**
+     * Counts a manual pick of the blocked correction [pickedWord] for [typedWord] in
+     * a field allowed to learn. Picking the typed word itself or a different
+     * suggestion is not a pick of the correction.
+     */
+    fun recordBlockedCorrectionPick(settingsValues: SettingsValues, typedWord: String, pickedWord: String) {
+        if (!canCountAutoCorrectHistory(settingsValues) || typedWord.isEmpty() || pickedWord.isEmpty()
+            || pickedWord == typedWord) {
+            return
+        }
+        mUndoHistory?.recordBlockedPick(typedWord, pickedWord)
     }
 
     // todo: remove when InputLogic is ready
@@ -260,6 +294,9 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
     ): Pair<Boolean, Boolean> {
         val consideredWord = typedWordString.dropLast(trailingSingleQuotesCount)
         val firstAndTypedEmptyInfos by lazy { getEmptyWordSuggestions() }
+        val autocorrectionCandidate = firstSuggestionInContainer ?: suggestionResults.firstOrNull()
+        val autocorrectionBlocked = typedWordString.isNotEmpty() && autocorrectionCandidate != null &&
+            mUndoHistory?.isBlocked(typedWordString, autocorrectionCandidate.word) == true
 
         val scoreLimit = Settings.getValues().mScoreLimitForAutocorrect
         // We allow auto-correction if whitelisting is not required or the word is whitelisted,
@@ -294,6 +331,7 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
         val hasAutoCorrection: Boolean
         if (!isCorrectionEnabled
             || !allowsToBeAutoCorrected // If the word does not allow to be auto-corrected, then we don't auto-correct.
+            || autocorrectionBlocked // The owner undid this correction too many times.
             || !wordComposer.isComposingWord // If we are doing prediction, then we never auto-correct of course
             || suggestionResults.isEmpty() // If we don't have suggestion results, we can't evaluate the first suggestion for auto-correction
             || wordComposer.hasDigits() // If the word has digits, we never auto-correct because it's likely the word was type with a lot of care // todo: but what if user touched the number row?

@@ -23,6 +23,7 @@ import helium314.keyboard.latin.R
 import helium314.keyboard.latin.common.FileUtils
 import helium314.keyboard.latin.database.ClipboardDao
 import helium314.keyboard.latin.database.Database
+import helium314.keyboard.latin.dictionary.history.AutoCorrectUndoHistory
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.utils.DeviceProtectedUtils
 import helium314.keyboard.latin.utils.ExecutorUtils
@@ -297,6 +298,9 @@ private fun restoreLauncher(onError: (String) -> Unit): ManagedActivityResultLau
 internal fun upgradeRestoredSettings(context: Context) {
     ZhuyinMigration.migrate(context)
     checkVersionUpgrade(context)
+    // A restore replaces the learned dictionaries, so drop the autocorrect undo
+    // counts too; live Suggest instances reload an empty history on their next use.
+    AutoCorrectUndoHistory.clear(context)
     // The restore copies clips without enforcing the count limit, because the backup's settings
     // have not been migrated yet. Apply the limit once, using the restored and migrated settings.
     ClipboardDao.getInstance(context)?.clearExcessClips()

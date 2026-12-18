@@ -31,6 +31,7 @@ import helium314.keyboard.latin.english.EnglishModelHolder
 import helium314.keyboard.latin.english.EnglishModelLoader
 import helium314.keyboard.latin.english.ModelDictionary
 import helium314.keyboard.latin.permissions.PermissionsUtil
+import helium314.keyboard.latin.dictionary.history.AutoCorrectUndoHistory
 import helium314.keyboard.latin.dictionary.history.UserHistoryDictionary
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.settings.SettingsValuesForSuggestion
@@ -644,6 +645,7 @@ class DictionaryFacilitatorImpl internal constructor(
     }
 
     override fun clearUserHistoryDictionary(context: Context) {
+        AutoCorrectUndoHistory.clear(context)
         for (dictionaryGroup in dictionaryGroups) {
             dictionaryGroup.getSubDict(Dictionary.TYPE_USER_HISTORY)?.clear()
         }
