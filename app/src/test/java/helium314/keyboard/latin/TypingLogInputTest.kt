@@ -224,6 +224,100 @@ class TypingLogInputTest {
         assertEquals(emptyList(), log.commits[1].predicted)
     }
 
+    @Test fun stalePredictionIsNotReusedBeforeTheDelayedUpdate() {
+        startField(InputType.TYPE_CLASS_TEXT)
+        showPredictions(listOf("hello", "help"))
+        input("hel")
+        input(" ")
+        // The delayed suggestion update has not shown a new strip yet.
+        input("lo")
+        input(" ")
+        showPredictions(listOf("world", "word"))
+        input("wor")
+        input(" ")
+
+        assertEquals(3, log.commits.size)
+        assertEquals(listOf("hello", "help"), log.commits[0].predicted)
+        assertEquals(emptyList(), log.commits[1].predicted)
+        assertEquals(listOf("world", "word"), log.commits[2].predicted)
+    }
+
+    @Test fun typedEntryInPredictionListIsNotLogged() {
+        startField(InputType.TYPE_CLASS_TEXT)
+        val dictionary = Dictionary.PhonyDictionary("null")
+        val typed = SuggestedWordInfo("hel", "", 0, SuggestedWordInfo.KIND_TYPED, dictionary, 0, 0)
+        val prediction = SuggestedWordInfo("hello", "", 0, SuggestedWordInfo.KIND_PREDICTION, dictionary, 0, 0)
+        val suggestions = SuggestedWords(
+            arrayListOf(typed, prediction),
+            null,
+            typed,
+            false,
+            false,
+            false,
+            InputStyle.PREDICTION,
+            SuggestedWords.NOT_A_SEQUENCE_NUMBER
+        )
+        latinIME.mInputLogic.setSuggestedWords(suggestions)
+        input("lo")
+        input(" ")
+
+        assertEquals(listOf("hello"), log.commits.single().predicted)
+    }
+
+    @Test fun outdatedPredictionListIsNotLogged() {
+        startField(InputType.TYPE_CLASS_TEXT)
+        val dictionary = Dictionary.PhonyDictionary("null")
+        val typed = SuggestedWordInfo("hel", "", 0, SuggestedWordInfo.KIND_TYPED, dictionary, 0, 0)
+        val prediction = SuggestedWordInfo("hello", "", 0, SuggestedWordInfo.KIND_PREDICTION, dictionary, 0, 0)
+        val outdated = SuggestedWords(
+            arrayListOf(typed, prediction),
+            null,
+            typed,
+            false,
+            false,
+            true,
+            InputStyle.PREDICTION,
+            SuggestedWords.NOT_A_SEQUENCE_NUMBER
+        )
+        latinIME.mInputLogic.setSuggestedWords(outdated)
+        input("lo")
+        input(" ")
+
+        assertEquals(emptyList(), log.commits.single().predicted)
+    }
+
+    @Test fun gestureWordLogsThePredictionStripShownAtGestureStart() {
+        startField(InputType.TYPE_CLASS_TEXT)
+        showPredictions(listOf("hello", "help"))
+        latinIME.mInputLogic.onStartBatchInput(
+            Settings.getValues(),
+            KeyboardSwitcher.getInstance(),
+            latinIME.mHandler
+        )
+        val dictionary = Dictionary.PhonyDictionary("null")
+        val info = SuggestedWordInfo("hello", "", 0, SuggestedWordInfo.KIND_CORRECTION, dictionary, 0, 0)
+        val suggestions = SuggestedWords(
+            arrayListOf(info),
+            null,
+            info,
+            true,
+            false,
+            false,
+            InputStyle.TAIL_BATCH,
+            SuggestedWords.NOT_A_SEQUENCE_NUMBER
+        )
+        latinIME.mInputLogic.onUpdateTailBatchInputCompleted(
+            Settings.getValues(),
+            suggestions,
+            KeyboardSwitcher.getInstance()
+        )
+        input(" ")
+
+        val commit = log.commits.single()
+        assertEquals("hello", commit.committedText)
+        assertEquals(listOf("hello", "help"), commit.predicted)
+    }
+
     @Test fun ordinaryFieldRecordsLettersWithTheirOffsets() {
         startField(InputType.TYPE_CLASS_TEXT)
         input("hi")

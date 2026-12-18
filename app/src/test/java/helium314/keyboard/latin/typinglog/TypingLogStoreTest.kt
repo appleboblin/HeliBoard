@@ -180,6 +180,48 @@ class TypingLogStoreTest {
         }
     }
 
+    @Test fun upgradingVersion1WithPredictedColumnKeepsRowsAndSucceeds() {
+        val file = TypingLogs.databaseFile(context)
+        context.noBackupFilesDir.mkdirs()
+        val old = SQLiteDatabase.openOrCreateDatabase(file, null)
+        old.execSQL(
+            """
+            CREATE TABLE commits (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                time_ms INTEGER NOT NULL,
+                language TEXT NOT NULL,
+                typed_text TEXT NOT NULL,
+                committed_text TEXT NOT NULL,
+                context_before TEXT NOT NULL,
+                offered TEXT NOT NULL,
+                used_index INTEGER NOT NULL,
+                predicted TEXT NOT NULL DEFAULT ''
+            )
+            """.trimIndent()
+        )
+        old.execSQL(
+            "INSERT INTO commits (time_ms, language, typed_text, committed_text, context_before, offered, used_index, predicted) " +
+                "VALUES (1, 'en-US', 'old', 'old', '', '[\"old\"]', -1, '[\"next\"]')"
+        )
+        old.version = 1
+        old.close()
+
+        store.recordCommit(2L, "en-US", "new", "new", "", listOf("new"), listOf("later"), 0)
+        store.awaitIdleForTesting()
+
+        val db = store.databaseForTesting()
+        assertEquals(2, db.version)
+        db.rawQuery("SELECT typed_text, predicted FROM commits ORDER BY id", null).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("old", cursor.getString(0))
+            assertEquals(listOf("next"), jsonArray(cursor.getString(1)))
+            assertTrue(cursor.moveToNext())
+            assertEquals("new", cursor.getString(0))
+            assertEquals(listOf("later"), jsonArray(cursor.getString(1)))
+            assertFalse(cursor.moveToNext())
+        }
+    }
+
     @Test fun clearEmptiesEveryTable() {
         store.recordCommit(1L, "en-US", "a", "a", "", listOf("a"), emptyList(), -1)
         store.recordLetter(2L, "a", 0f, 0f)

@@ -48,21 +48,37 @@ class SqliteTypingLog(context: Context) : TypingLog {
     private val database: SQLiteDatabase by lazy {
         appContext.noBackupFilesDir.mkdirs()
         SQLiteDatabase.openOrCreateDatabase(databaseFile, null).also { db ->
-            if (db.version != DATABASE_VERSION) {
-                val oldVersion = db.version
-                if (oldVersion != 0) migrate(db, oldVersion)
-                createSchema(db)
-                db.version = DATABASE_VERSION
+            val oldVersion = db.version
+            if (oldVersion != DATABASE_VERSION) {
+                db.beginTransaction()
+                try {
+                    if (oldVersion != 0) migrate(db, oldVersion)
+                    createSchema(db)
+                    db.version = DATABASE_VERSION
+                    db.setTransactionSuccessful()
+                } finally {
+                    db.endTransaction()
+                }
             }
         }
     }
 
     private fun migrate(db: SQLiteDatabase, oldVersion: Int) {
-        if (oldVersion < 2) {
+        if (oldVersion < 2 && !hasColumn(db, TABLE_COMMITS, "predicted")) {
             db.execSQL(
                 "ALTER TABLE $TABLE_COMMITS ADD COLUMN predicted TEXT NOT NULL DEFAULT ''"
             )
         }
+    }
+
+    private fun hasColumn(db: SQLiteDatabase, table: String, column: String): Boolean {
+        db.rawQuery("PRAGMA table_info($table)", null).use { cursor ->
+            val nameIndex = cursor.getColumnIndexOrThrow("name")
+            while (cursor.moveToNext()) {
+                if (cursor.getString(nameIndex) == column) return true
+            }
+        }
+        return false
     }
 
     private fun createSchema(db: SQLiteDatabase) {

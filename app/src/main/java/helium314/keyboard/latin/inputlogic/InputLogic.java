@@ -117,6 +117,10 @@ public final class InputLogic {
     public SuggestedWords mSuggestedWords = SuggestedWords.getEmptyInstance();
     // The prediction strip showing when the composing word began, until it commits or is dropped.
     private List<String> mPredictedWords = Collections.emptyList();
+    // The prediction strip last shown, and the generation it was shown in.
+    private List<String> mShownPredictedWords = Collections.emptyList();
+    private int mPredictionStripGeneration;
+    private int mShownPredictionGeneration = -1;
     public Suggest mSuggest; // non-final for active gesture data gathering, revert when data gathering phase is done (end of 2026 latest)
     private DictionaryFacilitator mDictionaryFacilitator; // non-final for active gesture data gathering, revert when data gathering phase is done (end of 2026 latest)
     private SingleDictionaryFacilitator mEmojiDictionaryFacilitator;
@@ -278,6 +282,7 @@ public final class InputLogic {
         mRecapitalizeStatus.disable(); // Do not perform recapitalize until the cursor is moved once
         mCurrentlyPressedHardwareKeys.clear();
         mSuggestedWords = SuggestedWords.getEmptyInstance();
+        invalidatePredictionStrip();
         // In some cases (e.g. after rotation of the device, or when scrolling the text before bringing up keyboard)
         // editorInfo.initialSelStart is not the actual cursor position, so we try using some heuristics to find the correct position.
         mConnection.tryFixIncorrectCursorPosition();
@@ -351,6 +356,7 @@ public final class InputLogic {
             StatsUtils.onWordCommitUserTyped(mWordComposer.getTypedWord(), mWordComposer.isBatchMode());
         }
         resetComposingState(true);
+        invalidatePredictionStrip();
         mInputLogicHandler.reset();
         mSpaceState = SpaceState.NONE;
     }
@@ -483,6 +489,7 @@ public final class InputLogic {
             mSuggestionStripViewAccessor.setNeutralSuggestionStrip();
             inputTransaction.requireShiftUpdate(InputTransaction.SHIFT_UPDATE_NOW);
             resetComposingState(true /* alsoResetLastComposedWord */);
+            invalidatePredictionStrip();
             mConnection.commitCompletion(suggestionInfo.getApplicationSpecifiedCompletionInfo());
             mConnection.endBatchEdit();
             return inputTransaction;
@@ -548,7 +555,7 @@ public final class InputLogic {
             // The user moved the cursor: let the connection refresh its text cache so that
             // Backspace deletes the character before the new cursor. The move also ends the
             // next-word context that belonged to the old cursor; a reading in the box stays.
-            clearPredictedWords();
+            invalidatePredictionStrip();
             mConnection.resetCachesUponCursorMoveAndReturnSuccess(newSelStart, newSelEnd,
                     false /* shouldFinishComposition */);
             mZhuyinController.onCursorMoved();
@@ -560,7 +567,7 @@ public final class InputLogic {
             // note that arrow keys are not considered, because for them isBelatedExpectedUpdate returns false
             return expectCursorMove;
         }
-        clearPredictedWords();
+        invalidatePredictionStrip();
 
         // if all text is gone, we treat it like onStartInput
         if (GestureDataGatheringKt.useBackgroundGathering && newSelStart == 0 && newSelEnd == 0 && !mConnection.hasTextAfterCursor())
@@ -738,6 +745,7 @@ public final class InputLogic {
                 // set selected text as rejected to avoid glide typing resulting in exactly the selected word again
                 mWordComposer.setRejectedBatchModeSuggestion(selectedText.toString());
         }
+        capturePredictedWords();
         final int codePointBeforeCursor = mConnection.getCodePointBeforeCursor();
         if (Character.isLetterOrDigit(codePointBeforeCursor)
                 || settingsValues.isUsuallyFollowedBySpace(codePointBeforeCursor)) {
@@ -791,6 +799,7 @@ public final class InputLogic {
 
     public void onCancelBatchInput(final LatinIME.UIHandler handler) {
         mInputLogicHandler.onCancelBatchInput();
+        clearPredictedWords();
         handler.showGesturePreviewAndSetSuggestions(
                 SuggestedWords.getEmptyInstance(), true /* dismissGestureFloatingPreviewText */);
     }
@@ -814,6 +823,7 @@ public final class InputLogic {
             mWordComposer.setAutoCorrection(suggestedWordInfo);
         }
         mSuggestedWords = suggestedWords;
+        rememberPredictionStrip(suggestedWords);
         final boolean newAutoCorrectionIndicator = suggestedWords.getWillAutoCorrect();
 
         // Put a blue underline to a word in TextView which will be auto-corrected.
@@ -2398,23 +2408,52 @@ public final class InputLogic {
         }
     }
 
-    /** Remembers the prediction strip showing now as the one the new word began with. */
-    private void capturePredictedWords() {
-        if (!mSuggestedWords.isPrediction()) {
-            clearPredictedWords();
-            return;
+    /** Remembers the prediction strip just shown, for a word that starts before the next strip arrives. */
+    private void rememberPredictionStrip(final SuggestedWords suggestedWords) {
+        if (suggestedWords.isPrediction() && !suggestedWords.isObsoleteSuggestions()) {
+            final List<String> words = predictionWordsOf(suggestedWords);
+            if (!words.isEmpty()) {
+                mShownPredictedWords = words;
+                mShownPredictionGeneration = mPredictionStripGeneration;
+                return;
+            }
         }
-        mPredictedWords = wordsOf(mSuggestedWords);
+        mShownPredictedWords = Collections.emptyList();
+        mShownPredictionGeneration = -1;
+    }
+
+    /** Remembers the prediction strip shown now as the one the new word began with. */
+    private void capturePredictedWords() {
+        if (mShownPredictionGeneration == mPredictionStripGeneration
+                && !mShownPredictedWords.isEmpty()) {
+            mPredictedWords = mShownPredictedWords;
+        } else {
+            mPredictedWords = Collections.emptyList();
+        }
+    }
+
+    /** Drops the current word's prediction; the next word needs a freshly shown strip. */
+    private void invalidatePredictionStrip() {
+        clearPredictedWords();
+        mShownPredictedWords = Collections.emptyList();
+        mShownPredictionGeneration = -1;
+        mPredictionStripGeneration++;
     }
 
     private void clearPredictedWords() {
         mPredictedWords = Collections.emptyList();
     }
 
-    private static List<String> wordsOf(final SuggestedWords suggestedWords) {
+    /** The real suggestion words on a prediction strip: no typed text and nothing from an outdated list. */
+    private static List<String> predictionWordsOf(final SuggestedWords suggestedWords) {
+        if (!suggestedWords.isPrediction() || suggestedWords.isObsoleteSuggestions()) {
+            return Collections.emptyList();
+        }
         final ArrayList<String> words = new ArrayList<>(suggestedWords.size());
         for (int i = 0; i < suggestedWords.size(); i++) {
-            words.add(suggestedWords.getWord(i));
+            final SuggestedWordInfo info = suggestedWords.getInfo(i);
+            if (info.isKindOf(SuggestedWordInfo.KIND_TYPED)) continue;
+            words.add(info.getWord());
         }
         return words;
     }
@@ -2695,7 +2734,7 @@ public final class InputLogic {
         }
 
         recordCommit(settingsValues, chosenWord, chosenWordInfo);
-        clearPredictedWords();
+        invalidatePredictionStrip();
 
         if (chosenWordInfo != null && chosenWordInfo.getWordToReplace() != null) {
             // we want to replace more than just the composing span
@@ -2741,9 +2780,9 @@ public final class InputLogic {
         final List<String> predicted;
         if (!mPredictedWords.isEmpty()) {
             predicted = mPredictedWords;
-        } else if (typedWord.isEmpty() && mSuggestedWords.isPrediction()) {
+        } else if (typedWord.isEmpty()) {
             // A prediction picked before typing a word: it came from this strip.
-            predicted = wordsOf(mSuggestedWords);
+            predicted = predictionWordsOf(mSuggestedWords);
         } else {
             predicted = Collections.emptyList();
         }
