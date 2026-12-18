@@ -73,17 +73,29 @@ class Suggest @JvmOverloads constructor(
         mAutoCorrectionThreshold = threshold
     }
 
+    private fun canCountAutoCorrectHistory(settingsValues: SettingsValues): Boolean =
+        settingsValues.mUsePersonalizedDicts
+            && !settingsValues.mIncognitoModeEnabled
+            && !settingsValues.mInputAttributes.mNoLearning
+            && !settingsValues.mInputAttributes.mIsPasswordField
+
     /** Counts an undo of [typedWord] -> [correctedWord] when the field is allowed to learn. */
     fun recordAutoCorrectUndo(settingsValues: SettingsValues, typedWord: String, correctedWord: String) {
-        if (!settingsValues.mUsePersonalizedDicts
-            || settingsValues.mIncognitoModeEnabled
-            || settingsValues.mInputAttributes.mNoLearning
-            || settingsValues.mInputAttributes.mIsPasswordField
-            || typedWord == correctedWord
-        ) {
+        if (!canCountAutoCorrectHistory(settingsValues) || typedWord == correctedWord) return
+        mUndoHistory?.recordUndo(typedWord, correctedWord)
+    }
+
+    /**
+     * Counts a manual pick of the blocked correction [pickedWord] for [typedWord] in
+     * a field allowed to learn. Picking the typed word itself or a different
+     * suggestion is not a pick of the correction.
+     */
+    fun recordBlockedCorrectionPick(settingsValues: SettingsValues, typedWord: String, pickedWord: String) {
+        if (!canCountAutoCorrectHistory(settingsValues) || typedWord.isEmpty() || pickedWord.isEmpty()
+            || pickedWord == typedWord) {
             return
         }
-        mUndoHistory?.recordUndo(typedWord, correctedWord)
+        mUndoHistory?.recordBlockedPick(typedWord, pickedWord)
     }
 
     // todo: remove when InputLogic is ready

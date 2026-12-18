@@ -9,28 +9,39 @@ import java.util.Locale
 
 /**
  * Counts how often the owner undid the same autocorrection, typed word -> corrected
- * word, ignoring case. After [UNDO_LIMIT] undos the pair is no longer autocorrected.
+ * word, ignoring case. After [UNDO_LIMIT] undos the pair is no longer autocorrected;
+ * after [UNBLOCK_PICK_LIMIT] manual picks of the blocked correction the pair is
+ * allowed to autocorrect again with a fresh undo count.
  *
- * The counts live in the app's private files directory next to the user history
- * dictionary, in a file the settings backup does not include. Each instance keeps
- * a small in-memory copy; [clear] deletes the file and tells live instances to
- * reload on their next use.
+ * The counts live in the app's no-backup directory (`noBackupFilesDir`), as the
+ * typing log does, so Android backup and device transfer leave them out, and
+ * HeliBoard's own settings backup only walks `filesDir` so it never sees this file
+ * either. Each instance keeps a small in-memory copy; [clear] deletes the file and
+ * bumps a generation under one shared lock with every reload, so live instances
+ * reload an empty copy on their next use.
  */
 class AutoCorrectUndoHistory(context: Context) {
     private val appContext = context.applicationContext ?: context
     private val file: File? = undoFile(appContext)
-    private val counts = HashMap<Pair<String, String>, Int>()
+    private val counts = HashMap<Pair<String, String>, Counts>()
     private var loaded = false
     private var loadedGeneration = -1L
+
+    private class Counts(var undos: Int = 0, var picks: Int = 0)
 
     /** Records one more undo of [typedWord] -> [correctedWord], capped at the limit. */
     fun recordUndo(typedWord: String, correctedWord: String) {
         val key = pairKey(typedWord, correctedWord) ?: return
-        synchronized(this) {
-            ensureLoadedLocked()
-            val current = counts[key] ?: 0
-            if (current >= UNDO_LIMIT) return
-            counts[key] = current + 1
+        synchronized(lock) {
+            if (!ensureLoadedLocked()) return
+            val entry = counts[key]
+            if (entry == null) {
+                counts[key] = Counts(undos = 1)
+            } else {
+                if (entry.undos >= UNDO_LIMIT) return
+                entry.undos++
+                entry.picks = 0
+            }
             saveLocked()
         }
     }
@@ -38,9 +49,28 @@ class AutoCorrectUndoHistory(context: Context) {
     /** Whether [typedWord] -> [correctedWord] has been undone enough times to stop autocorrecting it. */
     fun isBlocked(typedWord: String, correctedWord: String): Boolean {
         val key = pairKey(typedWord, correctedWord) ?: return false
-        synchronized(this) {
-            ensureLoadedLocked()
-            return (counts[key] ?: 0) >= UNDO_LIMIT
+        synchronized(lock) {
+            if (!ensureLoadedLocked()) return false
+            return (counts[key]?.undos ?: 0) >= UNDO_LIMIT
+        }
+    }
+
+    /**
+     * Records that the owner picked a blocked [correctedWord] for [typedWord] from the
+     * strip. On the [UNBLOCK_PICK_LIMIT]th pick the pair is unblocked and its undo
+     * count starts from zero again.
+     */
+    fun recordBlockedPick(typedWord: String, correctedWord: String) {
+        val key = pairKey(typedWord, correctedWord) ?: return
+        synchronized(lock) {
+            if (!ensureLoadedLocked()) return
+            val entry = counts[key] ?: return
+            if (entry.undos < UNDO_LIMIT) return
+            entry.picks++
+            if (entry.picks >= UNBLOCK_PICK_LIMIT) {
+                counts.remove(key)
+            }
+            saveLocked()
         }
     }
 
@@ -49,27 +79,33 @@ class AutoCorrectUndoHistory(context: Context) {
         return typedWord.lowercase(Locale.ROOT) to correctedWord.lowercase(Locale.ROOT)
     }
 
-    private fun ensureLoadedLocked() {
+    private fun ensureLoadedLocked(): Boolean {
         val generation = clearGeneration
-        if (loaded && loadedGeneration == generation) return
+        if (loaded && loadedGeneration == generation) return true
+        val loadedCounts = HashMap<Pair<String, String>, Counts>()
+        val f = file
+        if (f != null && f.isFile) {
+            try {
+                f.readLines(Charsets.UTF_8).forEach { line ->
+                    if (line.isBlank()) return@forEach
+                    val parts = line.split('\t')
+                    if (parts.size != 3 && parts.size != 4) return@forEach
+                    val typed = decode(parts[0]) ?: return@forEach
+                    val corrected = decode(parts[1]) ?: return@forEach
+                    val undos = parts[2].toIntOrNull() ?: return@forEach
+                    val picks = if (parts.size == 4) parts[3].toIntOrNull() ?: return@forEach else 0
+                    if (undos > 0 || picks > 0) loadedCounts[typed to corrected] = Counts(undos, picks)
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not read autocorrect undo counts", e)
+                return false
+            }
+        }
         counts.clear()
+        counts.putAll(loadedCounts)
         loaded = true
         loadedGeneration = generation
-        val f = file ?: return
-        if (!f.isFile) return
-        try {
-            f.readLines(Charsets.UTF_8).forEach { line ->
-                if (line.isBlank()) return@forEach
-                val parts = line.split('\t')
-                if (parts.size != 3) return@forEach
-                val typed = decode(parts[0]) ?: return@forEach
-                val corrected = decode(parts[1]) ?: return@forEach
-                val count = parts[2].toIntOrNull() ?: return@forEach
-                if (count > 0) counts[typed to corrected] = count
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "Could not read autocorrect undo counts", e)
-        }
+        return true
     }
 
     private fun saveLocked() {
@@ -77,10 +113,11 @@ class AutoCorrectUndoHistory(context: Context) {
         try {
             f.parentFile?.mkdirs()
             val text = buildString {
-                for ((pair, count) in counts) {
+                for ((pair, entry) in counts) {
                     val typed = encode(pair.first)
                     val corrected = encode(pair.second)
-                    append(typed).append('\t').append(corrected).append('\t').append(count).append('\n')
+                    append(typed).append('\t').append(corrected).append('\t')
+                        .append(entry.undos).append('\t').append(entry.picks).append('\n')
                 }
             }
             val temp = File(f.parentFile, f.name + ".tmp")
@@ -107,27 +144,33 @@ class AutoCorrectUndoHistory(context: Context) {
         private const val TAG = "AutoCorrectUndoHistory"
         private const val FILE_NAME = "autocorrect_undo_counts.txt"
         private const val UNDO_LIMIT = 3
+        private const val UNBLOCK_PICK_LIMIT = 3
 
-        @Volatile
+        private val lock = Any()
         private var clearGeneration = 0L
 
         /** Deletes all undo counts and makes every live history reload an empty one. */
         @JvmStatic
         fun clear(context: Context) {
-            clearGeneration++
             val appContext = context.applicationContext ?: context
-            val f = undoFile(appContext) ?: return
-            try {
-                f.delete()
-                File(f.parentFile, f.name + ".tmp").delete()
-            } catch (e: Exception) {
-                Log.w(TAG, "Could not clear autocorrect undo counts", e)
+            synchronized(lock) {
+                try {
+                    val f = undoFile(appContext)
+                    if (f != null) {
+                        f.delete()
+                        File(f.parentFile, f.name + ".tmp").delete()
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "Could not clear autocorrect undo counts", e)
+                } finally {
+                    clearGeneration++
+                }
             }
         }
 
         private fun undoFile(context: Context): File? = try {
-            val dir = context.applicationContext?.filesDir ?: context.filesDir
-            dir?.let { File(it, FILE_NAME) }
+            val appContext = context.applicationContext ?: context
+            File(appContext.noBackupFilesDir, FILE_NAME)
         } catch (e: Exception) {
             null
         }

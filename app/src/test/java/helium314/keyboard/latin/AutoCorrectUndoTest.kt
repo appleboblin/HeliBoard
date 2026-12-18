@@ -27,12 +27,14 @@ import helium314.keyboard.latin.suggestions.SuggestedWordInfo
 import helium314.keyboard.latin.suggestions.SuggestedWords
 import helium314.keyboard.latin.suggestions.SuggestionResults
 import helium314.keyboard.latin.utils.prefs
+import helium314.keyboard.settings.preferences.upgradeRestoredSettings
 import org.junit.After
 import org.junit.Before
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.File
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
@@ -146,6 +148,7 @@ class AutoCorrectUndoTest {
     @Before fun setUp() {
         ShadowInputMethodService.reset()
         ShadowFacilitator2.lastAddedWord = ""
+        Settings.getInstance().clearSensitiveClipPasted()
         latinIME.prefs().edit { clear() }
         UserHistoryDictUtils.removeAllUserHistoryDictionaries(latinIME)
         fakeFacilitator = FakeFacilitator()
@@ -154,6 +157,7 @@ class AutoCorrectUndoTest {
     }
 
     @After fun tearDown() {
+        Settings.getInstance().clearSensitiveClipPasted()
         UserHistoryDictUtils.removeAllUserHistoryDictionaries(latinIME)
         ShadowInputMethodService.reset()
         ShadowFacilitator2.lastAddedWord = ""
@@ -219,15 +223,24 @@ class AutoCorrectUndoTest {
         )
     }
 
-    private fun offerAutocorrect(typed: String, corrected: String): SuggestedWords {
+    private fun offerSuggestions(
+        typed: String,
+        corrected: String,
+        extras: List<String> = emptyList(),
+        willAutoCorrect: Boolean = true,
+    ): SuggestedWords {
         val typedInfo = SuggestedWordInfo(typed, "", 0, 0, dict, 0, 0)
         val correctedInfo = SuggestedWordInfo(corrected, "", 0, 0, dict, 0, 0)
+        val infos = ArrayList<SuggestedWordInfo>()
+        infos.add(typedInfo)
+        infos.add(correctedInfo)
+        extras.forEach { infos.add(SuggestedWordInfo(it, "", 0, 0, dict, 0, 0)) }
         val suggestions = SuggestedWords(
-            ArrayList(listOf(typedInfo, correctedInfo)),
+            infos,
             null,
             typedInfo,
             false,
-            true,
+            willAutoCorrect,
             false,
             InputStyle.NONE,
             0
@@ -235,6 +248,25 @@ class AutoCorrectUndoTest {
         latinIME.mInputLogic.setSuggestedWords(suggestions)
         return suggestions
     }
+
+    private fun offerAutocorrect(typed: String, corrected: String): SuggestedWords =
+        offerSuggestions(typed, corrected)
+
+    private fun pickFromStrip(
+        typed: String,
+        corrected: String,
+        extras: List<String> = emptyList(),
+        pickIndex: Int,
+        willAutoCorrect: Boolean = false,
+    ) {
+        setText("")
+        input(typed)
+        val suggestions = offerSuggestions(typed, corrected, extras, willAutoCorrect)
+        latinIME.pickSuggestionManually(suggestions.getInfo(pickIndex))
+    }
+
+    private fun pickBlockedCorrection(typed: String, corrected: String) =
+        pickFromStrip(typed, corrected, pickIndex = 1)
 
     private fun undoByBackspace(typed: String, corrected: String) {
         setText("")
@@ -459,6 +491,132 @@ class AutoCorrectUndoTest {
         assertTrue(
             autoCorrects("teh", "the"),
             "turning Personalized suggestions off clears the undo counts",
+        )
+    }
+
+    @Test fun pickingBlockedCorrectionThreeTimesUnblocksAndNewUndosBlockAgain() {
+        repeat(3) { undoByBackspace("teh", "the") }
+        assertFalse(autoCorrects("teh", "the"))
+
+        pickBlockedCorrection("teh", "the")
+        pickBlockedCorrection("teh", "the")
+        assertFalse(
+            autoCorrects("teh", "the"),
+            "two picks of the blocked correction must leave it blocked",
+        )
+
+        pickBlockedCorrection("teh", "the")
+        assertTrue(
+            autoCorrects("teh", "the"),
+            "the third pick of the blocked correction must let autocorrect make it again",
+        )
+
+        undoByBackspace("teh", "the")
+        assertTrue(autoCorrects("teh", "the"), "one undo after unblocking must not block it")
+        undoByBackspace("teh", "the")
+        assertTrue(autoCorrects("teh", "the"), "two undos after unblocking must not block it")
+        undoByBackspace("teh", "the")
+        assertFalse(autoCorrects("teh", "the"), "three new undos must block it again")
+    }
+
+    @Test fun pickingADifferentSuggestionDoesNotUnblockTheBlockedCorrection() {
+        repeat(3) { undoByBackspace("teh", "the") }
+        assertFalse(autoCorrects("teh", "the"))
+
+        repeat(3) {
+            pickFromStrip("teh", "the", extras = listOf("then"), pickIndex = 2)
+        }
+        assertFalse(
+            autoCorrects("teh", "the"),
+            "picking a different suggestion must not count toward unblocking",
+        )
+
+        pickBlockedCorrection("teh", "the")
+        pickBlockedCorrection("teh", "the")
+        assertFalse(autoCorrects("teh", "the"), "only two blocked correction picks so far")
+        pickBlockedCorrection("teh", "the")
+        assertTrue(autoCorrects("teh", "the"))
+    }
+
+    @Test fun pickingTheCorrectionThatDiffersOnlyInCaseIsNotAnUndo() {
+        repeat(3) {
+            pickFromStrip("english", "English", pickIndex = 1, willAutoCorrect = true)
+        }
+        assertTrue(
+            autoCorrects("english", "English"),
+            "picking the offered correction that differs only in case must not count as an undo",
+        )
+    }
+
+    @Test fun sensitivePasteSessionDoesNotCountBlockedCorrectionPicks() {
+        repeat(3) { undoByBackspace("teh", "the") }
+        assertFalse(autoCorrects("teh", "the"))
+
+        val inputType = ShadowInputMethodService.currentInputType
+        Settings.getInstance().setSensitiveClipPasted(null, 0, inputType)
+        try {
+            assertTrue(Settings.getValues().mIncognitoModeEnabled)
+            repeat(3) { pickBlockedCorrection("teh", "the") }
+        } finally {
+            Settings.getInstance().clearSensitiveClipPasted()
+        }
+        assertFalse(
+            autoCorrects("teh", "the"),
+            "picks in a sensitive-paste session must not count toward unblocking",
+        )
+        repeat(2) { pickBlockedCorrection("teh", "the") }
+        assertFalse(autoCorrects("teh", "the"), "only two picks outside the session so far")
+        pickBlockedCorrection("teh", "the")
+        assertTrue(autoCorrects("teh", "the"))
+    }
+
+    @Test fun undoCountsAreStoredInTheNoBackupDirectory() {
+        undoByBackspace("teh", "the")
+        val name = "autocorrect_undo_counts.txt"
+        assertTrue(
+            File(latinIME.noBackupFilesDir, name).isFile,
+            "undo counts must be stored in noBackupFilesDir",
+        )
+        assertFalse(
+            File(latinIME.filesDir, name).exists(),
+            "undo counts must not be stored in filesDir",
+        )
+    }
+
+    @Test fun failedReadDoesNotOverwriteStoredCounts() {
+        undoByBackspace("teh", "the")
+        undoByBackspace("teh", "the")
+        val name = "autocorrect_undo_counts.txt"
+        val file = listOf(
+            File(latinIME.noBackupFilesDir, name),
+            File(latinIME.filesDir, name),
+        ).firstOrNull { it.isFile }
+        assertTrue(file != null, "the counts file must exist")
+        val countFile = file
+        val stored = countFile.readText()
+        assertTrue(file.setReadable(false, false), "could not make the counts file unreadable")
+        try {
+            // A fresh Suggest has a history that has not loaded the file yet.
+            val fresh = FakeFacilitator()
+            latinIME.mInputLogic.setFacilitator(fresh)
+            fakeFacilitator = fresh
+            latinIME.mInputLogic.mSuggest.recordAutoCorrectUndo(
+                Settings.getValues(), "teh", "the"
+            )
+        } finally {
+            file.setReadable(true, false)
+        }
+        assertEquals(stored, file.readText(), "a failed read must not overwrite the stored counts")
+    }
+
+    @Test fun restoringSettingsClearsTheUndoCounts() {
+        repeat(3) { undoByBackspace("teh", "the") }
+        assertFalse(autoCorrects("teh", "the"))
+
+        upgradeRestoredSettings(latinIME)
+        assertTrue(
+            autoCorrects("teh", "the"),
+            "restoring a settings backup must clear the undo counts",
         )
     }
 }

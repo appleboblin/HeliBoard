@@ -455,6 +455,7 @@ public final class InputLogic {
         // for the sequence of language switching.
         inputTransaction.setDidAffectContents();
         recordAutoCorrectUndoIfTypedWordPicked(settingsValues, suggestion);
+        recordBlockedCorrectionPickIfPicked(settingsValues, suggestion);
         mConnection.beginBatchEdit();
         if (SpaceState.PHANTOM == mSpaceState && suggestion.length() > 0
                 // In the batch input mode, a manually picked suggested word should just replace
@@ -1685,10 +1686,25 @@ public final class InputLogic {
             return;
         }
         final String typedWord = mWordComposer.getTypedWord();
-        if (TextUtils.isEmpty(typedWord) || !pickedWord.equalsIgnoreCase(typedWord)) return;
+        if (TextUtils.isEmpty(typedWord) || !pickedWord.equals(typedWord)) return;
         final String correctedWord = suggestedWords.getWord(SuggestedWords.INDEX_OF_AUTO_CORRECTION);
-        if (TextUtils.isEmpty(correctedWord) || correctedWord.equals(typedWord)) return;
+        if (TextUtils.isEmpty(correctedWord) || correctedWord.equals(typedWord) || pickedWord.equals(correctedWord)) return;
         mSuggest.recordAutoCorrectUndo(settingsValues, typedWord, correctedWord);
+    }
+
+    /**
+     * Counts a manual pick of a blocked correction from the strip, so a correction
+     * the owner keeps choosing by hand is allowed to autocorrect again.
+     */
+    private void recordBlockedCorrectionPickIfPicked(final SettingsValues settingsValues,
+            final String pickedWord) {
+        if (mJustRevertedACommit || !mWordComposer.isComposingWord()) return;
+        final String typedWord = mWordComposer.getTypedWord();
+        if (TextUtils.isEmpty(typedWord) || TextUtils.isEmpty(pickedWord)
+                || pickedWord.equals(typedWord)) {
+            return;
+        }
+        mSuggest.recordBlockedCorrectionPick(settingsValues, typedWord, pickedWord);
     }
 
     /**
