@@ -212,7 +212,8 @@ private constructor(val themeId: Int, @JvmField val mStyleId: Int) {
                     ContextCompat.getColor(context, R.color.background_amoled_dark),
                     ContextCompat.getColor(context, R.color.key_text_color_lxx_dark),
                     ContextCompat.getColor(context, R.color.key_hint_letter_color_lxx_dark),
-                    keyboardBackground = backgroundImage
+                    keyboardBackground = backgroundImage,
+                    stripMatchesBackground = true
                 )
                 THEME_BLUE_GRAY -> DefaultColors(
                     themeStyle,
