@@ -860,6 +860,11 @@ public final class InputLogic {
         return mZhuyinController.ownsStripSuggestions(suggestedWords);
     }
 
+    /** The clipboard panel covers the keys; close Zhuyin's candidate panel first. */
+    public void onClipboardPanelOpened() {
+        mZhuyinController.onClipboardPanelOpened();
+    }
+
     /** Drops the Zhuyin composition without committing it, as the debug test field's Clear does. */
     public void clearZhuyinComposition() {
         mZhuyinController.onFieldCleared();

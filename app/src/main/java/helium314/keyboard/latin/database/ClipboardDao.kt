@@ -165,6 +165,15 @@ class ClipboardDao private constructor(private val db: Database, private val pre
 
     fun sort() = cache.sort()
 
+    /** Replaces a text clip's text in place, keeping its pin and position in the list. */
+    fun updateText(id: Long, text: String) = synchronized(this) {
+        val entry = cache.firstOrNull { it.id == id } ?: return@synchronized
+        entry.text = text
+        val cv = ContentValues(1)
+        cv.put(COLUMN_TEXT, text)
+        db.writableDatabase.update(TABLE, cv, "$COLUMN_ID = ${entry.id}", null)
+    }
+
     fun togglePinned(id: Long) = synchronized(this) {
         val entry = cache.first { it.id == id }
         entry.isPinned = !entry.isPinned

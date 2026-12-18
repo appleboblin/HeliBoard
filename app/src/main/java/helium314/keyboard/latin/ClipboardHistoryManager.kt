@@ -147,6 +147,10 @@ class ClipboardHistoryManager(
         }
     }
 
+    fun updateClipText(id: Long, text: String) {
+        clipboardDao?.updateText(id, text)
+    }
+
     fun toggleClipPinned(id: Long) {
         clipboardDao?.togglePinned(id)
     }

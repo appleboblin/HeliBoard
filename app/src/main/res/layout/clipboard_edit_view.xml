@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    SPDX-License-Identifier: GPL-3.0-only
+-->
+<helium314.keyboard.keyboard.clipboard.ClipboardEditorView
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/clipboard_edit_view"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:visibility="gone">
+
+    <LinearLayout
+        android:id="@+id/clipboard_edit_header"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/config_suggestions_strip_height"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingStart="4dp"
+        android:paddingEnd="4dp">
+
+        <TextView
+            android:id="@+id/clipboard_edit_cancel"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:layout_gravity="center_vertical"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:clickable="true"
+            android:contentDescription="@string/clipboard_edit_cancel"
+            android:drawableStart="@drawable/ic_close"
+            android:drawablePadding="4dp"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:text="@string/clipboard_edit_cancel"
+            android:textSize="@dimen/config_suggestion_text_size" />
+
+        <TextView
+            android:id="@+id/clipboard_edit_title"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:gravity="center_vertical"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp"
+            android:singleLine="true"
+            android:text="@string/clipboard_edit_title"
+            android:textSize="@dimen/config_suggestion_text_size"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/clipboard_edit_save"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:layout_gravity="center_vertical"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:clickable="true"
+            android:contentDescription="@string/clipboard_edit_save"
+            android:drawableStart="@drawable/ic_check"
+            android:drawablePadding="4dp"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:text="@string/clipboard_edit_save"
+            android:textSize="@dimen/config_suggestion_text_size" />
+
+    </LinearLayout>
+
+    <helium314.keyboard.keyboard.clipboard.ClipboardEditText
+        android:id="@+id/clipboard_edit_text"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="8dp"
+        android:layout_marginEnd="8dp"
+        android:layout_marginTop="4dp"
+        android:layout_marginBottom="8dp"
+        android:background="@drawable/clipboard_entry_card_background"
+        android:contentDescription="@string/clipboard_edit_text"
+        android:gravity="top|start"
+        android:importantForAccessibility="yes"
+        android:inputType="textMultiLine"
+        android:maxLines="4"
+        android:minLines="2"
+        android:padding="10dp"
+        android:saveEnabled="false"
+        android:scrollbars="vertical"
+        android:textSize="@dimen/config_suggestion_text_size" />
+
+</helium314.keyboard.keyboard.clipboard.ClipboardEditorView>

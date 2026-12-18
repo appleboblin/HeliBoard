@@ -18,11 +18,13 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Debug;
 import android.os.Message;
+import android.text.InputType;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.Window;
 import android.view.inputmethod.CompletionInfo;
 import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InlineSuggestion;
 import android.view.inputmethod.InlineSuggestionsRequest;
 import android.view.inputmethod.InlineSuggestionsResponse;
@@ -46,6 +48,7 @@ import helium314.keyboard.keyboard.KeyboardId;
 import helium314.keyboard.keyboard.KeyboardLayoutSet;
 import helium314.keyboard.keyboard.KeyboardSwitcher;
 import helium314.keyboard.keyboard.MainKeyboardView;
+import helium314.keyboard.keyboard.clipboard.ClipboardEditorView;
 import helium314.keyboard.latin.common.ColorType;
 import helium314.keyboard.latin.common.Constants;
 import helium314.keyboard.latin.common.InputPointers;
@@ -145,6 +148,19 @@ public class LatinIME extends InputMethodService implements
     private String mStartedFieldPackage;
     private int mStartedFieldId;
     private int mStartedFieldInputType;
+
+    // While a clipboard clip is being edited in the keyboard, RichInputConnection talks to the
+    // editor box instead of the app, and a matching incognito EditorInfo is in use.
+    private boolean mEditingClipboardClip;
+    private boolean mRestoringAppInput;
+    private boolean mNeedsFreshAppFieldStart;
+    private long mClipEditId = -1;
+    private String mClipEditOriginalText;
+    private ClipboardEditorView mClipEditorView;
+    private InputConnection mClipEditConnection;
+    private EditorInfo mClipEditEditorInfo;
+    private EditorInfo mSavedAppEditorInfo;
+    private boolean mSwallowBackUp;
 
     public static final class UIHandler extends LeakGuardHandlerWrapper<LatinIME> {
         private static final int MSG_UPDATE_SHIFT_STATE = 0;
@@ -645,6 +661,12 @@ public class LatinIME extends InputMethodService implements
 
     @Override
     public void onConfigurationChanged(final Configuration conf) {
+        if (mEditingClipboardClip) {
+            // The framework restarts input with getCurrentInputConnection/EditorInfo, which
+            // still point at the editor box while editing. Drop the edit first so it gets
+            // the app field's connection instead.
+            finishClipboardClipEdit(false, false);
+        }
         SettingsValues settingsValues = mSettings.getCurrent();
         Log.i(TAG, "onConfigurationChanged");
         SubtypeSettings.INSTANCE.reloadSystemLocales(this);
@@ -734,12 +756,35 @@ public class LatinIME extends InputMethodService implements
     }
 
     @Override
+    public InputConnection getCurrentInputConnection() {
+        if (mEditingClipboardClip) return mClipEditConnection;
+        return super.getCurrentInputConnection();
+    }
+
+    @Override
+    public EditorInfo getCurrentInputEditorInfo() {
+        if (mEditingClipboardClip) return mClipEditEditorInfo;
+        if (mRestoringAppInput) return mSavedAppEditorInfo;
+        return super.getCurrentInputEditorInfo();
+    }
+
+    public boolean isEditingClipboardClip() {
+        return mEditingClipboardClip;
+    }
+
+    public void onClipboardPanelOpened() {
+        mInputLogic.onClipboardPanelOpened();
+    }
+
+    @Override
     public void onStartInput(final EditorInfo editorInfo, final boolean restarting) {
+        dropClipboardEditOnHide();
         mHandler.onStartInput(editorInfo, restarting);
     }
 
     @Override
     public void onStartInputView(final EditorInfo editorInfo, final boolean restarting) {
+        dropClipboardEditOnHide();
         mHandler.onStartInputView(editorInfo, restarting);
         mStatsUtilsManager.onStartInputView();
     }
@@ -808,6 +853,11 @@ public class LatinIME extends InputMethodService implements
 
     private void onStartInputInternal(EditorInfo editorInfo, boolean restarting) {
         super.onStartInput(editorInfo, restarting);
+        if (mEditingClipboardClip) {
+            // The editor is a synthetic field: leave the app field's identity and
+            // sensitive-paste incognito session untouched for when editing ends.
+            return;
+        }
         mSettings.clearSensitiveClipPastedOnStartInput(editorInfo, restarting);
         if (editorInfo != null) {
             mStartedFieldPackage = editorInfo.packageName;
@@ -835,19 +885,28 @@ public class LatinIME extends InputMethodService implements
     void onStartInputViewInternal(EditorInfo editorInfo, boolean restarting) {
         super.onStartInputView(editorInfo, restarting);
 
-        setGestureDataGatheringMode(editorInfo, restarting);
+        if (mEditingClipboardClip) {
+            // Do not save or clear the app field's pending gesture data just for opening the editor.
+            GestureDataGatheringKt.useBackgroundGathering = false;
+            mKeyboardSwitcher.setBackgroundGatheringIndicator(false, false, false);
+        } else {
+            setGestureDataGatheringMode(editorInfo, restarting);
+        }
 
         mDictionaryFacilitator.onStartInput();
         // Switch to the null consumer to handle cases leading to early exit below, for which we
         // also wouldn't be consuming gesture data.
         mGestureConsumer = GestureConsumer.NULL_GESTURE_CONSUMER;
-        mRichImm.refreshSubtypeCaches();
+        if (!mEditingClipboardClip && !mRestoringAppInput) {
+            mRichImm.refreshSubtypeCaches();
+        }
 
         // If we are starting input in a different text field from before, we'll have to reload
         // settings, so currentSettingsValues can't be final.
         SettingsValues currentSettingsValues = mSettings.getCurrent();
         boolean inputTypeChanged = !currentSettingsValues.isSameInputType(editorInfo);
-        boolean isDifferentTextField = !restarting || inputTypeChanged;
+        boolean freshAppField = !mEditingClipboardClip && mNeedsFreshAppFieldStart;
+        boolean isDifferentTextField = !restarting || inputTypeChanged || freshAppField;
 
         // we want to reload the settings before calling updateKeyboardTheme, because updateKeyboardTheme reads SettingsValues.mToolbarMode
         if (isDifferentTextField || !currentSettingsValues.hasSameOrientation(getResources().getConfiguration())) {
@@ -910,6 +969,7 @@ public class LatinIME extends InputMethodService implements
             // it can adjust its combiners if needed.
             mInputLogic.startInput(mRichImm.getCombiningRulesExtraValueOfCurrentSubtype(),
                     currentSettingsValues, isDifferentTextField);
+            if (freshAppField) mNeedsFreshAppFieldStart = false;
 
             resetDictionaryFacilitatorIfNecessary();
 
@@ -991,6 +1051,7 @@ public class LatinIME extends InputMethodService implements
 
     @Override
     public void onWindowHidden() {
+        dropClipboardEditOnHide();
         super.onWindowHidden();
         Log.i(TAG, "onWindowHidden");
         closeMainKeyboard();
@@ -998,6 +1059,7 @@ public class LatinIME extends InputMethodService implements
     }
 
     void onFinishInputInternal() {
+        dropClipboardEditOnHide();
         super.onFinishInput();
         Log.i(TAG, "onFinishInput");
 
@@ -1006,6 +1068,7 @@ public class LatinIME extends InputMethodService implements
     }
 
     void onFinishInputViewInternal(final boolean finishingInput) {
+        dropClipboardEditOnHide();
         super.onFinishInputView(finishingInput);
         Log.i(TAG, "onFinishInputView");
         cleanupInternalStateForFinishInput();
@@ -1026,7 +1089,18 @@ public class LatinIME extends InputMethodService implements
     @Override
     public void onUpdateSelection(int oldSelStart, int oldSelEnd, int newSelStart, int newSelEnd,
                                   int composingSpanStart, int composingSpanEnd) {
+        if (mEditingClipboardClip) {
+            // Selection updates from the app field do not describe the editor box; the box
+            // reports its own moves through onClipEditorSelectionChanged().
+            return;
+        }
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, composingSpanStart, composingSpanEnd);
+        handleSelectionUpdate(oldSelStart, oldSelEnd, newSelStart, newSelEnd,
+                composingSpanStart, composingSpanEnd);
+    }
+
+    private void handleSelectionUpdate(int oldSelStart, int oldSelEnd, int newSelStart, int newSelEnd,
+                                       int composingSpanStart, int composingSpanEnd) {
         if (DebugFlags.DEBUG_ENABLED) {
             Log.i(TAG, "onUpdateSelection: oss=" + oldSelStart + ", ose=" + oldSelEnd
                     + ", nss=" + newSelStart + ", nse=" + newSelEnd
@@ -1049,6 +1123,20 @@ public class LatinIME extends InputMethodService implements
                 return;
             mKeyboardSwitcher.updateShiftState(getCurrentAutoCapsState(), getCurrentRecapitalizeState());
         }
+    }
+
+    /** The clipboard editor box moved its own selection. */
+    void onClipEditorSelectionChanged(int oldSelStart, int oldSelEnd, int newSelStart, int newSelEnd,
+                                      int composingSpanStart, int composingSpanEnd) {
+        if (!mEditingClipboardClip) return;
+        // Selection changes made by RichInputConnection itself already match its expected
+        // selection; only a user move (or some other change) needs to be reported.
+        if (mInputLogic.mConnection.getExpectedSelectionStart() == newSelStart
+                && mInputLogic.mConnection.getExpectedSelectionEnd() == newSelEnd) {
+            return;
+        }
+        handleSelectionUpdate(oldSelStart, oldSelEnd, newSelStart, newSelEnd,
+                composingSpanStart, composingSpanEnd);
     }
 
     /**
@@ -1089,6 +1177,7 @@ public class LatinIME extends InputMethodService implements
     @Override
     public void hideWindow() {
         Log.i(TAG, "hideWindow");
+        dropClipboardEditOnHide();
         if (hasSuggestionStripView() && mSettings.getCurrent().mToolbarMode == ToolbarMode.EXPANDABLE)
             mSuggestionStripView.setToolbarVisibility(false);
         mKeyboardSwitcher.onHideWindow();
@@ -1306,6 +1395,11 @@ public class LatinIME extends InputMethodService implements
     // This method is public for testability of LatinIME, but also in the future it should
     // completely replace #onCodeInput.
     public void onEvent(@NonNull final Event event) {
+        if (mEditingClipboardClip && event.isFunctionalKeyEvent() && event.getKeyCode() == KeyCode.CLIPBOARD) {
+            // The editor replaces the clip list; the clipboard key drops the edit and returns to it.
+            finishClipboardClipEdit(false, true);
+            return;
+        }
         if (KeyCode.VOICE_INPUT == event.getKeyCode()) {
             mRichImm.switchToShortcutIme(this);
         }
@@ -1455,6 +1549,7 @@ public class LatinIME extends InputMethodService implements
      *  returns whether a clipboard suggestion has been set.
      */
     public boolean tryShowClipboardSuggestion() {
+        if (mEditingClipboardClip) return false;
         if (!hasSuggestionStripView()) return false;
         View clipboardView = mClipboardHistoryManager.getClipboardSuggestionView(getCurrentInputEditorInfo(), mSuggestionStripView);
         if (clipboardView != null) {
@@ -1581,6 +1676,11 @@ public class LatinIME extends InputMethodService implements
     // Hooks for hardware keyboard
     @Override
     public boolean onKeyDown(final int keyCode, final KeyEvent keyEvent) {
+        if (keyCode == KeyEvent.KEYCODE_BACK && mEditingClipboardClip) {
+            mSwallowBackUp = true;
+            finishClipboardClipEdit(false, true);
+            return true;
+        }
         if (mKeyboardActionListener.onKeyDown(keyCode, keyEvent))
             return true;
         return super.onKeyDown(keyCode, keyEvent);
@@ -1588,6 +1688,10 @@ public class LatinIME extends InputMethodService implements
 
     @Override
     public boolean onKeyUp(final int keyCode, final KeyEvent keyEvent) {
+        if (keyCode == KeyEvent.KEYCODE_BACK && mSwallowBackUp) {
+            mSwallowBackUp = false;
+            return true;
+        }
         if (mKeyboardActionListener.onKeyUp(keyCode, keyEvent))
             return true;
         return super.onKeyUp(keyCode, keyEvent);
@@ -1698,6 +1802,129 @@ public class LatinIME extends InputMethodService implements
         if (level > TRIM_MEMORY_BACKGROUND) {
             KeyboardLayoutSet.Companion.onSystemLocaleChanged(); // clears caches, nothing else
             mKeyboardSwitcher.trimMemory();
+        }
+    }
+
+    /**
+     * Opens a clipboard text clip in the in-keyboard editor. Input is restarted as a new,
+     * incognito field whose connection is the editor box, so keys type into the box and
+     * nothing from that field is learned, logged or otherwise saved.
+     */
+    public void startClipboardClipEdit(final long clipId, final String text) {
+        if (mEditingClipboardClip) return;
+        final EditorInfo savedAppEditorInfo = super.getCurrentInputEditorInfo();
+        final ClipboardEditorView editor = mKeyboardSwitcher.showClipboardEditor(
+                text,
+                new ClipboardEditorView.Listener() {
+                    @Override
+                    public void onCancel() {
+                        finishClipboardClipEdit(false, true);
+                    }
+
+                    @Override
+                    public void onSave(final CharSequence editedText) {
+                        finishClipboardClipEdit(true, true);
+                    }
+                }
+        );
+        if (editor == null) return;
+        final EditorInfo editorInfo = new EditorInfo();
+        final InputConnection connection = editor.createInputConnection(editorInfo);
+        if (connection == null) {
+            mKeyboardSwitcher.hideClipboardEditor();
+            return;
+        }
+        editorInfo.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE;
+        editorInfo.imeOptions = EditorInfo.IME_ACTION_NONE
+                | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+                | EditorInfo.IME_FLAG_NO_FULLSCREEN
+                | EditorInfo.IME_FLAG_NO_EXTRACT_UI;
+        editorInfo.packageName = getPackageName();
+        editorInfo.fieldId = 0x434c4950; // "CLIP"
+        editorInfo.initialSelStart = text.length();
+        editorInfo.initialSelEnd = text.length();
+        editorInfo.initialCapsMode = 0;
+        editorInfo.contentMimeTypes = null;
+        editorInfo.privateImeOptions = null;
+        editorInfo.hintText = null;
+        editorInfo.label = null;
+
+        mSavedAppEditorInfo = savedAppEditorInfo;
+        mClipEditId = clipId;
+        mClipEditOriginalText = text;
+        mClipEditorView = editor;
+        mClipEditConnection = connection;
+        mClipEditEditorInfo = editorInfo;
+        mEditingClipboardClip = true;
+        editor.setSelectionListener((oldStart, oldEnd, newStart, newEnd, composingStart, composingEnd) ->
+                onClipEditorSelectionChanged(oldStart, oldEnd, newStart, newEnd,
+                        composingStart, composingEnd));
+
+        mHandler.onStartInput(editorInfo, false);
+        mHandler.onStartInputView(editorInfo, false);
+    }
+
+    private void finishClipboardClipEdit(final boolean save, final boolean returnToList) {
+        if (!mEditingClipboardClip) return;
+        // Keep any composing text in the editor box: this commits a pending Zhuyin reading
+        // and finishes an English composing span before the text is read or dropped.
+        mInputLogic.finishInput();
+        final String editedText = save && mClipEditorView != null
+                ? mClipEditorView.getText().toString()
+                : "";
+        if (save && !editedText.isEmpty() && !editedText.equals(mClipEditOriginalText)) {
+            mClipboardHistoryManager.updateClipText(mClipEditId, editedText);
+        }
+        final EditorInfo appInfo = mSavedAppEditorInfo;
+        mKeyboardSwitcher.hideClipboardEditor();
+        mEditingClipboardClip = false;
+        mClipEditorView = null;
+        mClipEditConnection = null;
+        mClipEditEditorInfo = null;
+        mClipEditId = -1;
+        mClipEditOriginalText = null;
+        if (appInfo != null) {
+            mRestoringAppInput = true;
+            try {
+                mHandler.onStartInput(appInfo, false);
+                mHandler.onStartInputView(appInfo, false);
+            } finally {
+                mRestoringAppInput = false;
+                mSavedAppEditorInfo = null;
+            }
+        } else {
+            mSavedAppEditorInfo = null;
+        }
+        if (returnToList) {
+            mKeyboardSwitcher.setClipboardKeyboard();
+        }
+    }
+
+    private void dropClipboardEditOnHide() {
+        if (!mEditingClipboardClip) return;
+        mInputLogic.finishInput();
+        final EditorInfo appInfo = mSavedAppEditorInfo;
+        mKeyboardSwitcher.hideClipboardEditor();
+        mEditingClipboardClip = false;
+        mClipEditorView = null;
+        mClipEditConnection = null;
+        mClipEditEditorInfo = null;
+        mClipEditId = -1;
+        mClipEditOriginalText = null;
+        mNeedsFreshAppFieldStart = true;
+        if (appInfo != null) {
+            mRestoringAppInput = true;
+            try {
+                loadSettings();
+                mInputLogic.mConnection.resetCachesUponCursorMoveAndReturnSuccess(
+                        appInfo.initialSelStart, appInfo.initialSelEnd, false);
+                mKeyboardSwitcher.reloadMainKeyboard();
+            } finally {
+                mRestoringAppInput = false;
+                mSavedAppEditorInfo = null;
+            }
+        } else {
+            mSavedAppEditorInfo = null;
         }
     }
 

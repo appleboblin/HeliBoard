@@ -259,6 +259,16 @@ class ZhuyinController(
         }
     }
 
+    /**
+     * The clipboard panel replaces the keys, so any candidate panel over them must
+     * close instead of staying on top of the clip list.
+     */
+    fun onClipboardPanelOpened() {
+        if (!active || !panelOpen) return
+        closePanel()
+        updateStrip()
+    }
+
     /** The user left the field, or the subtype changed. */
     fun onFieldLeft() {
         if (!active) return
