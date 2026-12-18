@@ -20,6 +20,7 @@ interface TypingLog {
         committedText: String,
         contextBefore: String,
         offered: List<String>,
+        predicted: List<String>,
         usedIndex: Int
     )
 
@@ -52,6 +53,7 @@ object NoOpTypingLog : TypingLog {
         committedText: String,
         contextBefore: String,
         offered: List<String>,
+        predicted: List<String>,
         usedIndex: Int
     ) = Unit
 

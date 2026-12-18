@@ -103,6 +103,25 @@ class TypingLogInputTest {
         idle()
     }
 
+    private fun showPredictions(words: List<String>): List<SuggestedWordInfo> {
+        val dictionary = Dictionary.PhonyDictionary("null")
+        val infos = words.map { word ->
+            SuggestedWordInfo(word, "", 0, SuggestedWordInfo.KIND_PREDICTION, dictionary, 0, 0)
+        }
+        val suggestions = SuggestedWords(
+            ArrayList(infos),
+            null,
+            null,
+            false,
+            false,
+            false,
+            InputStyle.PREDICTION,
+            SuggestedWords.NOT_A_SEQUENCE_NUMBER
+        )
+        latinIME.mInputLogic.setSuggestedWords(suggestions)
+        return infos
+    }
+
     private fun offerAutocorrect(typed: String, corrected: String) {
         val dictionary = Dictionary.PhonyDictionary("null")
         val typedInfo = SuggestedWordInfo(typed, "", 0, 0, dictionary, 0, 0)
@@ -140,6 +159,69 @@ class TypingLogInputTest {
         assertEquals("hullo", ShadowInputMethodService.text)
         assertEquals("hello", log.undos.single().correctedText)
         assertEquals("hullo", log.undos.single().restoredText)
+    }
+
+    @Test fun recordsThePredictionStripShowingWhenAWordBegan() {
+        startField(InputType.TYPE_CLASS_TEXT)
+        showPredictions(listOf("hello", "help"))
+        input("hel")
+        input(" ")
+
+        val commit = log.commits.single()
+        assertEquals("hel", commit.typedText)
+        assertEquals(listOf("hello", "help"), commit.predicted)
+    }
+
+    @Test fun typingAfterACommitWithPredictionOffLogsNoPrediction() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_BIGRAM_PREDICTIONS, false) }
+        startField(InputType.TYPE_CLASS_TEXT)
+        input("hel")
+        input(" ")
+        input("lo")
+        input(" ")
+
+        assertEquals(2, log.commits.size)
+        assertEquals(emptyList(), log.commits[0].predicted)
+        assertEquals(emptyList(), log.commits[1].predicted)
+    }
+
+    @Test fun predictionIsNotReusedByTheNextWord() {
+        startField(InputType.TYPE_CLASS_TEXT)
+        showPredictions(listOf("hello", "help"))
+        input("hel")
+        input(" ")
+        latinIME.mInputLogic.setSuggestedWords(SuggestedWords.emptyInstance)
+        input("lo")
+        input(" ")
+
+        assertEquals(2, log.commits.size)
+        assertEquals(listOf("hello", "help"), log.commits[0].predicted)
+        assertEquals(emptyList(), log.commits[1].predicted)
+    }
+
+    @Test fun pickingPredictionBeforeTypingLogsTheStrip() {
+        startField(InputType.TYPE_CLASS_TEXT)
+        val predictions = showPredictions(listOf("hello", "help"))
+        latinIME.pickSuggestionManually(predictions[0])
+        idle()
+
+        val commit = log.commits.single()
+        assertEquals("", commit.typedText)
+        assertEquals("hello", commit.committedText)
+        assertEquals(listOf("hello", "help"), commit.predicted)
+    }
+
+    @Test fun resumedWordLogsNoPrediction() {
+        startField(InputType.TYPE_CLASS_TEXT)
+        showPredictions(listOf("hello", "help"))
+        input("hello")
+        input(" ")
+        delete()
+        input(" ")
+
+        assertEquals(2, log.commits.size)
+        assertEquals(listOf("hello", "help"), log.commits[0].predicted)
+        assertEquals(emptyList(), log.commits[1].predicted)
     }
 
     @Test fun ordinaryFieldRecordsLettersWithTheirOffsets() {

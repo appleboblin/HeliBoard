@@ -27,7 +27,7 @@ class SqliteTypingLog(context: Context) : TypingLog {
     private companion object {
         const val TAG = "SqliteTypingLog"
         const val DATABASE_NAME = "typing_log.db"
-        const val DATABASE_VERSION = 1
+        const val DATABASE_VERSION = 2
 
         const val TABLE_COMMITS = "commits"
         const val TABLE_LETTERS = "letters"
@@ -49,9 +49,19 @@ class SqliteTypingLog(context: Context) : TypingLog {
         appContext.noBackupFilesDir.mkdirs()
         SQLiteDatabase.openOrCreateDatabase(databaseFile, null).also { db ->
             if (db.version != DATABASE_VERSION) {
+                val oldVersion = db.version
+                if (oldVersion != 0) migrate(db, oldVersion)
                 createSchema(db)
                 db.version = DATABASE_VERSION
             }
+        }
+    }
+
+    private fun migrate(db: SQLiteDatabase, oldVersion: Int) {
+        if (oldVersion < 2) {
+            db.execSQL(
+                "ALTER TABLE $TABLE_COMMITS ADD COLUMN predicted TEXT NOT NULL DEFAULT ''"
+            )
         }
     }
 
@@ -66,7 +76,8 @@ class SqliteTypingLog(context: Context) : TypingLog {
                 committed_text TEXT NOT NULL,
                 context_before TEXT NOT NULL,
                 offered TEXT NOT NULL,
-                used_index INTEGER NOT NULL
+                used_index INTEGER NOT NULL,
+                predicted TEXT NOT NULL DEFAULT ''
             )
             """.trimIndent()
         )
@@ -135,14 +146,19 @@ class SqliteTypingLog(context: Context) : TypingLog {
         committedText: String,
         contextBefore: String,
         offered: List<String>,
+        predicted: List<String>,
         usedIndex: Int
     ) {
         submit(TABLE_COMMITS) { db ->
+            val predictedJson = if (predicted.isEmpty()) "" else JSONArray(predicted).toString()
             db.execSQL(
                 "INSERT INTO $TABLE_COMMITS " +
-                    "(time_ms, language, typed_text, committed_text, context_before, offered, used_index) " +
-                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                arrayOf<Any>(timeMs, language, typedText, committedText, contextBefore, JSONArray(offered).toString(), usedIndex)
+                    "(time_ms, language, typed_text, committed_text, context_before, offered, used_index, predicted) " +
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                arrayOf<Any>(
+                    timeMs, language, typedText, committedText, contextBefore,
+                    JSONArray(offered).toString(), usedIndex, predictedJson
+                )
             )
         }
     }
