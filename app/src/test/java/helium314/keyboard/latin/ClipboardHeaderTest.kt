@@ -1,0 +1,426 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package helium314.keyboard.latin
+
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.Build
+import android.os.Looper
+import android.text.InputType
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.widget.HorizontalScrollView
+import android.widget.Switch
+import android.widget.TextView
+import androidx.core.content.edit
+import androidx.recyclerview.widget.RecyclerView
+import androidx.test.core.app.ApplicationProvider
+import helium314.keyboard.ShadowInputMethodManager2
+import helium314.keyboard.ShadowInputMethodService
+import helium314.keyboard.ShadowLocaleManagerCompat
+import helium314.keyboard.event.Event
+import helium314.keyboard.keyboard.KeyboardSwitcher
+import helium314.keyboard.keyboard.clipboard.ClipboardAdapter
+import helium314.keyboard.keyboard.clipboard.ClipboardHistoryRecyclerView
+import helium314.keyboard.keyboard.clipboard.ClipboardHistoryView
+import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
+import helium314.keyboard.latin.common.Constants
+import helium314.keyboard.latin.database.ClipboardDao
+import helium314.keyboard.latin.database.Database
+import helium314.keyboard.latin.settings.Settings
+import helium314.keyboard.latin.utils.BackgroundGatheringCache
+import helium314.keyboard.latin.utils.ToolbarKey
+import helium314.keyboard.latin.utils.prefs
+import helium314.keyboard.latin.utils.useBackgroundGathering
+import org.junit.After
+import org.junit.Before
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.io.File
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+@RunWith(RobolectricTestRunner::class)
+@Config(shadows = [
+    ShadowLocaleManagerCompat::class,
+    ShadowInputMethodManager2::class,
+    ShadowInputMethodService::class,
+    ShadowHandler::class,
+    ShadowFacilitator2::class,
+])
+class ClipboardHeaderTest {
+    private val context: Context = ApplicationProvider.getApplicationContext()
+    private lateinit var latinIME: LatinIME
+    private lateinit var inputView: View
+
+    @Before
+    fun setUp() {
+        reset()
+        context.prefs().edit { clear() }
+        ShadowFacilitator2.lastAddedWord = ""
+        useBackgroundGathering = false
+        BackgroundGatheringCache.clear()
+        latinIME = Robolectric.setupService(LatinIME::class.java)
+        inputView = KeyboardSwitcher.getInstance().onCreateInputView(latinIME, true)
+        latinIME.setInputView(inputView)
+        ShadowInputMethodService.reset()
+        ShadowInputMethodService.currentInputType = InputType.TYPE_CLASS_TEXT
+        val editorInfo = EditorInfo().apply { inputType = InputType.TYPE_CLASS_TEXT }
+        latinIME.mHandler.onStartInput(editorInfo, false)
+        latinIME.mHandler.onStartInputView(editorInfo, false)
+        idle()
+    }
+
+    @After
+    fun tearDown() {
+        Settings.getInstance().clearSensitiveClipPasted()
+        ShadowInputMethodService.reset()
+        context.prefs().edit { clear() }
+        reset()
+    }
+
+    private fun reset() {
+        ClipboardDao.resetForTesting()
+        Database.resetForTesting()
+        context.deleteDatabase(Database.NAME)
+        File(context.filesDir, "clipboard").deleteRecursively()
+        File(context.filesDir, "temp_clip").delete()
+    }
+
+    private fun idle() = shadowOf(Looper.getMainLooper()).idle()
+
+    private fun addTextClip(text: String, pinned: Boolean = false, offsetMillis: Long = 0): Long {
+        val dao = requireNotNull(ClipboardDao.getInstance(context))
+        dao.addClip(System.currentTimeMillis() - offsetMillis, pinned, text)
+        return requireNotNull(dao.getAll().firstOrNull { it.text == text }).id
+    }
+
+    private fun copyText(text: String) {
+        val clipboard = context.getSystemService(ClipboardManager::class.java)
+        val clip = ClipData.newPlainText("clip", text)
+        clipboard.setPrimaryClip(clip)
+        ClipDescription::class.java.getMethod("setTimestamp", Long::class.javaPrimitiveType)
+            .invoke(clip.description, System.currentTimeMillis())
+        latinIME.clipboardHistoryManager.onPrimaryClipChanged()
+    }
+
+    private fun toggleClipboard() {
+        latinIME.onEvent(
+            Event.createSoftwareKeypressEvent(
+                KeyCode.CLIPBOARD, 0, Constants.NOT_A_COORDINATE, Constants.NOT_A_COORDINATE, false
+            )
+        )
+        idle()
+    }
+
+    private fun openClipboard() {
+        toggleClipboard()
+        assertTrue(KeyboardSwitcher.getInstance().isShowingClipboardHistory, "clipboard panel should open")
+    }
+
+    private fun panel() = inputView.findViewById<ClipboardHistoryView>(R.id.clipboard_history_view)
+
+    private fun recycler() = panel().findViewById<ClipboardHistoryRecyclerView>(R.id.clipboard_list)
+
+    private fun adapter() = recycler().adapter as ClipboardAdapter
+
+    private fun cardFor(text: String): View {
+        val adapter = adapter()
+        val position = (0 until adapter.itemCount).first { position ->
+            adapter.clipboardHistoryManager?.getHistoryEntry(position)?.text == text
+        }
+        val holder = adapter.onCreateViewHolder(recycler(), 0)
+        adapter.onBindViewHolder(holder, position)
+        return holder.itemView
+    }
+
+    private fun selectCard(text: String) {
+        cardFor(text).performClick()
+        idle()
+    }
+
+    private fun stateDescription(view: View): String? {
+        @Suppress("NewApi")
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) view.stateDescription?.toString()
+        else view.contentDescription?.toString()
+    }
+
+    @Test
+    fun headerShowsTitleSwitchAndAccessibleButtons() {
+        addTextClip("first")
+        openClipboard()
+        val panel = panel()
+        val title = panel.findViewById<TextView>(R.id.clipboard_header_title)
+        assertEquals("Clipboard", title.text.toString())
+        val switch = panel.findViewById<Switch>(R.id.clipboard_header_history_switch)
+        assertTrue(switch.isChecked)
+        listOf(
+            R.id.clipboard_header_back,
+            R.id.clipboard_header_history_switch,
+            R.id.clipboard_header_edit,
+            R.id.clipboard_header_more,
+            R.id.clipboard_select_exit,
+            R.id.clipboard_select_pin,
+            R.id.clipboard_select_delete
+        ).forEach { id ->
+            val view = panel.findViewById<View>(id)
+            assertFalse(view.contentDescription.isNullOrBlank(), "header view $id must have a content description")
+        }
+    }
+
+    @Test
+    fun backArrowClosesClipboard() {
+        openClipboard()
+        panel().findViewById<View>(R.id.clipboard_header_back).performClick()
+        idle()
+        assertFalse(KeyboardSwitcher.getInstance().isShowingClipboardHistory)
+    }
+
+    @Test
+    fun backArrowClosesClipboardWhileHistoryIsOffWithoutPasting() {
+        addTextClip("first")
+        openClipboard()
+        val switch = panel().findViewById<Switch>(R.id.clipboard_header_history_switch)
+        switch.isChecked = false
+        idle()
+        assertTrue(KeyboardSwitcher.getInstance().isShowingClipboardHistory)
+        panel().findViewById<View>(R.id.clipboard_header_back).performClick()
+        idle()
+        assertFalse(KeyboardSwitcher.getInstance().isShowingClipboardHistory)
+        assertEquals("", ShadowInputMethodService.text, "the back arrow must not paste while history is off")
+    }
+
+    @Test
+    fun moreButtonShowsAndHidesTheClipboardKeys() {
+        addTextClip("first")
+        openClipboard()
+        val panel = panel()
+        val scroll = panel.findViewById<HorizontalScrollView>(R.id.clipboard_toolbar_scroll)
+        val row = panel.findViewById<android.view.ViewGroup>(R.id.clipboard_toolbar_row)
+        assertEquals(View.GONE, scroll.visibility)
+        assertTrue(row.childCount > 0)
+        val keys = (0 until row.childCount).map { row.getChildAt(it).tag }.filterIsInstance<ToolbarKey>()
+        assertTrue(ToolbarKey.CLEAR_CLIPBOARD in keys)
+        assertTrue(ToolbarKey.PASTE in keys)
+        assertFalse(ToolbarKey.CLOSE_HISTORY in keys, "close is replaced by the back arrow")
+        (0 until row.childCount).forEach {
+            assertFalse(row.getChildAt(it).contentDescription.isNullOrBlank())
+        }
+
+        panel.findViewById<View>(R.id.clipboard_header_more).performClick()
+        idle()
+        assertEquals(View.VISIBLE, scroll.visibility)
+        panel.findViewById<View>(R.id.clipboard_header_more).performClick()
+        idle()
+        assertEquals(View.GONE, scroll.visibility)
+
+        // The row starts closed each time the clipboard opens.
+        panel.findViewById<View>(R.id.clipboard_header_more).performClick()
+        idle()
+        assertEquals(View.VISIBLE, scroll.visibility)
+        toggleClipboard()
+        assertFalse(KeyboardSwitcher.getInstance().isShowingClipboardHistory)
+        openClipboard()
+        assertEquals(View.GONE, panel().findViewById<HorizontalScrollView>(R.id.clipboard_toolbar_scroll).visibility)
+    }
+
+    @Test
+    fun toolbarKeyInTheRowKeepsItsAction() {
+        addTextClip("first")
+        openClipboard()
+        val row = panel().findViewById<android.view.ViewGroup>(R.id.clipboard_toolbar_row)
+        panel().findViewById<View>(R.id.clipboard_header_more).performClick()
+        idle()
+        val clear = (0 until row.childCount)
+            .map { row.getChildAt(it) }
+            .first { it.tag == ToolbarKey.CLEAR_CLIPBOARD }
+        clear.performClick()
+        idle()
+        assertEquals(0, latinIME.clipboardHistoryManager.getHistorySize())
+    }
+
+    @Test
+    fun historySwitchTurnsHistoryOffAndOnWithoutReopening() {
+        addTextClip("pinned", pinned = true, offsetMillis = 2000)
+        addTextClip("recent", offsetMillis = 1000)
+        openClipboard()
+        val panel = panel()
+        val switch = panel.findViewById<Switch>(R.id.clipboard_header_history_switch)
+        val placeholder = panel.findViewById<TextView>(R.id.clipboard_empty_view)
+        assertEquals(2, adapter().itemCount)
+
+        switch.isChecked = false
+        idle()
+        assertFalse(context.prefs().getBoolean(Settings.PREF_ENABLE_CLIPBOARD_HISTORY, true))
+        assertTrue(KeyboardSwitcher.getInstance().isShowingClipboardHistory, "turning history off must not close the panel")
+        assertEquals(1, latinIME.clipboardHistoryManager.getHistorySize(), "turning history off clears unpinned clips")
+        assertEquals("pinned", latinIME.clipboardHistoryManager.getHistoryEntry(0)?.text)
+        assertEquals(0, adapter().itemCount, "disabled history shows the empty state")
+        assertEquals(View.VISIBLE, placeholder.visibility)
+        assertEquals(
+            context.getString(R.string.clipboard_history_disabled),
+            placeholder.text.toString()
+        )
+
+        switch.isChecked = true
+        idle()
+        assertTrue(context.prefs().getBoolean(Settings.PREF_ENABLE_CLIPBOARD_HISTORY, false))
+        assertTrue(KeyboardSwitcher.getInstance().isShowingClipboardHistory)
+        assertEquals(1, adapter().itemCount, "pinned clips show again without reopening")
+        assertEquals(View.INVISIBLE, placeholder.visibility)
+
+        copyText("after enabling")
+        idle()
+        assertEquals(2, latinIME.clipboardHistoryManager.getHistorySize(), "history saves clips again after re-enabling")
+        assertEquals(2, adapter().itemCount)
+    }
+
+    @Test
+    fun pencilEntersSelectModeAndTapSelectsInsteadOfPasting() {
+        addTextClip("first clip")
+        addTextClip("second clip", offsetMillis = 1000)
+        openClipboard()
+        val panel = panel()
+        ShadowInputMethodService.reset()
+
+        panel.findViewById<View>(R.id.clipboard_header_edit).performClick()
+        idle()
+        assertEquals(View.GONE, panel.findViewById<View>(R.id.clipboard_header).visibility)
+        assertEquals(View.VISIBLE, panel.findViewById<View>(R.id.clipboard_select_header).visibility)
+        assertEquals("0 selected", panel.findViewById<TextView>(R.id.clipboard_select_count).text.toString())
+        assertFalse(panel.findViewById<View>(R.id.clipboard_select_pin).isEnabled)
+        assertFalse(panel.findViewById<View>(R.id.clipboard_select_delete).isEnabled)
+        assertEquals(View.VISIBLE, cardFor("first clip").findViewById<View>(R.id.clipboard_entry_check).visibility)
+
+        selectCard("first clip")
+        assertEquals("", ShadowInputMethodService.text, "tapping a clip in select mode must not paste it")
+        assertEquals("1 selected", panel.findViewById<TextView>(R.id.clipboard_select_count).text.toString())
+        assertEquals(context.getString(R.string.clipboard_selected), stateDescription(cardFor("first clip")))
+        assertEquals(context.getString(R.string.clipboard_not_selected), stateDescription(cardFor("second clip")))
+        assertTrue(panel.findViewById<View>(R.id.clipboard_select_pin).isEnabled)
+        assertTrue(panel.findViewById<View>(R.id.clipboard_select_delete).isEnabled)
+
+        selectCard("second clip")
+        assertEquals("2 selected", panel.findViewById<TextView>(R.id.clipboard_select_count).text.toString())
+        selectCard("first clip")
+        assertEquals("1 selected", panel.findViewById<TextView>(R.id.clipboard_select_count).text.toString())
+        assertEquals(context.getString(R.string.clipboard_not_selected), stateDescription(cardFor("first clip")))
+
+        panel.findViewById<View>(R.id.clipboard_select_exit).performClick()
+        idle()
+        assertEquals(View.VISIBLE, panel.findViewById<View>(R.id.clipboard_header).visibility)
+        assertEquals(View.GONE, panel.findViewById<View>(R.id.clipboard_select_header).visibility)
+        assertTrue(adapter().selectedIds.isEmpty())
+        assertEquals(View.GONE, cardFor("first clip").findViewById<View>(R.id.clipboard_entry_check).visibility)
+    }
+
+    @Test
+    fun selectModePinsAndUnpinsAllSelectedClips() {
+        val unpinnedId = addTextClip("unpinned", offsetMillis = 3000)
+        val otherId = addTextClip("other", offsetMillis = 2000)
+        val pinnedId = addTextClip("pinned", pinned = true, offsetMillis = 1000)
+        openClipboard()
+        val panel = panel()
+        val pinButton = panel.findViewById<View>(R.id.clipboard_select_pin)
+
+        panel.findViewById<View>(R.id.clipboard_header_edit).performClick()
+        idle()
+        selectCard("unpinned")
+        selectCard("pinned")
+        assertEquals("2 selected", panel.findViewById<TextView>(R.id.clipboard_select_count).text.toString())
+        assertEquals(context.getString(R.string.clipboard_pin_selected), pinButton.contentDescription)
+
+        pinButton.performClick()
+        idle()
+        assertTrue(latinIME.clipboardHistoryManager.getHistoryEntryContent(unpinnedId)?.isPinned == true)
+        assertTrue(latinIME.clipboardHistoryManager.getHistoryEntryContent(pinnedId)?.isPinned == true)
+        assertFalse(latinIME.clipboardHistoryManager.getHistoryEntryContent(otherId)?.isPinned == true)
+        assertEquals(context.getString(R.string.clipboard_unpin_selected), pinButton.contentDescription)
+
+        pinButton.performClick()
+        idle()
+        assertFalse(latinIME.clipboardHistoryManager.getHistoryEntryContent(unpinnedId)?.isPinned == true)
+        assertFalse(latinIME.clipboardHistoryManager.getHistoryEntryContent(pinnedId)?.isPinned == true)
+        assertEquals(context.getString(R.string.clipboard_pin_selected), pinButton.contentDescription)
+    }
+
+    @Test
+    fun selectModeDeletesPinnedAndUnpinnedSelectedClips() {
+        val pinnedId = addTextClip("pinned", pinned = true, offsetMillis = 3000)
+        val unpinnedId = addTextClip("unpinned", offsetMillis = 2000)
+        addTextClip("kept", offsetMillis = 1000)
+        openClipboard()
+        val panel = panel()
+        panel.findViewById<View>(R.id.clipboard_header_edit).performClick()
+        idle()
+        selectCard("pinned")
+        selectCard("unpinned")
+
+        panel.findViewById<View>(R.id.clipboard_select_delete).performClick()
+        idle()
+        assertEquals(1, latinIME.clipboardHistoryManager.getHistorySize())
+        assertEquals("kept", latinIME.clipboardHistoryManager.getHistoryEntry(0)?.text)
+        assertNull(latinIME.clipboardHistoryManager.getHistoryEntryContentOrNull(pinnedId))
+        assertNull(latinIME.clipboardHistoryManager.getHistoryEntryContentOrNull(unpinnedId))
+        assertEquals(View.VISIBLE, panel.findViewById<View>(R.id.clipboard_header).visibility)
+        assertEquals(View.GONE, panel.findViewById<View>(R.id.clipboard_select_header).visibility)
+    }
+
+    @Test
+    fun swipesAreOffInSelectModeAndStillBlockedForPinnedClips() {
+        addTextClip("pinned", pinned = true, offsetMillis = 2000)
+        addTextClip("unpinned", offsetMillis = 1000)
+        openClipboard()
+        val recycler = recycler()
+        val manager = latinIME.clipboardHistoryManager
+        val pinnedPos = (0 until manager.getHistorySize()).first { manager.getHistoryEntry(it)?.isPinned == true }
+        val unpinnedPos = (0 until manager.getHistorySize()).first { manager.getHistoryEntry(it)?.isPinned == false }
+        assertFalse(recycler.canSwipe(pinnedPos))
+        assertTrue(recycler.canSwipe(unpinnedPos))
+
+        panel().findViewById<View>(R.id.clipboard_header_edit).performClick()
+        idle()
+        assertFalse(recycler.canSwipe(unpinnedPos), "swipes must be off in select mode")
+
+        panel().findViewById<View>(R.id.clipboard_select_exit).performClick()
+        idle()
+        assertTrue(recycler.canSwipe(unpinnedPos))
+        assertFalse(recycler.canSwipe(pinnedPos))
+    }
+
+    @Test
+    fun leavingClipboardLeavesSelectModeAndClearsSelection() {
+        addTextClip("first")
+        addTextClip("second", offsetMillis = 1000)
+        openClipboard()
+        panel().findViewById<View>(R.id.clipboard_header_edit).performClick()
+        idle()
+        selectCard("first")
+        assertEquals("1 selected", panel().findViewById<TextView>(R.id.clipboard_select_count).text.toString())
+
+        toggleClipboard()
+        assertFalse(KeyboardSwitcher.getInstance().isShowingClipboardHistory)
+        assertEquals(View.VISIBLE, panel().findViewById<View>(R.id.clipboard_header).visibility)
+        assertEquals(View.GONE, panel().findViewById<View>(R.id.clipboard_select_header).visibility)
+
+        openClipboard()
+        assertEquals(View.VISIBLE, panel().findViewById<View>(R.id.clipboard_header).visibility)
+        assertEquals(View.GONE, panel().findViewById<View>(R.id.clipboard_select_header).visibility)
+        assertEquals("0 selected", panel().findViewById<TextView>(R.id.clipboard_select_count).text.toString())
+        assertFalse(adapter().selectMode)
+        assertTrue(adapter().selectedIds.isEmpty())
+        assertNull(stateDescription(cardFor("first")))
+        panel().findViewById<View>(R.id.clipboard_header_edit).performClick()
+        idle()
+        assertEquals(context.getString(R.string.clipboard_not_selected), stateDescription(cardFor("first")))
+    }
+}

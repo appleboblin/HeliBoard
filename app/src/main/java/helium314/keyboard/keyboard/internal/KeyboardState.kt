@@ -471,7 +471,8 @@ class KeyboardState(private val switchActions: SwitchActions) {
             KeyCode.EMOJI -> toggleLayout(Utility.EMOJI, autoCapsFlags, recapitalizeMode)
             KeyCode.ALPHA -> resetToAlpha(autoCapsFlags, recapitalizeMode)
             // Note: Printing clipboard content is handled in InputLogic.handleFunctionalEvent
-            KeyCode.CLIPBOARD -> if (Settings.getValues().mClipboardHistoryEnabled) {
+            // The panel is also closed when history is disabled, if it was already open.
+            KeyCode.CLIPBOARD -> if (Settings.getValues().mClipboardHistoryEnabled || mode == Mode.CLIPBOARD) {
                 toggleLayout(Utility.CLIPBOARD, autoCapsFlags, recapitalizeMode)
             }
             KeyCode.NUMPAD -> toggleLayout(Utility.NUMPAD, autoCapsFlags, recapitalizeMode)

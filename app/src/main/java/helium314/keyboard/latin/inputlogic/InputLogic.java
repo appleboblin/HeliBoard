@@ -951,8 +951,9 @@ public final class InputLogic {
             case KeyCode.CLIPBOARD:
                 // Note: If clipboard history is enabled, switching to clipboard keyboard
                 // is being handled in {@link KeyboardState#onEvent(Event,int)}.
-                // If disabled, current clipboard content is committed.
-                if (!sv.mClipboardHistoryEnabled) {
+                // If disabled outside the panel, current clipboard content is committed;
+                // inside the panel the back arrow closes it instead.
+                if (!sv.mClipboardHistoryEnabled && !KeyboardSwitcher.getInstance().isShowingClipboardHistory()) {
                     paste(mLatinIME.getCurrentInputEditorInfo().packageName);
                 }
                 break;

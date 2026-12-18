@@ -14,7 +14,6 @@ import helium314.keyboard.latin.utils.ResourceUtils
 class ClipboardLayoutParams(ctx: Context) {
 
     private val keyVerticalGap: Int
-    private val listHeight: Int
     val cardMargin: Int
     val bottomRowKeyboardHeight: Int
 
@@ -33,14 +32,11 @@ class ClipboardLayoutParams(ctx: Context) {
 
         val rowCount = KeyboardParams.DEFAULT_KEYBOARD_ROWS + if (sv.mShowsNumberRow) 1 else 0
         bottomRowKeyboardHeight = (defaultKeyboardHeight - bottomPadding - topPadding) / rowCount - keyVerticalGap / 2
-        // height calculation is not good enough, probably also because keyboard top padding might be off by a pixel (see KeyboardParser)
-        val offset = 1.25f * res.displayMetrics.density * sv.mKeyboardHeightScale
-        listHeight = defaultKeyboardHeight - bottomRowKeyboardHeight - bottomPadding + offset.toInt()
     }
 
     fun setListProperties(recycler: RecyclerView) {
         (recycler.layoutParams as FrameLayout.LayoutParams).apply {
-            height = listHeight
+            height = FrameLayout.LayoutParams.MATCH_PARENT
             recycler.layoutParams = this
         }
         // half the gap on the list and half on each item gives the same gap around the grid edge
