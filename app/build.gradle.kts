@@ -1,6 +1,7 @@
 import com.android.build.api.variant.ApplicationVariant
 import heliboard.manifest.EnglishModelManifest
 import java.security.MessageDigest
+import org.gradle.api.tasks.testing.Test
 
 /**
  * Copies the Zhuyin data from the `zhuyin-engine` submodule into the app's
@@ -225,6 +226,15 @@ android {
         unitTests {
             isIncludeAndroidResources = true
         }
+    }
+
+    // The full suite builds many keyboards and Robolectric sandboxes in one test worker, so the
+    // default 512 MB heap ran out locally (CI's 1 GB also ran out at 655 tests). Give the worker
+    // 1536 MB and restart it every 25 test classes so memory stays flat as the suite grows, at
+    // the cost of a few JVM start-ups. CI's init script sets the same values.
+    tasks.withType<Test>().configureEach {
+        maxHeapSize = "1536m"
+        forkEvery = 25
     }
 
     compileOptions {

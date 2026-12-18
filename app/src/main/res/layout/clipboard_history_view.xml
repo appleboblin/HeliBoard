@@ -17,8 +17,10 @@
     <FrameLayout
         android:id="@+id/clipboard_header_container"
         android:layout_width="match_parent"
-        android:layout_height="@dimen/config_suggestions_strip_height">
+        android:layout_height="@dimen/config_clipboard_header_height">
 
+        <!-- The buttons fill the 48 dp header height so they are full touch targets;
+             their padding keeps each icon drawn at its previous size. -->
         <LinearLayout
             android:id="@+id/clipboard_header"
             android:layout_width="match_parent"
@@ -30,12 +32,12 @@
 
             <ImageButton
                 android:id="@+id/clipboard_header_back"
-                android:layout_width="@dimen/config_suggestions_strip_edge_key_width"
-                android:layout_height="@dimen/config_suggestions_strip_edge_key_width"
+                android:layout_width="@dimen/config_clipboard_header_button_width"
+                android:layout_height="match_parent"
                 android:layout_gravity="center_vertical"
                 android:background="?android:attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/close_history"
-                android:padding="8dp"
+                android:padding="@dimen/config_clipboard_header_button_padding"
                 android:scaleType="centerInside"
                 android:src="@drawable/ic_arrow_back" />
 
@@ -53,30 +55,31 @@
             <Switch
                 android:id="@+id/clipboard_header_history_switch"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
+                android:layout_height="match_parent"
                 android:layout_gravity="center_vertical"
+                android:minWidth="48dp"
                 android:contentDescription="@string/enable_clipboard_history"
                 android:showText="false" />
 
             <ImageButton
                 android:id="@+id/clipboard_header_edit"
-                android:layout_width="@dimen/config_suggestions_strip_edge_key_width"
-                android:layout_height="@dimen/config_suggestions_strip_edge_key_width"
+                android:layout_width="@dimen/config_clipboard_header_button_width"
+                android:layout_height="match_parent"
                 android:layout_gravity="center_vertical"
                 android:background="?android:attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/clipboard_select_clips"
-                android:padding="8dp"
+                android:padding="@dimen/config_clipboard_header_button_padding"
                 android:scaleType="centerInside"
                 android:src="@drawable/ic_edit_white" />
 
             <ImageButton
                 android:id="@+id/clipboard_header_more"
-                android:layout_width="@dimen/config_suggestions_strip_edge_key_width"
-                android:layout_height="@dimen/config_suggestions_strip_edge_key_width"
+                android:layout_width="@dimen/config_clipboard_header_button_width"
+                android:layout_height="match_parent"
                 android:layout_gravity="center_vertical"
                 android:background="?android:attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/clipboard_more_keys"
-                android:padding="8dp"
+                android:padding="@dimen/config_clipboard_header_button_padding"
                 android:scaleType="centerInside"
                 android:src="@drawable/ic_more_horiz" />
 
@@ -94,12 +97,12 @@
 
             <ImageButton
                 android:id="@+id/clipboard_select_exit"
-                android:layout_width="@dimen/config_suggestions_strip_edge_key_width"
-                android:layout_height="@dimen/config_suggestions_strip_edge_key_width"
+                android:layout_width="@dimen/config_clipboard_header_button_width"
+                android:layout_height="match_parent"
                 android:layout_gravity="center_vertical"
                 android:background="?android:attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/clipboard_leave_select_mode"
-                android:padding="8dp"
+                android:padding="@dimen/config_clipboard_header_button_padding"
                 android:scaleType="centerInside"
                 android:src="@drawable/ic_close" />
 
@@ -116,22 +119,22 @@
 
             <ImageButton
                 android:id="@+id/clipboard_select_pin"
-                android:layout_width="@dimen/config_suggestions_strip_edge_key_width"
-                android:layout_height="@dimen/config_suggestions_strip_edge_key_width"
+                android:layout_width="@dimen/config_clipboard_header_button_width"
+                android:layout_height="match_parent"
                 android:layout_gravity="center_vertical"
                 android:background="?android:attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/clipboard_pin_selected"
-                android:padding="8dp"
+                android:padding="@dimen/config_clipboard_header_button_padding"
                 android:scaleType="centerInside" />
 
             <ImageButton
                 android:id="@+id/clipboard_select_delete"
-                android:layout_width="@dimen/config_suggestions_strip_edge_key_width"
-                android:layout_height="@dimen/config_suggestions_strip_edge_key_width"
+                android:layout_width="@dimen/config_clipboard_header_button_width"
+                android:layout_height="match_parent"
                 android:layout_gravity="center_vertical"
                 android:background="?android:attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/clipboard_delete_selected"
-                android:padding="8dp"
+                android:padding="@dimen/config_clipboard_header_button_padding"
                 android:scaleType="centerInside"
                 android:src="@drawable/ic_bin" />
 
