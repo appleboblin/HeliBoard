@@ -104,13 +104,30 @@ class ClipboardHistoryView @JvmOverloads constructor(
         // Keep the old strip height in the total so the taller clipboard header takes its extra
         // height from the clip list instead of making the panel (and keyboard) taller.
         val rowHeight = res.getDimensionPixelSize(R.dimen.config_suggestions_strip_height)
-        val height = ResourceUtils.getSecondaryKeyboardHeight(res, Settings.getValues()) + rowHeight +
-                paddingTop + paddingBottom
+        val contentHeight = ResourceUtils.getSecondaryKeyboardHeight(res, Settings.getValues()) + rowHeight
+        val height = contentHeight + paddingTop + paddingBottom
+        updateHeaderHeight(contentHeight, rowHeight)
         super.onMeasure(
             MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
             MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY)
         )
         setMeasuredDimension(width, height)
+    }
+
+    private fun updateHeaderHeight(contentHeight: Int, stripHeight: Int) {
+        val headerContainer = findViewById<View>(R.id.clipboard_header_container) ?: return
+        val headerParams = headerContainer.layoutParams ?: return
+        val fullHeaderHeight = context.resources.getDimensionPixelSize(R.dimen.config_clipboard_header_height)
+        val toolbarHeight = if (findViewById<View>(R.id.clipboard_toolbar_scroll)?.visibility == View.VISIBLE)
+            stripHeight else 0
+        val bottomRow = findViewById<MainKeyboardView>(R.id.bottom_row_keyboard)
+        val bottomRowHeight = if (bottomRow?.visibility == View.GONE) 0
+            else bottomRow?.keyboard?.let { it.mOccupiedHeight + bottomRow.paddingTop + bottomRow.paddingBottom } ?: 0
+        // If the full header would leave no room for the clip list, shrink it back to the
+        // suggestion-strip height so the bottom row still fits.
+        val shortPanel = contentHeight <= fullHeaderHeight + toolbarHeight + bottomRowHeight
+        val targetHeight = if (shortPanel) minOf(stripHeight, fullHeaderHeight) else fullHeaderHeight
+        if (headerParams.height != targetHeight) headerParams.height = targetHeight
     }
 
     @SuppressLint("ClickableViewAccessibility")

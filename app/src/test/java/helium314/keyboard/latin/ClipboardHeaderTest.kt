@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Matrix
 import android.graphics.Rect
 import android.os.Build
@@ -38,6 +39,8 @@ import helium314.keyboard.latin.common.Constants
 import helium314.keyboard.latin.database.ClipboardDao
 import helium314.keyboard.latin.database.Database
 import helium314.keyboard.latin.settings.Settings
+import helium314.keyboard.latin.settings.createPrefKeyForBooleanSettings
+import helium314.keyboard.latin.settings.findIndexOfDefaultSetting
 import helium314.keyboard.latin.utils.BackgroundGatheringCache
 import helium314.keyboard.latin.utils.ResourceUtils
 import helium314.keyboard.latin.utils.ToolbarKey
@@ -207,6 +210,23 @@ class ClipboardHeaderTest {
         val rect = Rect(0, 0, view.width, view.height)
         panel.offsetDescendantRectToMyCoords(view, rect)
         return rect
+    }
+
+    private fun setLandscapeHeightScale(scale: Float) {
+        assertEquals(
+            Configuration.ORIENTATION_LANDSCAPE,
+            context.resources.configuration.orientation,
+            "this helper sets the landscape height-scale preference"
+        )
+        val settings = Settings.getValues()
+        val key = createPrefKeyForBooleanSettings(
+            Settings.PREF_KEYBOARD_HEIGHT_SCALE_PREFIX,
+            findIndexOfDefaultSetting(true, false),
+            2
+        )
+        context.prefs().edit { putFloat(key, scale) }
+        Settings.getInstance().loadSettings(latinIME, settings.mLocale, settings.mInputAttributes)
+        assertEquals(scale, Settings.getValues().mKeyboardHeightScale, "height scale must be loaded")
     }
 
     private fun dispatchTouch(panel: View, action: Int, x: Float, y: Float, eventTime: Long = 0L) {
@@ -441,6 +461,82 @@ class ClipboardHeaderTest {
         assertButtonsFillHeaderAndKeepIcons(selectHeaderButtons, selectHeader)
         assertEquals(View.GONE, header.visibility)
         assertEquals(View.VISIBLE, selectHeader.visibility)
+    }
+
+    @Test
+    @Config(qualifiers = "w891dp-h411dp-land-mdpi")
+    fun lowHeightLandscapeWithMoreRowOpenShrinksHeaderAndKeepsBottomRowInside() {
+        setLandscapeHeightScale(0.3f)
+        addTextClip("first clip")
+        openClipboard()
+        val panel = panel()
+        val res = context.resources
+        val fullHeaderHeight = res.getDimensionPixelSize(R.dimen.config_clipboard_header_height)
+        val stripHeight = res.getDimensionPixelSize(R.dimen.config_suggestions_strip_height)
+        val headerContainer = panel.findViewById<View>(R.id.clipboard_header_container)
+        val bottomRow = panel.findViewById<View>(R.id.bottom_row_keyboard)
+        val listFrame = panel.findViewById<View>(R.id.clipboard_list).parent as View
+
+        layoutPanel(panel)
+        assertEquals(
+            ceil(48f * res.displayMetrics.density).toInt(),
+            fullHeaderHeight,
+            "the full header must be the 48 dp clipboard header height"
+        )
+        assertEquals(
+            fullHeaderHeight,
+            headerContainer.height,
+            "with the ⋯ row closed there is room for the full header"
+        )
+
+        panel.findViewById<View>(R.id.clipboard_header_more).performClick()
+        idle()
+        layoutPanel(panel)
+        // values-land uses a 36 dp suggestion strip (the default strip height is 40 dp).
+        assertEquals(
+            stripHeight,
+            headerContainer.height,
+            "when space is short the header must shrink to the suggestion-strip height ($stripHeight px)"
+        )
+        assertEquals(
+            stripHeight,
+            panel.findViewById<View>(R.id.clipboard_header).height,
+            "the visible header row must fill the shortened header"
+        )
+        val bottomBounds = viewBoundsInPanel(panel, bottomRow)
+        assertTrue(bottomRow.height > 0, "the bottom row must have a height")
+        assertTrue(
+            bottomBounds.top >= 0 && bottomBounds.bottom <= panel.height,
+            "the bottom row ($bottomBounds) must be fully inside the panel (height ${panel.height})"
+        )
+        assertTrue(
+            listFrame.height > 0,
+            "the clip list must still have room before the header shrinks no further"
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "w891dp-h411dp-land-mdpi")
+    fun moreRowOpenKeepsFullHeaderWhenThereIsRoom() {
+        addTextClip("first clip")
+        openClipboard()
+        val panel = panel()
+        val res = context.resources
+        val fullHeaderHeight = res.getDimensionPixelSize(R.dimen.config_clipboard_header_height)
+        val headerContainer = panel.findViewById<View>(R.id.clipboard_header_container)
+        panel.findViewById<View>(R.id.clipboard_header_more).performClick()
+        idle()
+        layoutPanel(panel)
+        assertEquals(
+            fullHeaderHeight,
+            headerContainer.height,
+            "a roomy panel must keep the full 48 dp header with the ⋯ row open"
+        )
+        val bottomBounds = viewBoundsInPanel(panel, panel.findViewById(R.id.bottom_row_keyboard))
+        assertTrue(
+            bottomBounds.top >= 0 && bottomBounds.bottom <= panel.height,
+            "the bottom row ($bottomBounds) must be fully inside the panel (height ${panel.height})"
+        )
     }
 
     @Test
