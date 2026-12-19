@@ -104,13 +104,51 @@ class ClipboardHistoryView @JvmOverloads constructor(
         // Keep the old strip height in the total so the taller clipboard header takes its extra
         // height from the clip list instead of making the panel (and keyboard) taller.
         val rowHeight = res.getDimensionPixelSize(R.dimen.config_suggestions_strip_height)
-        val height = ResourceUtils.getSecondaryKeyboardHeight(res, Settings.getValues()) + rowHeight +
-                paddingTop + paddingBottom
+        val contentHeight = ResourceUtils.getSecondaryKeyboardHeight(res, Settings.getValues()) + rowHeight
+        val height = contentHeight + paddingTop + paddingBottom
+        updateLayoutHeights(contentHeight, rowHeight)
         super.onMeasure(
             MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
             MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY)
         )
         setMeasuredDimension(width, height)
+    }
+
+    private fun updateLayoutHeights(contentHeight: Int, stripHeight: Int) {
+        val headerContainer = findViewById<View>(R.id.clipboard_header_container) ?: return
+        val headerParams = headerContainer.layoutParams ?: return
+        val fullHeaderHeight = context.resources.getDimensionPixelSize(R.dimen.config_clipboard_header_height)
+        val toolbar = findViewById<View>(R.id.clipboard_toolbar_scroll)
+        val toolbarVisible = toolbar?.visibility == View.VISIBLE
+        val toolbarDesiredHeight = if (toolbarVisible) stripHeight else 0
+        val bottomRow = findViewById<MainKeyboardView>(R.id.bottom_row_keyboard)
+        val bottomRowHeight = if (bottomRow?.visibility == View.GONE) 0
+            else bottomRow?.keyboard?.let { it.mOccupiedHeight + bottomRow.paddingTop + bottomRow.paddingBottom } ?: 0
+        // The bottom row stays whole and the clip list takes what is left, down to 0. If the
+        // full header would leave no room for the clip list, shrink the header back to the
+        // suggestion-strip height. If even that is too tall for the panel (for example with
+        // hidden toolbars on a very short keyboard), shrink the header and editing row further
+        // instead of pushing the bottom row out of the panel.
+        val availableForRows = (contentHeight - bottomRowHeight).coerceAtLeast(0)
+        val desiredHeaderHeight = if (contentHeight > fullHeaderHeight + toolbarDesiredHeight + bottomRowHeight)
+            fullHeaderHeight else minOf(stripHeight, fullHeaderHeight)
+        val headerHeight = desiredHeaderHeight.coerceAtMost(availableForRows)
+        if (headerParams.height != headerHeight) headerParams.height = headerHeight
+
+        val toolbarHeight = if (toolbarVisible)
+            toolbarDesiredHeight.coerceAtMost((availableForRows - headerHeight).coerceAtLeast(0))
+        else 0
+        toolbar?.layoutParams?.let { toolbarParams ->
+            val targetToolbarHeight = if (toolbarVisible) toolbarHeight else stripHeight
+            if (toolbarParams.height != targetToolbarHeight) toolbarParams.height = targetToolbarHeight
+        }
+
+        val listParams = findViewById<View>(R.id.clipboard_list_container)?.layoutParams
+        if (listParams != null) {
+            val listHeight = (availableForRows - headerHeight - toolbarHeight).coerceAtLeast(0)
+            if (listParams.height != listHeight) listParams.height = listHeight
+            if (listParams is LinearLayout.LayoutParams && listParams.weight != 0f) listParams.weight = 0f
+        }
     }
 
     @SuppressLint("ClickableViewAccessibility")
