@@ -44,6 +44,7 @@ import helium314.keyboard.latin.settings.findIndexOfDefaultSetting
 import helium314.keyboard.latin.utils.BackgroundGatheringCache
 import helium314.keyboard.latin.utils.ResourceUtils
 import helium314.keyboard.latin.utils.ToolbarKey
+import helium314.keyboard.latin.utils.ToolbarMode
 import helium314.keyboard.latin.utils.prefs
 import helium314.keyboard.latin.utils.useBackgroundGathering
 import org.junit.After
@@ -227,6 +228,67 @@ class ClipboardHeaderTest {
         context.prefs().edit { putFloat(key, scale) }
         Settings.getInstance().loadSettings(latinIME, settings.mLocale, settings.mInputAttributes)
         assertEquals(scale, Settings.getValues().mKeyboardHeightScale, "height scale must be loaded")
+    }
+
+    private fun setHiddenToolbarKeepingClipboardStrip() {
+        val settings = Settings.getValues()
+        context.prefs().edit {
+            putString(Settings.PREF_TOOLBAR_MODE, "HIDDEN")
+            putBoolean(Settings.PREF_TOOLBAR_HIDING_GLOBAL, false)
+        }
+        Settings.getInstance().loadSettings(latinIME, settings.mLocale, settings.mInputAttributes)
+        assertEquals(ToolbarMode.HIDDEN, Settings.getValues().mToolbarMode, "toolbar mode must be Hidden")
+        assertFalse(
+            Settings.getValues().mToolbarHidingGlobal,
+            "clipboard and emoji toolbars must not be hidden too"
+        )
+    }
+
+    private fun expectedPanelHeight(panel: ViewGroup): Int {
+        val res = context.resources
+        return ResourceUtils.getSecondaryKeyboardHeight(res, Settings.getValues()) +
+                res.getDimensionPixelSize(R.dimen.config_suggestions_strip_height) +
+                panel.paddingTop + panel.paddingBottom
+    }
+
+    private fun openMoreRowAndAssertBottomRowInside(panel: ViewGroup, expectedHeight: Int) {
+        val bottomRow = panel.findViewById<View>(R.id.bottom_row_keyboard)
+        val listFrame = panel.findViewById<View>(R.id.clipboard_list).parent as View
+        layoutPanel(panel)
+        assertEquals(expectedHeight, panel.height, "the panel must stay at the keyboard height")
+        panel.findViewById<View>(R.id.clipboard_header_more).performClick()
+        idle()
+        layoutPanel(panel)
+        assertEquals(
+            expectedHeight,
+            panel.height,
+            "opening the ⋯ row must not grow the panel taller than the keyboard"
+        )
+        val bottomBounds = viewBoundsInPanel(panel, bottomRow)
+        assertTrue(bottomRow.height > 0, "the bottom row must have a height")
+        assertTrue(
+            bottomBounds.top >= 0 && bottomBounds.bottom <= panel.height,
+            "the bottom row ($bottomBounds) must be fully inside the panel (height ${panel.height})"
+        )
+        assertTrue(listFrame.height >= 0, "the clip list must not have a negative height")
+    }
+
+    private fun assertLowHeightLandscapeMoreRowKeepsBottomRowInside(hiddenToolbar: Boolean = false) {
+        setLandscapeHeightScale(0.3f)
+        if (hiddenToolbar) setHiddenToolbarKeepingClipboardStrip()
+        addTextClip("first clip")
+        openClipboard()
+        val panel = panel()
+        val expectedHeight = expectedPanelHeight(panel)
+        val headerContainer = panel.findViewById<View>(R.id.clipboard_header_container)
+        layoutPanel(panel)
+        val closedHeaderHeight = headerContainer.height
+        openMoreRowAndAssertBottomRowInside(panel, expectedHeight)
+        assertTrue(headerContainer.height > 0, "the header must stay visible")
+        assertTrue(
+            headerContainer.height <= closedHeaderHeight,
+            "the header must not get taller when the panel is short"
+        )
     }
 
     private fun dispatchTouch(panel: View, action: Int, x: Float, y: Float, eventTime: Long = 0L) {
@@ -513,6 +575,30 @@ class ClipboardHeaderTest {
             listFrame.height > 0,
             "the clip list must still have room before the header shrinks no further"
         )
+    }
+
+    @Test
+    @Config(qualifiers = "w568dp-h320dp-land-mdpi")
+    fun lowHeightSmallLandscapeWithMoreRowOpenKeepsBottomRowInside() {
+        assertLowHeightLandscapeMoreRowKeepsBottomRowInside()
+    }
+
+    @Test
+    @Config(qualifiers = "w640dp-h360dp-land-mdpi")
+    fun lowHeightMediumLandscapeWithMoreRowOpenKeepsBottomRowInside() {
+        assertLowHeightLandscapeMoreRowKeepsBottomRowInside()
+    }
+
+    @Test
+    @Config(qualifiers = "w891dp-h411dp-land-mdpi")
+    fun hiddenToolbarWithMoreRowOpenKeepsBottomRowInside() {
+        assertLowHeightLandscapeMoreRowKeepsBottomRowInside(hiddenToolbar = true)
+    }
+
+    @Test
+    @Config(qualifiers = "w568dp-h320dp-land-mdpi")
+    fun hiddenToolbarSmallLandscapeWithMoreRowOpenKeepsBottomRowInside() {
+        assertLowHeightLandscapeMoreRowKeepsBottomRowInside(hiddenToolbar = true)
     }
 
     @Test
