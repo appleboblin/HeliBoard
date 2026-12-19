@@ -258,15 +258,21 @@ internal const val REFERENCE_WORD_SET_DIFFERENCES_LIMIT = 3
  * host build may rank them the other way round. In the fitted-10h reference,
  * case 61 ('edge_long_context') scores The -1.6708 and In -1.6791, a gap of
  * 0.008, and the host build puts In first by 0.016; same-word scores already
- * differ by up to [REFERENCE_SCORE_TOLERANCE] between the builds.
+ * differ by up to [REFERENCE_SCORE_TOLERANCE] between the builds. Both gaps
+ * must be under this for the swap to count as a tie.
  */
 internal const val REFERENCE_TOP_TIE_GAP = 0.02
 
-/** Whether the reference's first two words are close enough to swap places. */
+/**
+ * Whether [actual] swaps the reference's first two words and both builds
+ * score those two words less than [REFERENCE_TOP_TIE_GAP] apart.
+ */
 internal fun isReferenceTopTie(case: GoldenCase, actual: List<WordScore>): Boolean =
-    case.top3.size >= 2 && actual.isNotEmpty() &&
+    case.top3.size >= 2 && actual.size >= 2 &&
         actual[0].word == case.top3[1].word &&
-        case.top3[0].logScore - case.top3[1].logScore < REFERENCE_TOP_TIE_GAP
+        actual[1].word == case.top3[0].word &&
+        case.top3[0].logScore - case.top3[1].logScore < REFERENCE_TOP_TIE_GAP &&
+        kotlin.math.abs(actual[0].score - actual[1].score) < REFERENCE_TOP_TIE_GAP
 
 /**
  * Why [actual] does not match a reference case under [tolerance], or null

@@ -118,9 +118,11 @@ class EnglishModelReferenceInstrumentedTest {
                 )
                 // The first two reference words may swap when they score less
                 // than TOP_TIE_GAP apart (same rule as the host reference test).
-                val topTie = case.top3.size >= 2 &&
+                val topTie = case.top3.size >= 2 && actual.size >= 2 &&
                     actual[0].word == case.top3[1].word &&
-                    case.top3[0].logScore - case.top3[1].logScore < TOP_TIE_GAP
+                    actual[1].word == case.top3[0].word &&
+                    case.top3[0].logScore - case.top3[1].logScore < TOP_TIE_GAP &&
+                    kotlin.math.abs(actual[0].score - actual[1].score) < TOP_TIE_GAP
                 if (!topTie) {
                     assertEquals(
                         "top word differs for ${case.label}: $actual",
