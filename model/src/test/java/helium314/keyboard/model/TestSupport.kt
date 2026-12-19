@@ -240,7 +240,7 @@ internal fun deleteRecursively(file: File) {
 }
 
 /**
- * Host build against the CPU-only reference over all 64 cases: the largest
+ * Host build against the CPU-only full-6h reference over all 64 cases: the largest
  * same-word score difference is 0.2587 (case 62, 'CompresserHer'), so the
  * tolerance is 0.52, about twice that.  Scores are matched by word text, not
  * rank, because words at ranks 2-3 may differ in a width-4 beam.
@@ -248,15 +248,32 @@ internal fun deleteRecursively(file: File) {
 internal const val REFERENCE_SCORE_TOLERANCE = 0.52
 
 /**
- * The reference and the host build have different top-3 word sets in 2 cases
+ * The full-6h reference and the host build have different top-3 word sets in 2 cases
  * (22 and 46); allow 3 before the comparison fails.
  */
 internal const val REFERENCE_WORD_SET_DIFFERENCES_LIMIT = 3
 
 /**
+ * When the reference scores its first two words less than this apart, the
+ * host build may rank them the other way round. In the fitted-10h reference,
+ * case 61 ('edge_long_context') scores The -1.6708 and In -1.6791, a gap of
+ * 0.008, and the host build puts In first by 0.016; same-word scores already
+ * differ by up to [REFERENCE_SCORE_TOLERANCE] between the builds.
+ */
+internal const val REFERENCE_TOP_TIE_GAP = 0.02
+
+/** Whether the reference's first two words are close enough to swap places. */
+internal fun isReferenceTopTie(case: GoldenCase, actual: List<WordScore>): Boolean =
+    case.top3.size >= 2 && actual.isNotEmpty() &&
+        actual[0].word == case.top3[1].word &&
+        case.top3[0].logScore - case.top3[1].logScore < REFERENCE_TOP_TIE_GAP
+
+/**
  * Why [actual] does not match a reference case under [tolerance], or null
- * when it does: the top word must match, and every word present in both the
- * expected and actual lists must score within [tolerance] of the reference.
+ * when it does: the top word must match, unless the reference's first two
+ * words tie (see [REFERENCE_TOP_TIE_GAP]) and the host build swapped them,
+ * and every word present in both the expected and actual lists must score
+ * within [tolerance] of the reference.
  */
 internal fun referenceMismatch(
     case: GoldenCase,
@@ -266,7 +283,7 @@ internal fun referenceMismatch(
     if (actual.size != case.top3.size) {
         return "different number of words: $actual"
     }
-    if (actual[0].word != case.top3[0].word) {
+    if (actual[0].word != case.top3[0].word && !isReferenceTopTie(case, actual)) {
         return "top word ${actual[0].word} != ${case.top3[0].word}: $actual"
     }
     val actualByWord = actual.associate { it.word to it.score }

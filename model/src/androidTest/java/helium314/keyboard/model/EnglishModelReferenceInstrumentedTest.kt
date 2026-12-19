@@ -116,11 +116,18 @@ class EnglishModelReferenceInstrumentedTest {
                     case.top3.size,
                     actual.size,
                 )
-                assertEquals(
-                    "top word differs for ${case.label}: $actual",
-                    case.top3[0].word,
-                    actual[0].word,
-                )
+                // The first two reference words may swap when they score less
+                // than TOP_TIE_GAP apart (same rule as the host reference test).
+                val topTie = case.top3.size >= 2 &&
+                    actual[0].word == case.top3[1].word &&
+                    case.top3[0].logScore - case.top3[1].logScore < TOP_TIE_GAP
+                if (!topTie) {
+                    assertEquals(
+                        "top word differs for ${case.label}: $actual",
+                        case.top3[0].word,
+                        actual[0].word,
+                    )
+                }
                 for (index in case.top3.indices) {
                     val expected = case.top3[index]
                     val got = actual[index]
@@ -154,6 +161,9 @@ class EnglishModelReferenceInstrumentedTest {
         // Same measured tolerance as the host reference test (max 1.991,
         // chosen as 3.5 over the 3.104 gap at case 22's flipped third word).
         const val SCORE_TOLERANCE = 3.5
+
+        // Same as the host reference test's REFERENCE_TOP_TIE_GAP.
+        const val TOP_TIE_GAP = 0.02
     }
 
     private data class GoldenTap(
