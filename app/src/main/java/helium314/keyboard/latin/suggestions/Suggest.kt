@@ -333,6 +333,8 @@ class Suggest @JvmOverloads constructor(
         if (!isCorrectionEnabled
             || !allowsToBeAutoCorrected // If the word does not allow to be auto-corrected, then we don't auto-correct.
             || autocorrectionBlocked // The owner undid this correction too many times.
+            || (autocorrectionCandidate != null && CorrectWordGuard.keepsTypedWord(
+                consideredWord, autocorrectionCandidate, typedWordInfo, mDictionaryFacilitator::isValidSpellingWord))
             || !wordComposer.isComposingWord // If we are doing prediction, then we never auto-correct of course
             || suggestionResults.isEmpty() // If we don't have suggestion results, we can't evaluate the first suggestion for auto-correction
             || wordComposer.hasDigits() // If the word has digits, we never auto-correct because it's likely the word was type with a lot of care // todo: but what if user touched the number row?

@@ -131,7 +131,7 @@ class EnglishModelMergeTest {
         ): SuggestionResults =
             if (composedData.mTypedWord.isEmpty()) nextResults else typedResults
 
-        override fun isValidSpellingWord(word: String): Boolean = true
+        override fun isValidSpellingWord(word: String): Boolean = false // the tests type misspelled words
         override fun isValidSuggestionWord(word: String): Boolean = true
         override fun clearUserHistoryDictionary(context: Context) {}
         override fun getDictionaryStats(context: Context): List<DictionaryStats> = emptyList()
