@@ -67,6 +67,52 @@ class SuggestTest {
         glideTypingSuggestions = suggestionResults(emptyList())
         nextWordSuggestions = suggestionResults(emptyList())
         nextWordSuggestionsProvider = null
+        correctlySpelledWords = emptySet()
+    }
+
+    // "More" and "I'm" are often learned after the previous word, while the typed word isn't
+    private fun correctsLearnedInContext(typed: String, correction: String, typedScoreInContext: Int? = null,
+                                         score: Int = 1600000, typedKnown: Boolean = true) = shouldBeAutoCorrected(
+        typed,
+        listOfNotNull(suggestion(correction, score, Locale.ENGLISH),
+            if (typedKnown) suggestion(typed, 1500000, Locale.ENGLISH) else null),
+        suggestion(correction, 240, Locale.ENGLISH),
+        typedScoreInContext?.let { suggestion(typed, it, Locale.ENGLISH) },
+        Locale.ENGLISH,
+        confidenceVeryAggressive
+    ).last()
+
+    @Test fun `correctly spelled word gets no capital from context`() {
+        correctlySpelledWords = setOf("more", "small", "wait", "free")
+        listOf("more" to "More", "small" to "Small", "wait" to "Wait", "free" to "Free").forEach { (typed, correction) ->
+            assertFalse(correctsLearnedInContext(typed, correction), typed)
+            assertFalse(correctsLearnedInContext(typed, correction, typedScoreInContext = 200), typed)
+        }
+    }
+
+    @Test fun `correctly spelled word is not replaced with another word`() {
+        correctlySpelledWords = setOf("in", "it", "like")
+        listOf("in" to "I'm", "it" to "its", "like" to "likee", "In" to "I'm", "It" to "Its").forEach { (typed, correction) ->
+            assertFalse(correctsLearnedInContext(typed, correction), typed)
+            assertFalse(correctsLearnedInContext(typed, correction, typedScoreInContext = 200), typed)
+            // the typed word may be missing from the suggestions
+            assertFalse(correctsLearnedInContext(typed, correction, typedKnown = false), typed)
+        }
+    }
+
+    @Test fun `misspelled words and names are still corrected`() {
+        correctlySpelledWords = setOf("the", "John")
+        assertTrue(correctsLearnedInContext("teh", "the", typedKnown = false))
+        assertTrue(correctsLearnedInContext("teh", "the")) // "teh" was learned, but isn't a dictionary word
+        assertTrue(correctsLearnedInContext("john", "John", typedKnown = false))
+    }
+
+    @Test fun `whitelisted and same-letter corrections still work for dictionary words`() {
+        correctlySpelledWords = setOf("i", "im", "its", "ne")
+        assertTrue(correctsLearnedInContext("i", "I", score = Int.MAX_VALUE))
+        assertTrue(correctsLearnedInContext("im", "I'm", score = Int.MAX_VALUE))
+        assertTrue(correctsLearnedInContext("its", "it's"))
+        assertTrue(correctsLearnedInContext("ne", "né"))
     }
 
     @Test fun `'on' to 'in' if 'in' was used before in this context`() {
@@ -710,6 +756,7 @@ private var tapTypingSuggestions = suggestionResults(emptyList())
 private var glideTypingSuggestions = suggestionResults(emptyList())
 private var nextWordSuggestions = suggestionResults(emptyList())
 private var nextWordSuggestionsProvider: (() -> SuggestionResults)? = null
+private var correctlySpelledWords = emptySet<String>()
 
 fun suggestion(word: String, score: Int, locale: Locale = currentTypingLocale, shortcut: Boolean = false) =
     SuggestedWordInfo(
@@ -738,6 +785,8 @@ class ShadowFacilitator {
     fun getMainLocale(): Locale = currentTypingLocale
     @Implementation
     fun hasAtLeastOneInitializedMainDictionary() = true // otherwise no autocorrect
+    @Implementation
+    fun isValidSpellingWord(word: String) = word in correctlySpelledWords
     @Implementation
     // what is relevant for facilitator?
     // only detecting whether we want next word suggestions (typed word empty and not batch mode)
